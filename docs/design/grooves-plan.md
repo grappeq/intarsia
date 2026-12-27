@@ -1,7 +1,7 @@
 # Grooves round a bar: the plan
 
 How the grooves that wind round a part on the 4th axis are found, picked and cut. It stands on
-[the turning plan](turning-plan.md). Being built: none of its three slices is in yet.
+[the turning plan](turning-plan.md). Being built: the first of its three slices, the finding, is in.
 
 ## The idea
 
@@ -20,15 +20,16 @@ The part comes as its triangles about the bar's axis, all of them, those that st
    distance from the axis. So a cone, a chamfer and a step are land like the rest.
 2. **What is kept**: triangles that look out from the axis, cut off at 0.05 mm under the land. Inner
    walls of holes, end faces and shoulders look elsewhere and fall away.
-3. **A groove is one connected piece** of them, joined at shared edges. Each piece is rolled out from
-   its first triangle on, angle after angle, so a groove that goes round ten times stays one strip and
-   there is no seam. Which triangle is of which groove, for a click, is known from the same step.
-4. **Its outline** is the edges that only one of its triangles has: a `geom::Region`, X by angle times
-   the bar's radius. A hole across a groove is a hole of the region, and is filled.
-5. **Its middle** is a line in the sheet, X and angle, and its **depth** the one that most of the middle has.
+3. **A groove is one connected piece** of them, joined at shared edges; at a shoulder it ends, and
+   another begins. Each is rolled out from its first triangle on, angle after angle, so one that goes
+   round ten times stays one strip, without a seam. Which triangle is of which groove is known too.
+4. **Its outline** is the edges that only one of its triangles has, X by angle times how far out most
+   of them lie. A hole across a groove is a hole in it, and is filled.
+5. **Its middle** is the longest way through the outline's medial axis, to the part's face or to where
+   the widest round tool stands in a closed end, and its **depth** the one most of the middle has.
 
-A piece is a groove when it is at least twice as long as wide. What else is hollow (a flat, a hole, a
-ring, grooves that cross) is no groove; one that is long and cannot be cut says why.
+A piece is a groove when it is at least twice as long as wide, and deeper than a flat as wide. What else
+is hollow (a hole, a ring, grooves that cross) is none; one that is long and cannot be cut says why.
 
 | Said instead of grooves | When |
 |---|---|
@@ -60,7 +61,7 @@ in no groove after the file has changed is said.
 
 | | What | Done when |
 |---|---|---|
-| 1 | Finding: triangles in, grooves out | The made parts and the shapes the old search failed on are found whole, middle within 0.02 mm; under a second for 150,000 triangles |
+| 1, built | Finding: triangles in, grooves out | The made parts and the shapes the old search failed on are found whole, middle within 0.02 mm; under a second for 150,000 triangles |
 | 2 | The step, its cut and its file | No mill over 0.005 mm into the part, tried apart; every warning above has a test |
 | 3 | Picking and the panel | As drawn for the owner, tried in the browser |
 

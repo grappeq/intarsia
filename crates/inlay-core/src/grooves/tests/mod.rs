@@ -1,0 +1,218 @@
+mod shapes;
+
+use std::f64::consts::{PI, TAU};
+
+use super::*;
+use shapes::{bar, cut, from_nearest, moved, three, Section, LONG, R, ROUND};
+
+/// How far the middle lies off the angle it is to have, square to the groove, in mm.
+fn off_by(g: &Groove, radius: f64, angle: impl Fn(f64) -> f64) -> f64 {
+    let (from, to) = (g.middle[0][0], g.middle[g.middle.len() - 1][0]);
+    (0..=200).map(|i| {
+        let [x, w] = at(&g.middle, f64::from(i) / 200.0);
+        let slant = (angle((x + 1e-4).min(to)) - angle((x - 1e-4).max(from))) * radius / ((x + 1e-4).min(to) - (x - 1e-4).max(from));
+        from_nearest(1, w - angle(x)).abs() * radius / slant.hypot(1.0)
+    }).fold(0.0, f64::max)
+}
+
+fn found(part: &[Triangle]) -> Vec<Groove> {
+    let found = grooves_of(part).unwrap();
+    assert_eq!(found.cannot, []);
+    found.grooves
+}
+
+fn one(part: &[Triangle]) -> Groove {
+    let mut grooves = found(part);
+    assert_eq!(grooves.len(), 1, "{grooves:?}");
+    grooves.remove(0)
+}
+
+fn near(a: f64, b: f64, by: f64) -> bool {
+    (a - b).abs() <= by
+}
+
+/// The ends of a middle along the bar.
+fn ends(g: &Groove) -> [f64; 2] {
+    [g.middle[0][0], g.middle[g.middle.len() - 1][0]]
+}
+
+#[test]
+fn three_grooves_are_found_from_face_to_face_either_hand_and_more_than_a_turn_long() {
+    for lead in [60.0, 20.0, -20.0, 7.0] {
+        let grooves = found(&three(lead));
+        assert_eq!(grooves.len(), 3, "lead {lead}");
+        for g in &grooves {
+            let start = (0..3).map(|i| f64::from(i) * TAU / 3.0).min_by(|a, b| {
+                let off = |s: &f64| from_nearest(1, g.middle[0][1] - s).abs();
+                off(a).total_cmp(&off(b))
+            });
+            let off = off_by(g, R, |x| start.unwrap() + x * TAU / lead);
+            assert!(off < 0.02, "lead {lead}: off by {off}");
+            assert!(near(ends(g)[0], 0.0, 1e-6) && near(ends(g)[1], 20.0, 1e-6) && g.open == [true, true], "{g:?}");
+            let turned = g.middle[g.middle.len() - 1][1] - g.middle[0][1];
+            assert!(near(turned, 20.0 * TAU / lead, 0.01), "lead {lead}: turned {turned}");
+            assert!(near(g.length, 20.0f64.hypot(turned * (R - 0.05)), 0.002 * g.length) && near(g.depth, 0.4, 0.01), "{g:?}");
+            assert!(g.is_like(&grooves[0]));
+        }
+        assert!(grooves[0].middle.iter().all(|[x, w]| (0..3).filter(|i| grooves[*i].holds([*x, 4.6 * w.cos(), 4.6 * w.sin()])).eq([0])));
+        assert!(!grooves.iter().any(|g| g.holds([10.0, R * (PI / 3.0 + 10.0 * TAU / lead).cos(), R * (PI / 3.0 + 10.0 * TAU / lead).sin()])));
+    }
+}
+
+#[test]
+fn each_section_has_its_width_and_depth() {
+    for (section, deep, wide) in [(Section::Ball(1.0), 0.4, 1.52), (Section::V, 0.6, 1.1), (Section::Flat(1.2), 0.6, 1.2)] {
+        let half = 0.6 / R;
+        let round = [(-half, half, 28), (half, PI, 150), (PI, TAU - half, 150)];
+        let along = |x: f64| x * TAU / 40.0;
+        let square = (1.0 + (TAU * R / 40.0).powi(2)).sqrt();
+        let flat = matches!(section, Section::Flat(_));
+        let (round, square) = if flat { (&round[..], 1.0) } else { (ROUND, square) };
+        let g = one(&bar(LONG, round, along, |_, a| cut(section, deep, R, from_nearest(1, a) * R / square)));
+        // The flat one is 1.2 wide round the bar at the land, so less so square to it and at its floor.
+        let wide = if flat { wide * (R - deep) / R / (1.0 + (TAU * (R - deep) / 40.0).powi(2)).sqrt() } else { wide };
+        assert!(near(g.width, wide, 0.02) && near(g.depth, deep, 0.01), "{section:?}: {} for {wide}, {}", g.width, g.depth);
+        assert!(off_by(&g, R, along) < 0.02);
+    }
+}
+
+#[test]
+fn a_groove_that_bends_near_its_end_or_follows_the_end_is_found_from_the_very_end() {
+    let bends = |x: f64| if x < 2.0 { x * TAU / 30.0 } else { 2.0 * TAU / 30.0 + (x - 2.0) * TAU / 60.0 };
+    let steady = |x: f64| x * TAU / 25.0;
+    let level = |_: f64| R;
+    let chamfer = |x: f64| R - (1.0 - x / 1.5).max(0.0);
+    let tip = |x: f64| R - 2.0 + (4.0 - (2.0 - x.min(2.0)).powi(2)).sqrt();
+    // The way of the groove's middle in the sheet, on past both of the bar's ends.
+    let off = |turn: &dyn Fn(f64) -> f64, x: f64, a: f64| {
+        let way = [-9.0, 2.0, 29.0].map(|x| [x, turn(x) * R]);
+        way.windows(2).map(|w| point_segment_distance([x, (a + turn(x)) * R], w[0], w[1])).fold(f64::MAX, f64::min)
+    };
+    let turns: [(&str, &dyn Fn(f64) -> f64, &dyn Fn(f64) -> f64); 3] = [("bends", &bends, &level), ("chamfer", &steady, &chamfer), ("tip", &steady, &tip)];
+    for (name, turn, land) in turns {
+        let along = [(0.0, 0.2, 20), (0.2, 2.0, 36), (2.0, 20.0, 90)];
+        let g = one(&bar(&along, ROUND, turn, |x, a| cut(Section::Ball(1.0), 0.4, land(x), off(turn, x, a))));
+        let off = off_by(&g, R, turn);
+        assert!(off < 0.02 && near(ends(&g)[0], 0.0, 0.011) && g.open == [true, true], "{name}: off by {off}, {:?}, {:?}", ends(&g), g.open);
+    }
+}
+
+#[test]
+fn a_middle_ends_where_the_widest_round_tool_stands_in_a_closed_end() {
+    // Ends round square to the groove, one in a slanted groove, one along the bar.
+    for lead in [25.0, f64::INFINITY] {
+        let slope = TAU * R / lead;
+        let square = slope.hypot(1.0);
+        let turn = |x: f64| x * TAU / lead;
+        let g = one(&bar(&[(0.0, 20.0, 400)], ROUND, |_| 0.0, |x, a| {
+            // How far along the groove from its middle place, and beside it.
+            let (dx, dy) = (x - 10.0, from_nearest(1, a - turn(x)) * R + (x - 10.0) * slope);
+            let (along, off) = ((dx + dy * slope) / square, (dy - dx * slope) / square);
+            cut(Section::Ball(1.0), 0.4, R, off.hypot((along.abs() - 5.0).max(0.0)))
+        }));
+        let [from, to] = ends(&g);
+        assert!(near(from, 10.0 - 5.0 / square, 0.03) && near(to, 10.0 + 5.0 / square, 0.03) && g.open == [false, false], "{from} {to} {:?}", g.open);
+        let off = off_by(&g, R, turn);
+        assert!(off < 0.02 && near(g.length, 10.0 + g.width, 0.1), "lead {lead}: off by {off}, {} long, {} wide", g.length, g.width);
+    }
+}
+
+#[test]
+fn a_groove_on_a_cone_is_one_and_one_across_a_step_two() {
+    let turn = |x: f64| x * TAU / 50.0;
+    let cone = one(&bar(LONG, ROUND, turn, |x, a| cut(Section::Ball(1.0), 0.4, 5.0 - x / 10.0, a * 4.0)));
+    assert!(off_by(&cone, 4.0, turn) < 0.02 && cone.open == [true, true]);
+
+    // As deep under each land, and with a floor that goes level over the step.
+    let step = |x: f64| if x < 9.0 { 5.0 } else { 4.0 };
+    let deep: [(&dyn Fn(f64) -> f64, [f64; 2], bool); 2] = [(&|_| 0.4, [0.4, 0.4], false), (&|x| step(x) - 3.4, [1.6, 0.6], true)];
+    for (deep, depths, open) in deep {
+        let mut two = found(&bar(&[(0.0, 9.0, 45), (9.0, 20.0, 55)], ROUND, turn, |x, a| cut(Section::V, deep(x), step(x), a * 4.0)));
+        two.sort_by(|a, b| ends(a)[0].total_cmp(&ends(b)[0]));
+        assert_eq!(two.iter().map(|g| (g.open, ends(g)[0].round(), ends(g)[1].round())).collect::<Vec<_>>(), [([true, true], 0.0, 9.0), ([open, true], 9.0, 20.0)]);
+        assert!(two.iter().zip(depths).all(|(g, depth)| near(g.depth, depth, 0.02) && off_by(g, step(ends(g)[0]), turn) < 0.02), "{two:?}");
+    }
+}
+
+#[test]
+fn a_hole_is_no_groove_and_one_through_a_groove_leaves_it_whole() {
+    let turn = |x: f64| x * TAU / 40.0;
+    let along = [(0.0, 8.0, 40), (8.0, 8.6, 6), (8.6, 12.0, 17), (12.0, 13.5, 8), (13.5, 20.0, 33)];
+    let round = [(-0.06, 0.06, 8), (0.06, 1.8, 100), (1.8, 2.2, 20), (2.2, TAU - 0.06, 240)];
+    let part = bar(&along, &round, turn, |x, a| {
+        // One through the groove, and one beside the step at 12 mm.
+        let through = (8.0..8.6).contains(&x) && a.abs() < 0.06;
+        let beside = (12.0..13.5).contains(&x) && (1.8..2.2).contains(&a);
+        if through || beside { 4.0 } else { cut(Section::Ball(1.0), 0.4, if x < 12.0 { R } else { 6.0 }, from_nearest(1, a) * R) }
+    });
+    let mut grooves = found(&part);
+    grooves.sort_by(|a, b| ends(a)[0].total_cmp(&ends(b)[0]));
+    assert_eq!(grooves.iter().map(|g| [ends(g)[0].round(), ends(g)[1].round()]).collect::<Vec<_>>(), [[0.0, 11.0], [12.0, 20.0]], "{grooves:?}");
+    assert!(grooves.iter().all(|g| off_by(g, R, turn) < 0.02));
+}
+
+#[test]
+fn a_plain_bar_a_ring_and_a_flat_have_no_groove() {
+    let plain = bar(LONG, ROUND, |_| 0.0, |_, _| R);
+    let ring = bar(&[(0.0, 9.0, 9), (9.0, 11.0, 4), (11.0, 20.0, 9)], ROUND, |_| 0.0, |x, _| if (9.0..11.0).contains(&x) { 4.0 } else { R });
+    // Along all of the bar, and a short one.
+    let flat = bar(LONG, ROUND, |_| 0.0, |_, a| R.min(4.7 / a.cos().max(0.1)));
+    let side = 0.8f64.acos();
+    let short = bar(&[(0.0, 9.0, 9), (9.0, 11.0, 4), (11.0, 20.0, 9)], &[(-side, side, 40), (side, TAU - side, 200)], |_| 0.0, |x, a| if (9.0..11.0).contains(&x) { R.min(4.0 / a.cos().max(0.1)) } else { R });
+    for (name, part) in [("plain", plain), ("ring", ring), ("flat", flat), ("short", short)] {
+        assert_eq!(found(&part), [], "{name}");
+    }
+}
+
+#[test]
+fn grooves_that_cross_are_said() {
+    let w = |a: f64, x: f64| from_nearest(1, a - x * TAU / 60.0) * R;
+    let part = bar(LONG, ROUND, |_| 0.0, |x, a| cut(Section::V, 0.4, R, w(a, x - 10.0).abs().min(w(a, 10.0 - x).abs())));
+    let found = grooves_of(&part).unwrap();
+    assert!(found.grooves.is_empty() && found.of.iter().all(|of| *of == 0));
+    assert_eq!(found.cannot.len(), 1);
+    assert_eq!(found.cannot[0].why, "The hollow from 0.0 to 20.0 mm is not cut: it is not one groove along the bar, but crosses another, turns back or goes round.");
+}
+
+#[test]
+fn a_part_off_the_axis_is_refused_and_one_groove_does_not_make_it_so() {
+    let single = bar(LONG, ROUND, |x| x * TAU / 200.0, |_, a| cut(Section::Ball(1.0), 0.9, R, a * R));
+    assert_eq!(found(&single).len(), 1);
+    for by in [0.2, 1.0] {
+        let said = grooves_of(&moved(&single, 0.4, by)).unwrap_err();
+        assert!(said.starts_with("Place the part on the axis") && said.contains(&format!("{by:.1} mm")), "{said}");
+    }
+}
+
+#[test]
+fn a_surface_with_a_gap_is_refused_with_where_it_is() {
+    let mut part = three(20.0);
+    part.retain(|t| !(t.iter().all(|p| p[0] > 6.9 && p[0] < 8.1) && t[0][2] > 0.0));
+    let said = grooves_of(&part).unwrap_err();
+    assert_eq!((gaps(&three(20.0)), gaps(&part).map(|(from, to)| (from.round(), to.round()))), (None, Some((7.0, 8.0))));
+    assert!(said.starts_with("The surface has gaps from 7.0 to 8.0 mm"), "{said}");
+}
+
+#[test]
+fn a_turned_part_has_the_same_grooves_turned_and_each_triangle_its_groove() {
+    let part = three(20.0);
+    let (as_it_was, turned) = (grooves_of(&part).unwrap(), grooves_of(&moved(&part, 2.3, 0.0)).unwrap());
+    assert_eq!(as_it_was, grooves_of(&part).unwrap());
+    assert_eq!(as_it_was.of, turned.of);
+    for (a, b) in as_it_was.grooves.iter().zip(&turned.grooves) {
+        assert!(a.is_like(b));
+        for i in 0..=20 {
+            let [p, q] = [a, b].map(|g| at(&g.middle, f64::from(i) / 20.0));
+            assert!(from_nearest(1, q[1] - p[1] - 2.3).abs() * R < 0.005);
+        }
+    }
+    for (t, of) in part.iter().zip(&as_it_was.of).filter(|(t, _)| t.iter().any(|p| p[1].hypot(p[2]) > 1.0)) {
+        let deepest = t.iter().min_by(|p, q| p[1].hypot(p[2]).total_cmp(&q[1].hypot(q[2]))).unwrap();
+        let deep = R - deepest[1].hypot(deepest[2]);
+        if deep > 0.1 && (2.0..18.0).contains(&t[0][0]) {
+            assert!(*of > 0 && as_it_was.grooves[usize::from(*of) - 1].holds(*deepest));
+        } else if deep < 0.05 {
+            assert_eq!(*of, 0);
+        }
+    }
+}

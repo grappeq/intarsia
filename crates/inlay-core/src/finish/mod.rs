@@ -20,5 +20,7 @@ pub mod pick;
 mod surface;
 mod walls;
 
+pub(crate) use path::less;
+
 #[cfg(test)]
 pub(crate) mod tests;
