@@ -23,6 +23,8 @@ pub(super) struct Middle {
     /// In the sheet, both in mm, X rising.
     pub line: Vec<Point>,
     pub width: f64,
+    /// Towards each end, where it is last as wide as that, after a point a width before.
+    pub full: [[Point; 2]; 2],
     pub open: [bool; 2],
 }
 
@@ -64,8 +66,9 @@ pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Shape {
     if way[0].0[0] > way[way.len() - 1].0[0] {
         way.reverse();
     }
+    let room = middling(&way);
     for _ in 0..2 {
-        end_well(&mut way);
+        end_well(&mut way, room);
         way.reverse();
     }
     let width = 2.0 * middling(&way);
@@ -76,9 +79,16 @@ pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Shape {
         way.reverse();
     }
     let long: f64 = way.windows(2).map(|w| distance(w[0].0, w[1].0)).sum();
-    if long <= width {
-        return Shape::Short; // With half a width past each end of it.
+    // With half a width past each closed end of it.
+    if long + ends.iter().filter(|end| end.is_none()).count() as f64 * width / 2.0 <= 2.0 * width {
+        return Shape::Short;
     }
+    let full = [0, 1].map(|_| {
+        let wide = way.iter().position(|(_, room)| *room > 0.995 * width / 2.0).unwrap_or(0);
+        let full = [walked(way[wide..].iter().map(|p| p.0), width), way[wide].0];
+        way.reverse();
+        full
+    });
     let mut line: Vec<Point> = Vec::new();
     for p in thin(&way.iter().map(|(p, _)| *p).collect::<Vec<_>>(), OFF) {
         match line.last() {
@@ -92,7 +102,7 @@ pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Shape {
     if beside > 1.5 * width || rises < 0.01 * long || line.len() < 2 {
         return Shape::Tangled;
     }
-    Shape::Strip(Middle { line, width, open: ends.map(|end| end.is_some()) })
+    Shape::Strip(Middle { line, width, full, open: ends.map(|end| end.is_some()) })
 }
 
 /// Draws the hollow on past its lowest end (`way` 1) or its highest (-1) where that is
@@ -111,7 +121,7 @@ fn run_on(rim: &mut Vec<(Point, bool)>, way: f64) -> Option<[Point; 2]> {
     rim.truncate(n + 1 - past - before);
     let (a, b) = (rim[0].0, rim[rim.len() - 1].0);
     let long = distance(a, b);
-    let back = [walked(rim.iter(), long / 4.0), walked(rim.iter().rev(), long / 4.0)];
+    let back = [walked(rim.iter().map(|p| p.0), long / 4.0), walked(rim.iter().rev().map(|p| p.0), long / 4.0)];
     let on = [0, 1].map(|i| a[i] + b[i] - back[0][i] - back[1][i]);
     let by = long / on[0].hypot(on[1]);
     rim[0].1 = false;
@@ -120,17 +130,17 @@ fn run_on(rim: &mut Vec<(Point, bool)>, way: f64) -> Option<[Point; 2]> {
 }
 
 /// The point `far` along a line of points.
-fn walked<'a>(points: impl Iterator<Item = &'a (Point, bool)>, far: f64) -> Point {
+fn walked(points: impl Iterator<Item = Point>, far: f64) -> Point {
     let (mut last, mut left) = (None, far);
-    for (p, _) in points {
+    for p in points {
         if let Some(from) = last {
-            let step = distance(from, *p);
+            let step = distance(from, p);
             if step >= left {
                 return [0, 1].map(|i| from[i] + (p[i] - from[i]) * (left / step));
             }
             left -= step;
         }
-        last = Some(*p);
+        last = Some(p);
     }
     last.unwrap_or_default()
 }
@@ -171,15 +181,18 @@ fn middling(way: &[(Point, f64)]) -> f64 {
 }
 
 /// Takes off the first of the way, where it only goes on into a corner or a tip.
-fn end_well(way: &mut Vec<(Point, f64)>) {
-    let (mut far, mut best) = (0.0, (f64::MIN, 0));
+/// What comes after a stretch as long as `room` with nothing better is not its end.
+fn end_well(way: &mut Vec<(Point, f64)>, room: f64) {
+    let (mut far, mut best) = (0.0, (f64::MIN, 0, 0.0));
     for i in 0..way.len() {
         if i > 0 {
             far += distance(way[i - 1].0, way[i].0);
         }
         let worth = way[i].1 - SHRINKS * far;
         if worth > best.0 {
-            best = (worth, i);
+            best = (worth, i, far);
+        } else if far - best.2 > room {
+            break;
         }
     }
     way.drain(..best.1);

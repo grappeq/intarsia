@@ -22,18 +22,19 @@ The part comes as its triangles about the bar's axis, all of them, those that st
    walls of holes, end faces and shoulders look elsewhere and fall away.
 3. **A groove is one connected piece** of them, joined at shared edges; at a shoulder it ends, and
    another begins. Each is rolled out from its first triangle on, angle after angle, so one that goes
-   round ten times stays one strip, without a seam. Which triangle is of which groove is known too.
+   round ten times stays one strip, without a seam. Its triangles are known, its walls' too.
 4. **Its outline** is the edges that only one of its triangles has, X by angle times how far out most
    of them lie. A hole across a groove is a hole in it, and is filled.
-5. **Its middle** is the longest way through the outline's medial axis, to the part's face or to where
-   the widest round tool stands in a closed end, and its **depth** the one most of the middle has.
+5. **Its middle** is the longest way through the outline's medial axis, to the part's face, to where the
+   land falls to a level floor, or to where the widest round tool stands in a closed end. Its **depth**
+   is the one most of the middle has.
 
-A piece is a groove when it is at least twice as long as wide, and deeper than a flat as wide. What else
-is hollow (a hole, a ring, grooves that cross) is none; one that is long and cannot be cut says why.
+A groove is bent inwards along the bar, at its walls or within, and over twice as long as wide. A flat,
+a hole and a ring are none; grooves that cross say why they are not cut.
 
 | Said instead of grooves | When |
 |---|---|
-| Place the part on the axis | How far it reaches all round is not the same to both sides |
+| Place the part on the axis | The smallest circle round all of it, seen along the axis, is over 0.1 mm off |
 | The surface has gaps from A to B | An edge there has only one triangle: nothing would hold the mill up |
 
 ## Picking them

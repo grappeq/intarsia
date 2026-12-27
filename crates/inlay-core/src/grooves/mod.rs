@@ -12,7 +12,8 @@ mod tests;
 
 use std::f64::consts::TAU;
 
-use crate::geom::point_segment_distance;
+use crate::geom::{distance, point_segment_distance, Point};
+use crate::holes::{cross, dot};
 use crate::model::Triangle;
 use crate::toolpath::P3;
 use middle::{middle, Middle, Shape};
@@ -55,25 +56,29 @@ pub struct Found {
     pub cannot: Vec<CannotCut>,
 }
 
-/// The grooves of a part, from all of its triangles, wound to look out of it. Refused
-/// for a part that is not on the axis and for a surface with gaps.
+/// The grooves of a part, from all of its triangles, wound all to look out of it or all
+/// into it. Refused for a part that is not on the axis and for a surface with gaps.
 pub fn grooves_of(part: &[Triangle]) -> Result<Found, String> {
     let off = off_axis(part);
     if off > OFF_AXIS {
         return Err(format!("Place the part on the axis: how far it reaches all round is not the same to both sides, and its middle lies {off:.1} mm off."));
     }
-    let skin = Skin::of(part)?;
+    let mut part = part.to_vec();
+    if part.iter().map(|[a, b, c]| dot(*a, cross(*b, *c))).sum::<f64>() < 0.0 {
+        part.iter_mut().for_each(|t| t.swap(1, 2));
+    }
+    let skin = Skin::of(&part)?;
     let mut found = Found { of: vec![0; part.len()], ..Found::default() };
-    for piece in skin.pieces() {
+    // What is not bent inwards is a flat.
+    for piece in skin.pieces().into_iter().filter(|piece| skin.is_bent_in(piece)) {
         match groove(&skin, &piece) {
             Hollow::Groove(groove) => {
                 found.grooves.push(groove);
-                piece.triangles.iter().for_each(|(t, _)| found.of[*t] = found.grooves.len() as u16);
+                let floor = piece.triangles.iter().map(|(t, _)| *t);
+                floor.chain(skin.walls(&piece)).for_each(|t| found.of[t] = found.grooves.len() as u16);
             }
-            Hollow::Tangled if skin.is_flat(&piece) => {}
             Hollow::Tangled => {
-                let places = piece.triangles.iter().flat_map(|(t, _)| part[*t]).map(|p| p[0]);
-                let (from, to) = places.fold((f64::MAX, f64::MIN), |(low, high), x| (low.min(x), high.max(x)));
+                let (from, to) = skin.along(&piece);
                 let why = format!("The hollow from {from:.1} to {to:.1} mm is not cut: it is not one groove along the bar, but crosses another, turns back or goes round.");
                 found.cannot.push(CannotCut { from, to, why });
             }
@@ -93,21 +98,41 @@ fn groove(skin: &Skin, piece: &Piece) -> Hollow {
     let Some(rim) = &piece.rim else { return Hollow::Tangled };
     // Rolled out as far from the axis as most of its rim lies: its width is true there.
     let Some(radius) = halfway(rim.iter().map(|(p, _)| p[2])) else { return Hollow::Other };
-    let Middle { line, width, open } = match middle(rim, radius) {
+    let Middle { mut line, width, full, mut open } = match middle(rim, radius) {
         Shape::Strip(middle) => middle,
         Shape::Short => return Hollow::Other,
         Shape::Tangled => return Hollow::Tangled,
     };
-    let middle: Vec<[f64; 2]> = line.iter().map(|[x, y]| [*x, y / radius]).collect();
-    let depths = (0..=32).filter_map(|i| skin.depth_at(piece, at(&middle, f64::from(i) / 32.0)));
-    let Some(depth) = halfway(depths) else { return Hollow::Other };
-    // A flat lies under the land too, but no deeper than a straight line across it.
-    if depth < UNDER + radius * (1.0 - (width / 2.0 / radius).cos()) + 0.02 {
-        return Hollow::Other;
+    for (end, open) in full.into_iter().zip(&mut open).filter(|(_, open)| !**open) {
+        let Some(rim) = falls_away(skin, piece, end, radius) else { continue };
+        // The middle of a slanted groove turns aside where the land narrows it.
+        let [back, full] = end;
+        line.retain(|p| (p[0] - full[0]) * (back[0] - full[0]) > 0.0);
+        line.extend([full, rim]);
+        line.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        *open = true;
     }
+    let middle: Vec<[f64; 2]> = line.iter().map(|[x, y]| [*x, y / radius]).collect();
+    let depths = (0..=32).filter_map(|i| Some(skin.floor_at(piece, at(&middle, f64::from(i) / 32.0))?.1));
+    let Some(depth) = halfway(depths) else { return Hollow::Other };
     let ends = open.iter().filter(|open| !**open).count() as f64 * width / 2.0;
-    let length = line.windows(2).map(|w| crate::geom::distance(w[0], w[1])).sum::<f64>() + ends;
+    let length = line.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>() + ends;
     Hollow::Groove(Groove { middle, length, width, depth, open })
+}
+
+/// Where a groove, straight on from its last full width, comes up to the land because
+/// the land falls to its floor, as at a chamfer: a mill runs out there. None where a
+/// wall stands, or where it is more the floor that climbs.
+fn falls_away(skin: &Skin, piece: &Piece, [back, full]: [Point; 2], radius: f64) -> Option<Point> {
+    const STEP: f64 = 0.01;
+    let far = distance(back, full);
+    let floor = |step: u32| {
+        let at = [0, 1].map(|k| full[k] + (full[k] - back[k]) / far * STEP * f64::from(step));
+        skin.floor_at(piece, [at[0], at[1] / radius]).map(|(high, depth)| (at, high, depth))
+    };
+    let (_, low, depth) = floor(0)?;
+    let (rim, high, _) = (1..).map(floor).find(|floor| floor.is_none_or(|(_, _, depth)| depth <= UNDER))??;
+    (high - low < (depth - UNDER) / 2.0).then_some(rim)
 }
 
 /// The value that half of them are less than.
@@ -125,17 +150,21 @@ fn at(middle: &[[f64; 2]], share: f64) -> [f64; 2] {
     [x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])]
 }
 
-/// How far off the axis the middle of a part lies: how far it reaches in each
-/// direction, over all its length, grows to the side it is off to by just that. A
-/// groove hardly shortens the reach, however long it is.
+/// How far off the axis a part lies: the middle of the smallest circle round all of it,
+/// seen along the axis. A flat or a groove leaves that where it is. The middle is come
+/// to in steps towards the furthest point, each shorter than the last.
 fn off_axis(part: &[Triangle]) -> f64 {
     const DIRECTIONS: u32 = 72;
-    let mut middle = [0.0; 2];
-    for (sin, cos) in (0..DIRECTIONS).map(|i| (f64::from(i) * TAU / f64::from(DIRECTIONS)).sin_cos()) {
-        let reach = part.iter().flatten().map(|p| p[1] * cos + p[2] * sin).fold(f64::MIN, f64::max);
-        middle[0] += reach * cos * 2.0 / f64::from(DIRECTIONS);
-        middle[1] += reach * sin * 2.0 / f64::from(DIRECTIONS);
-    }
+    let furthest = (0..DIRECTIONS).filter_map(|i| {
+        let (sin, cos) = (f64::from(i) * TAU / f64::from(DIRECTIONS)).sin_cos();
+        let reach = |p: &P3| p[1] * cos + p[2] * sin;
+        part.iter().flatten().max_by(|p, q| reach(p).total_cmp(&reach(q))).map(|p| [p[1], p[2]])
+    });
+    let furthest: Vec<Point> = furthest.collect();
+    let middle = (2..5000).fold([0.0; 2], |middle: Point, step| {
+        let far = furthest.iter().max_by(|p, q| distance(**p, middle).total_cmp(&distance(**q, middle)));
+        far.map_or(middle, |far| [0, 1].map(|k| middle[k] + (far[k] - middle[k]) / f64::from(step)))
+    });
     middle[0].hypot(middle[1])
 }
 
