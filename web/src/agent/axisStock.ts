@@ -97,12 +97,14 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
   } else {
     const diameter: number | undefined = round ? (input.diameter ?? input.thickness) : undefined;
     const size = { ...(!round && input.thickness !== undefined ? { thickness: input.thickness } : {}), ...(input.height !== undefined ? { height: input.height / scale } : {}) };
-    // In this order, each as the panel makes it: the far end before the face, which counts by it, and both before the length, so that the length given stands.
+    // In this order, each as the panel makes it: the length last, so that the length given stands. A face given with a length is
+    // put on with none said: the old length with what the new face takes in may be more than the axis takes, and is not what is asked for.
     const changes: ((p: Project) => AxisResult)[] = [
       ...(input.bar !== undefined ? [(p: Project) => setBarShape(p, input.bar)] : []),
       ...(diameter !== undefined ? [(p: Project) => setBarDiameter(p, diameter)] : []),
       ...(Object.keys(size).length > 0 ? [(p: Project) => sized(p, size)] : []),
       ...(input.tailstock !== undefined ? [(p: Project) => setFarEnd(p, input.tailstock)] : []),
+      ...(input.heldOn !== undefined && input.width !== undefined ? [(p: Project) => setBarLength(p, undefined)] : []),
       ...(input.heldOn !== undefined ? [(p: Project) => setFace(p, input.heldOn)] : []),
       ...(input.width !== undefined ? [(p: Project) => setBarLength(p, long)] : []),
     ];

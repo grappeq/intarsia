@@ -181,8 +181,8 @@ export function setBarLength(project: Project, value: number | undefined): AxisR
 
 /**
  * Puts the bar's far end on what the machine has there, its tailstock or a second chuck, or leaves it free. Where a second chuck comes
- * or goes the length is to be said again, having been measured to something else, and also where a free end is put on the tailstock: the
- * jaws may have been turned round while it was free, which marks nothing then. From the tailstock to a free end it stays.
+ * or goes the length is to be said again, having been measured to something else, and also where a free end is put on the tailstock: it
+ * was measured to its end and not to the tailstock. From the tailstock to a free end it stays.
  */
 export function setFarEnd(project: Project, held: boolean): AxisResult {
   if (!onAxis(project)) return { refused: ON_BED };
@@ -194,27 +194,20 @@ export function setFarEnd(project: Project, held: boolean): AxisResult {
 }
 
 /**
- * Puts the jaws' face `on` on the bar. No shape moves and the page's width stays; with the far end held the length is to be said again
- * (`faceCounts`). The face it has already changes nothing.
+ * Puts the jaws' face `on` on the bar. No shape moves, and the length stays as it was said, whatever holds the far end: the owner's
+ * choice. The bar goes further into the jaws one way round than the other, so whoever turns them measures it again. The face it has
+ * already changes nothing.
  */
 export function setFace(project: Project, on: HeldOn): AxisResult {
   if (!onAxis(project)) return { refused: ON_BED };
   if ((project.base.heldOn ?? "tip") === on) return { project };
   const { heldOn: _was, ...rest } = project.base;
   const base = on === "tip" ? rest : { ...rest, heldOn: on };
-  return axisKept(project, { ...project, base: faceCounts(project) ? { ...base, lengthNotSaid: true } : base });
+  return axisKept(project, { ...project, base });
 }
 
-/**
- * Whether the face of the jaws that holds the bar says anything of its length: with the far end held, by a second chuck or a
- * tailstock. The bar goes further into the jaws one way round than the other, so the same bar is then another length between the
- * jaws. A free end keeps the length typed. The one place this rule is.
- */
-const faceCounts = (project: Project): boolean => onAxis(project) && project.base.farEnd !== undefined;
-
-/** Whether a change ends the set-up of the bar (`setUpKey`), or turns its jaws round where that counts. */
-export const newSetUp = (before: Project, after: Project): boolean =>
-  setUpKey(before) !== setUpKey(after) || ((before.base.heldOn ?? "tip") !== (after.base.heldOn ?? "tip") && (faceCounts(before) || faceCounts(after)));
+/** Whether a change ends the set-up of the bar (`setUpKey`). */
+export const newSetUp = (before: Project, after: Project): boolean => setUpKey(before) !== setUpKey(after);
 
 /**
  * What a set-up of the bar is told by: whether it is on the axis, what its far end is on, and whether the machine has a second chuck. A set-up ends as this changes, and stays ended when it changes back: the store counts them.

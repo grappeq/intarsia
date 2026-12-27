@@ -517,13 +517,10 @@ function withAxisKept(before: AppState, next: AppState, action: Action): AppStat
   const asked = says ? next.project : lengthAsked(before.project, next.project);
   const kept = axisKept(before.project, asked);
   if ("refused" in kept) return { ...before, notice: { kind: "error", text: kept.refused } };
-  // Said where a length that had been said is one no more, and the change says nothing of its own: by `lengthAsked`, or by the jaws
-  // turned round (`setFace`), which the page does by itself as a bar's size is typed. No undo takes a face back.
-  const unsaid = !says && !before.project.base.lengthNotSaid && next.notice === before.notice;
-  const faced = unsaid && before.project.base.held === "axis" && before.project.base.heldOn !== kept.project.base.heldOn && !!kept.project.base.lengthNotSaid;
-  const again = unsaid && asked !== next.project;
-  if (kept.project === next.project && !faced) return next;
-  return { ...next, project: kept.project, ...(again || faced ? { notice: { kind: "info" as const, text: TYPE_AGAIN, ...(again ? { untilUndo: true } : {}) } } : {}) };
+  if (kept.project === next.project) return next;
+  // Said where a length that had been said is one no more (`lengthAsked`), and the change says nothing of its own.
+  const again = !says && !before.project.base.lengthNotSaid && next.notice === before.notice && asked !== next.project;
+  return { ...next, project: kept.project, ...(again ? { notice: { kind: "info" as const, text: TYPE_AGAIN, untilUndo: true } } : {}) };
 }
 
 /**

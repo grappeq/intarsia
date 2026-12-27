@@ -22,7 +22,6 @@ import { BarSizes } from "../components/BarFields";
 import type { Design, HeldOn, Machine, Project, ToolLists } from "../core/types";
 import { barLength, holdOn, setBarLength, setFace, setFarEnd, type AxisResult } from "./axis";
 import { fitStock } from "./axisFit";
-import { TYPE_AGAIN } from "./barWords";
 import { DEFAULT_MACHINE, emptyDesign, newProject } from "./model";
 import { beginStartFace, startFaceNow } from "./startFace";
 import { initial, reducer, type Action, type AppState } from "./store";
@@ -104,18 +103,24 @@ describe("undo and redo of a bar's length", () => {
 });
 
 describe("the jaws turned round", () => {
-  it.each(["chuck", "tailstock"] as const)("asks for the length again with the far end on a %s, both ways round, and keeps the width", (far) => {
+  it.each(["chuck", "tailstock", "none"] as const)("keep the length as said with the far end on a %s, both ways round, and move no shape", (far) => {
     const turned = ok(setFace(bar(far), "inner"));
-    expect([turned.base.heldOn, turned.base.lengthNotSaid, turned.design!.width]).toEqual(["inner", true, 150]);
-    expect(turned.design!.regions).toEqual(bar(far).design!.regions);
+    expect([turned.base.heldOn, turned.base.lengthNotSaid, turned.design]).toEqual(["inner", undefined, bar(far).design]);
     const back = ok(setFace(ok(setBarLength(turned, 167)), "tip"));
-    expect([back.base.heldOn, back.base.lengthNotSaid, back.design!.width]).toEqual([undefined, true, 167]);
+    expect([back.base.heldOn, back.base.lengthNotSaid, back.design!.width]).toEqual([undefined, undefined, 167]);
   });
 
-  it("keeps the length with the far end free, both ways round", () => {
-    const turned = ok(setFace(bar("none"), "outer"));
-    expect([turned.base.heldOn, turned.base.lengthNotSaid]).toEqual(["outer", undefined]);
-    expect(ok(setFace(turned, "tip")).base.lengthNotSaid).toBeUndefined();
+  it("leave a length that is not said unsaid", () => {
+    const turned = ok(setFace(ok(setBarLength(bar(), undefined)), "inner"));
+    expect([turned.base.heldOn, turned.base.lengthNotSaid]).toEqual(["inner", true]);
+  });
+
+  it("are refused where the length kept, with what the jaws then take in, is more than the axis takes", () => {
+    const inner = ok(setBarLength(ok(setFace(bar(), "inner")), 178));
+    expect(setFace(inner, "tip")).toEqual({ refused: expect.stringContaining("The bar is 178 mm") });
+    // The new length given with the face is what counts, not the one it takes the place of.
+    const both = stocked(inner, { heldOn: "tip", width: 160 });
+    expect([both.base.heldOn, both.base.lengthNotSaid, both.design!.width]).toEqual([undefined, undefined, 160]);
   });
 
   it("while the far end is free, has the length asked for once the bar goes on a tailstock, and no undo brings it back as said", () => {
@@ -134,28 +139,24 @@ describe("the jaws turned round", () => {
 
   const stocked = (project: Project, input: Record<string, unknown>): Project => ok(axisStock(project, input, {} as ToolLists));
 
-  it("is the same by stock_set, which leaves it said when the call gives the width too", () => {
+  it("are turned the same by stock_set, with or without a width", () => {
     const one = bar();
     expect(stocked(one, { heldOn: "inner" })).toEqual(ok(setFace(one, "inner")));
     const both = stocked(bar(), { heldOn: "inner", width: 150 });
     expect([both.base.heldOn, both.base.lengthNotSaid, both.design!.width]).toEqual(["inner", undefined, 150]);
     expect(stocked(bar(), { heldOn: "tip" }).base.lengthNotSaid).toBeUndefined();
-    // The face counts by how the bar ends up held.
     expect(stocked(bar("tailstock"), { tailstock: false, heldOn: "inner" }).base.lengthNotSaid).toBeUndefined();
     expect(stocked(bar("none"), { tailstock: false, heldOn: "inner" }).base.lengthNotSaid).toBeUndefined();
   });
 
-  it("is said in the line for it, however the face is put on", () => {
-    const state = run(open(bar()), edit((p) => setFace(p, "inner")));
-    expect(said(state)).toEqual([150, true]);
-    expect(state.notice?.text).toBe(TYPE_AGAIN);
-  });
-
-  it("is a set-up of its own to undo and redo, turned back or not", () => {
-    const turned = run(open(bar()), typed(170), edit((p) => setFace(p, "inner")), edit((p) => setFace(p, "tip")));
-    expect(said(run(turned, undo))).toEqual([150, true]);
-    // With the far end free a face says nothing, and ends no set-up.
-    expect(said(run(open(bar("none")), typed(170), edit((p) => setFace(p, "inner")), undo))).toEqual([150, false]);
+  it("ask for nothing in the store, and end no set-up for undo and redo", () => {
+    for (const far of ["chuck", "tailstock", "none"] as const) {
+      const turned = run(open(bar(far)), typed(170), edit((p) => setFace(p, "inner")));
+      expect([said(turned), turned.notice]).toEqual([[170, false], null]);
+      const back = run(turned, undo);
+      expect([said(back), back.project.base.heldOn]).toEqual([[150, false], "inner"]);
+      expect(said(run(back, redo))).toEqual([170, false]);
+    }
   });
 
   it("is not done by typing a length: the offer the page follows stands as it was", () => {
@@ -171,10 +172,9 @@ describe("the jaws turned round", () => {
     state = run(state, typed(150));
     expect(follow("inner")).toBeNull();
     expect(said(state)).toEqual([150, false]);
-    // A size typed after the length turns the jaws again: asked for, and told.
+    // A size typed after the length turns the jaws again, and the length stays.
     expect(follow("outer")).toBe("outer");
-    expect(said(state)).toEqual([150, true]);
-    expect(state.notice?.text).toBe(TYPE_AGAIN);
+    expect(said(state)).toEqual([150, false]);
   });
 });
 
