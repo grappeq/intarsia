@@ -18,6 +18,7 @@ use crate::lathe::faces::{groups, unreached, Face, Faces, Group, Left, Moves, Ti
 use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
+use crate::surface::gaps;
 use crate::tools::Tool;
 
 /// What a step round the bar says that nothing refuses.
@@ -55,6 +56,14 @@ fn within(project: &Project, placed: &PlacedModel, span: [f64; 2], mill: &Tool) 
     Ok([low, high])
 }
 
+/// What refuses a part whose surface has gaps `from` one place along the bar `to` another, its low
+/// end at `low`.
+fn open(name: &str, low: f64, ends: [f64; 2]) -> String {
+    let [from, to] = ends.map(|x| hundredth(x - low));
+    let place = if from == to { format!("{from} mm") } else { format!("from {from} to {to} mm") };
+    format!("The surface of \"{name}\" has gaps {place} from the part's low end: nothing would hold the mill up there. Mend the part's file, and place the part again.")
+}
+
 /// The step's faces, or every reason it is not cut. `parts` holds the part `placed`.
 pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &PlacedModel, parts: &Parts) -> Result<OnFaces, Vec<String>> {
     let mills = flat_mills(project, &Task::Lathe(task.clone()), &task.clearing_tool_ids)?;
@@ -70,6 +79,9 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
     let not_as_read = || vec![format!("A picked face of \"{}\" is not as it was read when it was picked: pick the faces again.", placed.name)];
     let runs = runs.ok_or_else(not_as_read)?;
     let whole = OnTheAxis::about(project, &part);
+    if let Some((from, to)) = gaps(&whole) {
+        return Err(vec![open(&placed.name, whole.iter().flatten().map(|p| p[0]).fold(f64::INFINITY, f64::min), [from, to])]);
+    }
     let solid = Solid::new(&whole);
     let faces: Vec<Face> = runs.into_iter().map(|run| Face::of(&whole[run], &solid)).collect();
 

@@ -2224,6 +2224,7 @@ refused as not built yet.
 
 Whichever faces you pick, the mill never goes into the rest of the part. The step is refused, with
 the reason, where a face is not as it was when picked (the part has changed: pick it again), where
+the part's surface has gaps (nothing would hold the mill up there: mend the part's file), where
 the mill cannot come down to all of a face, such as a hollow narrower than the mill, and where a
 line would come too near what holds the bar. A profile on picked faces leaves no neck or stem, and
 does not count as turning the part all round.

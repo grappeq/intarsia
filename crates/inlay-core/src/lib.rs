@@ -38,6 +38,7 @@ pub mod sheet;
 pub mod sim;
 pub mod starter;
 pub mod stick_out;
+pub mod surface;
 pub mod threads;
 pub mod thumbnail;
 pub mod tilt;

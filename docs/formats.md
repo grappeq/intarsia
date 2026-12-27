@@ -1325,6 +1325,9 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `picked[].first`, `count` | The face's run of triangles among those of the body placed, `first` counted from 0. A run past the last of them is read and refused where the step is built. |
 | `picked[].area`, `middle` | The area of that run, mm², 0 or more, and its middle by area, `[x, y, z]` in the axes of the model's file, both of the part at the size it is placed at (`scale`). They tell a part that is read otherwise since: where the area is off by more than 0.01 mm² and a thousandth of it, or the middle by more than 0.02 mm, the step is refused and the faces are to be picked again. |
 
+A part whose surface has gaps, a side that one triangle only has, is read, and a step on faces of it is
+refused where it is built.
+
 `task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
 Since version 31. It holds no shapes either.
 
