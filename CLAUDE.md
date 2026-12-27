@@ -14,7 +14,7 @@ it writes: a wrong cut is the costly kind of bug.
 | `mcp/` | The MCP server that passes an agent's calls to the page |
 | `vendor/` | Other crates, changed, used through `[patch.crates-io]` |
 | `tools/step-trial` | Makes the test STEP parts |
-| `docs/` | `roadmap.md` (what is open), `guide.md`, `formats.md`, `design/` (the plans) |
+| `docs/` | `roadmap.md` (what is open, and where each plan stands), `limits.md`, `done.md`, `guide.md`, `formats.md`, `design/` (the plans, each with the list of its pieces on top) |
 
 Some files are too long to read whole. Search them, then read the part needed:
 `crates/inlay-core/src/project.rs`, `timeline.rs`,
@@ -43,13 +43,33 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
   file where it can, and otherwise stops and reports: a split is a slice of its own,
   moved as it is, with nothing else changed in it.
 
+## The roadmap and the plans' lists
+
+- **Where things stand** is `docs/roadmap.md`: a table of the plans with their counts,
+  what waits for the owner's word, and the work that has no plan. A plan under
+  `docs/design/` has the list of its pieces on top, one line a piece with its id, and how
+  it stands. The exact form is in `docs/design/docs-structure-proposal.md`, under "A head,
+  exactly" and "The roadmap, exactly".
+- **How a plan stands is said in its list and nowhere below it.** The prose of a plan
+  does not say "built" or "not yet".
+- **A session that builds** ticks its own line in its plan's list, with the date and the
+  commit or pull request, and writes work it found and left as a new line with `W?` for
+  the id. It does not write `docs/roadmap.md` or `docs/done.md`: work that has no plan,
+  done or found, it names in its report.
+- **Ids are given only by the session that merges into main**, with
+  `npm run roadmap:number`. An id is never changed and never used again; a piece that is
+  dropped keeps its line, marked `dropped`.
+- After a change to a list, `npm run roadmap` writes the counts and the roadmap's table.
+  The guard fails on a list out of form, an id used twice and a table that is out of date.
+
 ## Commands
 
 | What | Where | Command | Takes about |
 |---|---|---|---|
 | Everything quick: the guard, the page's and the MCP tests | root | `npm run check` | 15 s |
 | Everything CI runs, side by side, with one summary | root | `npm run check -- --full` | 3.5 minutes, 5 after a change in `crates/` |
-| No scratch files in the tree, no file grown too long, no page path leaving `web/` | root | `npm run check -- --guard` | 1 s |
+| No scratch files in the tree, no file grown too long, no page path leaving `web/`, the plans' lists, the roadmap's ids and table and the docs' links in order | root | `npm run check -- --guard` | 1 s |
+| The counts of the plans' lists and the roadmap's table of the plans, written | root | `npm run roadmap` | 1 s |
 | Core tests | root | `cargo test --workspace` | 5 minutes: 2 to build, 3 to run |
 | Page tests | `web/` | `npm test` | 10 s |
 | MCP tests and the check's own | root | `npm test` | 4 s |
