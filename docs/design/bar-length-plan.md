@@ -1,5 +1,15 @@
 # A bar's length, and its clearances in 3D
 
+Plan of 2026-12-26 · 7 of 7 done
+
+- [x] W? One place in the core says where the jaws' tips are (was slice 1) · 2026-12-27 · PR 11
+- [x] W? X 0 is the jaws' tips, and the project file's new version (was slice 2) · 2026-12-27 · PR 11
+- [x] W? One length of a bar in both panels of the page (was slice 3) · 2026-12-27 · PR 11
+- [x] W? What an agent says of a bar, and the docs (was slice 4) · 2026-12-27 · PR 11
+- [x] W? Where a bit never cuts and where a part fits (was slice 5) · 2026-12-27 · PR 12
+- [x] W? The drawing's 3D view shows how a bar is held (was slice 6) · 2026-12-27 · PR 12
+- [x] W? The Clearances layer and its switch (was slice 7) · 2026-12-27 · PR 12
+
 Two changes to a bar on the 4th axis, asked for by the owner on 2026-12-26:
 
 1. A bar's stock is the material between the jaws: one length, the same in both panels,
@@ -13,7 +23,7 @@ are of that commit, and 8b's of its branch as it stood that day.
 Mockups: [One bar, one length](https://claude.ai/artifact/NxnKQ8xsw8NWTt3ftmkow3) and
 [Clearances on the bar in 3D](https://claude.ai/artifact/78BvzL3VdfyjNamBpQtxcR).
 
-**State: the owner took all eight picks on 2026-12-26. Nothing is built.**
+**The owner took all eight picks on 2026-12-26.**
 
 ## The choices
 

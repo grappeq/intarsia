@@ -1,8 +1,15 @@
 # A bar on the 4th axis with no height measured: the plan
 
-Status: **built 2026-12-26**, but for the try at the machine. Slice 1, the file's order, is
-commit `1783a7ba`. Slice 2, the number gone, is `bf1905e8`. Slice 3, the page, an agent's texts
-and the docs, follows them. See "As built". Designed 2026-12-25. This is open point 33 of
+Plan of 2026-12-25 · 4 of 6 done
+
+- [x] W? A file takes the tool over the bar only at its height of travel (was slice 1) · 2026-12-25 · 1783a7ba
+- [x] W? A bar is cut with no height of the axis typed (was slice 2) · 2026-12-26 · bf1905e8
+- [x] W? The page, an agent's texts and the docs say so (was slice 3) · 2026-12-26 · 1603d206
+- [x] W? A try file for the new order of the moves (was slice 4) · dropped
+- [ ] W? The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup · waits for the owner
+- [ ] W? A try at the machine: the Soft Limits stop, the new order, what stands behind the module · waits for the owner
+
+See "As built". Designed 2026-12-25. This is open point 33 of
 `setups-plan.md` ("Open, for the owner"),
 which the owner decided against the number on 2026-12-25: "we should start work on
 eliminating requirement for this number."

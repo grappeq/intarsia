@@ -1,5 +1,17 @@
 # Turning a part by any angle
 
+Plan of 2026-12-24 · 4 of 9 done
+
+- [x] W? A tilted part in the core (was slice 1) · 2026-12-24 · 0a3f8baf
+- [x] W? The page's sums for angles, drags and sitting on a face (was slice 2) · 2026-12-24 · 0a3f8baf
+- [x] W? Rotate on the page: handles, fields and the face pick (was slice 3) · 2026-12-24 · 0a3f8baf
+- [x] W? A part's card, the agent's commands and the guide (was slice 4) · 2026-12-24 · 0a3f8baf
+- [ ] W? Cut a tilted part with an edge of the material up, or on the 4th axis at 90 or 270 · to build
+- [ ] W? Faster "clear only what is left" with several pockets down to a tilted part · to build
+- [ ] W? A chamfer of an edge just under the lean limit can be refused as cutting into a wall · to build
+- [ ] W? A part tilted the other way with the same box passes for the part · to build
+- [ ] W? The note on how far arcs leave the rings says 0.005 mm, the fit allows 0.008 · to build
+
 Approved by the owner on 2026-12-24, from a mockup that can be tried
 (<https://claude.ai/artifact/AcRsC2JpVVU6nkUik5ZLhc>). It takes the place of the quarter-turn
 buttons and of the rings with two arrows each.

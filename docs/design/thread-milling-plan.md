@@ -1,8 +1,27 @@
 # Thread milling: the plan
 
+Plan of 2026-12-13 · 7 of 16 done
+
+- [x] W? Thread tables and their geometry (was slice 1) · 2026-12-13 · 8fc6bc87
+- [x] W? A thread mill's rows of teeth, tip flat and neck (was slice 2) · 2026-12-13 · 8fc6bc87
+- [x] W? The thread milling operation in the core (was slice 3) · 2026-12-13 · 8fc6bc87
+- [x] W? The hole looked for in the stock (was slice 4) · 2026-12-13 · 8fc6bc87
+- [x] W? The thread step on the page (was slice 5) · 2026-12-13 · 8fc6bc87
+- [x] W? Agents and the documents (was slice 6) · 2026-12-13 · 8fc6bc87
+- [x] W? Threads in a 3D part's holes (was slice 7) · 2026-12-13 · 8fc6bc87
+- [ ] W? Thread mills with several rows of teeth, refused today · later
+- [ ] W? The thread that fits a part's hole, offered in the panel · to build
+- [ ] W? An agent's update of a thread whose mill has several rows is not refused too early · to build
+- [ ] W? No stepover or stepdown shown for a thread mill in the Tools tab · to build
+- [ ] W? Whether an agent keeps the hole and picks the mill as the panel does · to decide
+- [ ] W? Threads on an upright peg · later
+- [ ] W? A button that adds the drilling before a thread · later
+- [ ] W? The fit kept with the tool · later
+- [ ] W? Tries at the machine: the teeth's flat, small arcs, runout, passes, chips, wood · waits for the owner
+
 A new operation that cuts a screw thread in a hole that is already drilled: a small cutter
 goes down the hole, moves out to the wall, and climbs round it one pitch to a turn.
-Written 2026-12-13. **Nothing of it is built**, and nothing in it is agreed: it is a
+Written 2026-12-13. It is a
 proposal for the owner to look at, with a mockup beside it.
 
 What is said of the app's code was read from the code at `bfa75dc`. What is said of other
@@ -22,9 +41,7 @@ Agreed with the owner on 2026-12-13:
   coarse and fine, UNC and UNF; wood allowed with a warning; always climb; "Last pass
   twice" on; "Looser by" on the step from 0; a part's holes as the last slice.
 
-Still open is what the owner's thread mills are (10): a fact, not a choice.
-
-The rest below is this plan's own working, not yet built. The owner's decisions are
+The rest below is this plan's own working. The owner's decisions are
 gathered under [To decide](#to-decide), each with what was recommended.
 
 ## What was found first

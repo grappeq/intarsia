@@ -1,5 +1,21 @@
 # The chucks' stepped jaws on the 4th axis
 
+Plan of 2026-12-25 · 7 of 13 done
+
+- [x] W? The housing reaches its own way to each side of the tool (was J0) · 2026-12-25 · 317f3158
+- [x] W? Stepped jaws in the core: their faces, the housing step by step, the bed (was J1) · 2026-12-25 · 5c8f09aa
+- [x] W? How deep a bit gets along the bar (was J2) · 2026-12-25 · 2be0f919
+- [x] W? The 4th axis's settings on the screen, machine and bar (was J3) · 2026-12-25 · 2be0f919
+- [x] W? The bit's reach in the bar's side picture (was J4) · 2026-12-25 · e6ecf2dd
+- [x] W? The reach as bands over the drawing (was J5) · 2026-12-25 · e6ecf2dd
+- [x] W? A cut that goes through, and a drilling's holes on the bar (was J7) · 2026-12-25 · b5d7e59a
+- [ ] W? The spindle shown at the tool's place in 3D (was J6) · later, on the owner's word and a mockup
+- [ ] W? Four jaws of a rectangular bar in 3D at half its larger side: two stand clear · to decide
+- [ ] W? The wording under the bar's picture and in the bands' box, not in the agreed mockup · to decide
+- [ ] W? The corners of a straight-edged housing against the bar's own material · later, needs the housing's reach to front and back
+- [ ] W? What stands behind the chuck's body is not known to the app · later
+- [ ] W? A try at the machine: whether the chucks centre a rectangular bar on its larger side · waits for the owner
+
 What holds a bar on the 4th axis is a chuck with stepped jaws that can be put in either
 way round. This says how the app counts them, what it shows of the limits they set, and
 what is built and what is still to build. The wall, the collet and the housing, and the
