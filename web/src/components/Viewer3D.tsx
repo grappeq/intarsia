@@ -8,14 +8,15 @@ import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisCaption, axisOriginX, axisView, axisZero, boxDistance, isSlantLie } from "../model/axisView";
+import { axisCaption, axisOriginX, axisZero, boxDistance, isSlantLie } from "../model/axisView";
 import { placeWords } from "../model/axisReadout";
 import { barOf } from "../state/axisWords";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
-import { AXIS_METAL, buildAxis } from "./axisScene";
+import { buildBarScene, holdingColours } from "./barScene";
+import { barHolding } from "../model/barHolding";
 import { buildRoundStock, layRoundMark } from "./roundStock";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
 import { MILL_LONG, millStands, type MillStands } from "../model/millStands";
@@ -183,12 +184,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const jaws = useJawsOnBar(made)?.now;
   const open = project.steps.find((s) => s.id === activeStepId);
   const turnOpen = open !== undefined && open.task.type === "turn" && isAxisTurn(open.task);
-  const designDepth = made.design ? made.design.height * made.design.scale : 0;
   const bar = round ?? preview.round;
   const axisKey =
-    stage === "timeline" || preview.round ? JSON.stringify(axisView(held, { depth: designDepth, thickness: made.base.thickness }, thickness, turnOpen, lie, preview.built.stock.height, jaws)) : "null";
+    stage === "timeline" || preview.round ? JSON.stringify(barHolding(held, made, { lie, depth: preview.built.stock.height, thickness, turnOpen }, jaws)) : "null";
   // The same sizes give the same object, so that the view is not made anew for nothing.
-  const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof axisView>, [axisKey]);
+  const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof barHolding>, [axisKey]);
   // The bar is drawn round where there is a round one to show and its axis is known.
   const turned = axis ? bar : undefined;
   // Its difference from the part is coloured while the box is ticked.
@@ -367,10 +367,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     scene.add(stock);
     stockGroup.current = stock;
     if (axis) {
-      const style = getComputedStyle(el);
-      const token = (name: string, plain: string) => style.getPropertyValue(name).trim() || plain;
-      const colours = { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--accent", AXIS_METAL.mark), stub: token("--stub", AXIS_METAL.stub) };
-      const { fixed, onStock } = buildAxis(axis, colours);
+      const { fixed, onStock } = buildBarScene(axis, holdingColours(el));
       if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);
       // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.

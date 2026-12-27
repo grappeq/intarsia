@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, PlacedModel, Ring, Step, StepType } from "../core/types";
 import { newProject, newStep } from "./model";
-import { drawnStepOpen, solidShown, turnSolidShown } from "./solidView";
+import { drawnStepOpen, solidOffered, solidShown, turnSolidShown } from "./solidView";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
   [x0, y0],
@@ -61,5 +61,20 @@ describe("the 3D view while a turn is open", () => {
   it("follows the choice made while the turn is open", () => {
     expect(turnSolidShown(true, false)).toBe(false);
     expect(turnSolidShown(true, true)).toBe(true);
+  });
+});
+
+describe("3D for a bar with no part", () => {
+  it("is offered while a bar on the axis is edited, and never for a board with none", () => {
+    expect(solidOffered({ arranging: true, hasModels: false, isBar: true })).toBe(true);
+    expect(solidOffered({ arranging: true, hasModels: false, isBar: false })).toBe(false);
+    expect(solidOffered({ arranging: false, hasModels: false, isBar: true })).toBe(false);
+    expect(solidOffered({ arranging: false, hasModels: true })).toBe(true);
+  });
+  it("is shown as asked for while editing, and left for the drawing on leaving it", () => {
+    const now = { hasModels: false, isBar: true, pickSolid: true };
+    expect(solidShown({ ...now, arranging: true, editSolid: true })).toBe(true);
+    expect(solidShown({ ...now, arranging: true, editSolid: false })).toBe(false);
+    expect(solidShown({ ...now, arranging: false, editSolid: true })).toBe(false);
   });
 });

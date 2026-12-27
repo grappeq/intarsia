@@ -21,7 +21,7 @@ import { SideView } from "./SideView";
 import type { Member } from "../model/depths";
 import { levelMarks, markHalf, memberPicked } from "../model/sideView";
 import { useSideOpen, useSideSource } from "../state/sideView";
-import { drawnStepOpen, keptPickView, PICK_VIEW_KEY, pickIn3d, solidShown, turnSolidShown } from "../state/solidView";
+import { drawnStepOpen, keptPickView, PICK_VIEW_KEY, pickIn3d, solidOffered, solidShown, turnSolidShown } from "../state/solidView";
 
 import type { KeptCamera } from "./Viewer3D";
 import { useOutlines } from "../model/useOutlines";
@@ -306,6 +306,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (wants3d) setEditSolid(true);
   }, [wants3d]);
   const hasModels = (design.models ?? []).length > 0;
+  const isBar = project.base.held === "axis";
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
   const drawnStep = drawnStepOpen(project.steps.find((j) => j.id === activeStepId), design);
   const [stepSolid, setStepSolid] = useState<{ id: string; on: boolean } | null>(null);
@@ -318,9 +319,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   useEffect(() => setEdgeSolid(false), [face, pickedSide]);
   // A turn that waits for a face to bring up is picked in 3D.
   const bringing = useBringAsked(activeStepId);
-  const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
+  const solid = turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, isBar, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
-  const reach = useReach(!(solid && hasModels) && !onEdgePage);
+  const solid3d = solid && solidOffered({ arranging, hasModels, isBar });
+  const reach = useReach(!solid3d && !onEdgePage);
   const setSolid = (on: boolean) => {
     MODES.forEach((mode) => mode.viewed?.(on));
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
@@ -339,7 +341,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const choiceShown = useShownAs();
   // The lie is the open step's own where one is open, so that a list whose turns only spin the material has it too.
   const drawnAt = drawnSide(sides, project.steps, activeStepId, { side: pickedSide, lie: pickedLie });
-  const asLiesOffered = !arranging && !(solid && hasModels) && !onEdgePage && offersAsLies(drawnAt.lie);
+  const asLiesOffered = !arranging && !solid3d && !onEdgePage && offersAsLies(drawnAt.lie);
   const lies = asLiesOffered && choiceShown === "lies" ? drawnAt.lie : null;
   const laid = lies && asLiesMatrix(lies, [width, height]);
   const laidKey = laid ? laid.join(" ") : "";
@@ -371,10 +373,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const gripping = arranging && !drawTool;
   // The parts selected that are in the drawing: only while it is edited.
   const chosenParts = useMemo(() => new Set(arranging ? partsIn(design, selectedParts).map((model) => model.id) : []), [arranging, design, selectedParts]);
-  // Without parts there is nothing to look at in 3D, and it is not come back to unasked when one is brought again.
+  // Without parts a board has nothing to look at in 3D, and it is not come back to unasked when one is brought again. A bar on the
+  // axis shows how it is held.
   useEffect(() => {
-    if (!hasModels) setEditSolid(false);
-  }, [hasModels]);
+    if (!hasModels && !isBar) setEditSolid(false);
+  }, [hasModels, isBar]);
   const viewNow = useRef(view);
   viewNow.current = view;
 
@@ -1230,7 +1233,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           slant={pickedAngle === undefined ? undefined : { angle: pickedAngle, size: slantSizeOfSide(sidesNow(sides, project.steps), pickedSide) }}
         />
       )}
-      {solid && hasModels && (
+      {solid3d && (
         <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} nothing={nothing} tags={tags} />
       )}
       {/* Layers and the switch of the side picked for share the bar: side by side, the switch wrapping under Layers where it is narrow. */}
@@ -1242,23 +1245,23 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       </div>
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
-        {hasModels && (
+        {solidOffered({ arranging, hasModels, isBar }) && (
           <button
             aria-pressed={solid}
             disabled={edgePicked && pickedAngle !== undefined && !turnOpen}
             onClick={() => setSolid(!solid)}
-            title={edgePicked && pickedAngle !== undefined && !turnOpen ? "3D does not show a slant yet" : "The stock in 3D, with the parts in it"}
+            title={edgePicked && pickedAngle !== undefined && !turnOpen ? "3D does not show a slant yet" : hasModels ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}
           >
             3D
           </button>
         )}
-        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom in" title="Zoom in" disabled={(solid && hasModels) || onEdgePage}>
+        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom in" title="Zoom in" disabled={solid3d || onEdgePage}>
           +
         </button>
-        <button onClick={() => zoomBy(1.4)} aria-label="Zoom out" title="Zoom out" disabled={!zoomed || (solid && hasModels) || onEdgePage}>
+        <button onClick={() => zoomBy(1.4)} aria-label="Zoom out" title="Zoom out" disabled={!zoomed || solid3d || onEdgePage}>
           −
         </button>
-        <button onClick={() => setZoomed(null)} disabled={!zoomed || (solid && hasModels) || onEdgePage}>
+        <button onClick={() => setZoomed(null)} disabled={!zoomed || solid3d || onEdgePage}>
           Whole stock
         </button>
       </div>
@@ -1268,7 +1271,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </p>
       )}
       {/* Over the foot of the drawing, so that the drawing does not move when a step on another side is opened. */}
-      {footNote && !(solid && hasModels) && (
+      {footNote && !solid3d && (
         <p className="canvas-side-note" role="status">
           {footNote}
         </p>
@@ -1276,7 +1279,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       <ReachTold reach={reach} />
     </div>
     {/* Under the drawing, not under the 3D view that stands in its place. */}
-    {!(solid && hasModels) && !onEdgePage && <SideView />}
+    {!solid3d && !onEdgePage && <SideView />}
     </div>
   );
 }

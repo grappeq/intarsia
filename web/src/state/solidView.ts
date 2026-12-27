@@ -27,6 +27,9 @@ export function drawnStepOpen(step: Pick<Step, "task" | "regionIds"> | undefined
   return design.regions.some((region) => step.regionIds.includes(region.id) && kind(region) === "drawn");
 }
 
+/** Whether 3D is there to be asked for: with a part, and while a bar on the 4th axis is edited, which shows how it is held. */
+export const solidOffered = (now: { arranging: boolean; hasModels: boolean; isBar?: boolean }): boolean => now.hasModels || (now.arranging && !!now.isBar);
+
 /**
  * Whether the 3D view is shown while a turn step is open: where there is a part, unless the drawing was asked for while the turn is
  * open (`chosen`). With it off, the drawing or the edge's page is the switch's side, as without a turn.
@@ -34,11 +37,11 @@ export function drawnStepOpen(step: Pick<Step, "task" | "regionIds"> | undefined
 export const turnSolidShown = (hasModels: boolean, chosen?: boolean): boolean => hasModels && (chosen ?? true);
 
 /**
- * Whether the 3D view is shown: never without a part; while editing as asked there; while picking as chosen in this browser, but
+ * Whether the 3D view is shown: only where offered (`solidOffered`); while editing as asked there; while picking as chosen in this browser, but
  * with a step of drawn shapes open, the drawing, unless 3D was asked for while it is open (`stepSolid`).
  */
-export function solidShown(now: { arranging: boolean; hasModels: boolean; editSolid: boolean; pickSolid: boolean; drawnStep?: boolean; stepSolid?: boolean }): boolean {
-  if (!now.hasModels) return false;
+export function solidShown(now: { arranging: boolean; hasModels: boolean; isBar?: boolean; editSolid: boolean; pickSolid: boolean; drawnStep?: boolean; stepSolid?: boolean }): boolean {
+  if (!solidOffered(now)) return false;
   if (now.arranging) return now.editSolid;
   return now.drawnStep ? (now.stepSolid ?? false) : now.pickSolid;
 }

@@ -17,7 +17,14 @@ import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
-import { slantDrawn } from "../model/axisView";
+import { axisCaption, boxDistance, slantDrawn } from "../model/axisView";
+import { barHolding, plainRoundBar } from "../model/barHolding";
+import { useMaterialHeldOf } from "../state/useMaterialHeld";
+import { useJawsOnBar } from "../state/useJawsOnBar";
+import { addAxisLabels } from "./axisLabels";
+import { buildBarScene, holdingColours } from "./barScene";
+import { barOutline } from "./barOutline";
+import { buildRoundStock } from "./roundStock";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
 import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
@@ -113,7 +120,7 @@ interface Props {
 const NO_SHAPES: ReadonlySet<number> = new Set();
 const NO_TAGS: readonly ShapeTag[] = [];
 
-/** The stock as a block that can be seen through, with the parts of the 3D models where they lie in it. Z is up from the stock's bottom. */
+/** The stock as a block that can be seen through, with the parts of the 3D models where they lie in it, and a bar on the 4th axis as it is held. Z is up from the stock's bottom. */
 export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES, tags = NO_TAGS }: Props) {
   const models = design.models ?? [];
   const host = useRef<HTMLDivElement>(null);
@@ -138,6 +145,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const [first0, first1, first2] = stock;
   const [width, depth, thickness] = sizeLying(lay ?? FIRST_LIE, stock);
   const marked = useUnreachedMark(project.id);
+  // A bar on the 4th axis: the chucks and the tailstock, as the view of the stock draws them; the same sizes give the same object.
+  const held = useMaterialHeldOf(project);
+  const jaws = useJawsOnBar(project)?.now;
+  const axisKey = JSON.stringify(barHolding(held, project, { lie, depth, thickness, turnOpen }, jaws));
+  const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof barHolding>, [axisKey]);
+  const round = project.base.bar === "round";
+  const unsaid = axis !== null && !!project.base.lengthNotSaid;
   const parts = useMemo(() => shownLying(laid, lay, stock), [laid, lie, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${laidKey}|${lie}|${turnOpen}`;
   // The parts as the scene is made of them, read when it is made.
@@ -436,16 +450,46 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         node.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`;
       }
     };
-    // The stock, seen through, with its edges drawn. Last, so that the parts show through it.
+    // The stock, seen through, with its edges drawn. Last, so that the parts show through it. A round bar is drawn round, and one
+    // whose length nobody has said is its outline only, dashed: no bar is said to be measured.
+    const see = { transparent: true, opacity: 0.3, depthWrite: false };
     const block = new THREE.BoxGeometry(Math.max(width, 1e-3), Math.max(depth, 1e-3), Math.max(thickness, 1e-3));
     block.translate(width / 2, depth / 2, thickness / 2);
-    const body = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    body.renderOrder = 1;
-    world.add(body);
-    world.add(new THREE.LineSegments(new THREE.EdgesGeometry(block), new THREE.LineBasicMaterial({ color: getComputedStyle(el).color, transparent: true, opacity: 0.6 })));
+    if (!unsaid) {
+      if (axis && round) {
+        const bar = buildRoundStock(plainRoundBar(axis.length, thickness), axis, "", color, null);
+        const mesh = bar.children[0] as THREE.Mesh;
+        Object.assign(mesh.material as THREE.Material, see);
+        mesh.renderOrder = 1;
+        bar.position.z = thickness;
+        world.add(bar);
+      } else {
+        const body = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, ...see, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+        body.renderOrder = 1;
+        world.add(body);
+      }
+    }
+    world.add(barOutline(block, axis && round ? { length: axis.length, diameter: thickness } : null, getComputedStyle(el).color, unsaid));
+    // How a bar is held. The chucks and the tailstock stand; the grey ends and the mark turn with the material. The view's own z is
+    // from the stock's bottom, the holding's from its top.
+    const holding = axis ? buildBarScene(axis, holdingColours(el)) : null;
+    if (holding) {
+      for (const group of [holding.fixed, holding.onStock]) group.position.z += thickness;
+      scene.add(holding.fixed);
+      world.add(holding.onStock);
+    }
+    const names = axis ? addAxisLabels(el, axis.labels.map(({ at, text }) => ({ at: [at[0], at[1], at[2] + thickness], text }))) : null;
 
-    // All of it in view: the stock, and a part that reaches out of it, sideways or above.
+    // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar.
     const [low, high] = partsBox([width, depth, thickness], shown.current);
+    if (axis) {
+      const { centre: c, size } = axis.box;
+      const middle = [c[0], c[1], c[2] + thickness];
+      for (let i = 0; i < 3; i++) {
+        low[i] = Math.min(low[i], middle[i] - size[i] / 2);
+        high[i] = Math.max(high[i], middle[i] + size[i] / 2);
+      }
+    }
     const centre = new THREE.Vector3((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
     const spans: [number, number, number] = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
     const reach = Math.max(...spans, 1e-3);
@@ -454,7 +498,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     camera.up.set(0, 0, 1);
     const controls = new OrbitControls(camera, renderer.domElement);
     // With a turn open the camera looks at the stock's own centre, whichever way it lies; otherwise at the middle of all that is in view.
-    const aim = turnOpen ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : centre;
+    const aim = turnOpen && !axis ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : centre;
     controls.target.copy(aim);
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
@@ -510,6 +554,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const render = () => {
       renderer.render(scene, camera);
       placeTags();
+      names?.place(camera);
     };
     controls.addEventListener("change", () => {
       markCamera();
@@ -740,6 +785,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       carried[0] = to[0];
       carried[1] = to[1];
       carried[2] = to[2];
+      holding?.fixed.position.add(new THREE.Vector3(...d));
       camera.position.x += d[0];
       camera.position.y += d[1];
       camera.position.z += d[2];
@@ -775,7 +821,12 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     }
 
     const frame = () => {
-      const distance = turnOpen ? turnFitDistance([width, depth, thickness], camera.fov, camera.aspect) : viewDistance(spans, camera.fov, camera.aspect);
+      // What holds a bar stands high and near: fitted by the corners of the box round it all, as in the view of the stock.
+      const distance = axis
+        ? boxDistance([0, -0.77, 0.64], spans, camera.fov, camera.aspect)
+        : turnOpen
+          ? turnFitDistance([width, depth, thickness], camera.fov, camera.aspect)
+          : viewDistance(spans, camera.fov, camera.aspect);
       camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance)).add(new THREE.Vector3(...carried));
       controls.update();
       markCamera();
@@ -822,6 +873,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       });
       clearCaps();
       tagHost.remove();
+      names?.remove();
       renderer.dispose();
       // Given back at once: a browser holds only so many of these, and the scene is made anew with every change to a part.
       renderer.forceContextLoss();
@@ -829,7 +881,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // `key` stands for the parts: their triangles and where they lie.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, width, depth, thickness, color, keepCamera, turnOpen]);
+  }, [key, width, depth, thickness, color, keepCamera, turnOpen, axis, round, unsaid]);
 
   // The scene's effect is above, so this runs after it: the pose of a swing is put back once no swing is live and no turn is open. With
   // a turn open it waits for the scene of the new lie, which starts with none; shown unturned here, the old lie would flash.
@@ -837,9 +889,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
   });
 
-  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null);
+  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
   return (
-    <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts in it">
+    <div className="parts-3d" ref={host} role="img" aria-label={models.length > 0 ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}>
       {note && <p className="parts-3d-note">{note}</p>}
       <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
       {faceMenu && <FaceMenu at={faceMenu} close={closeFaceMenu} />}
