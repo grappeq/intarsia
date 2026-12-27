@@ -76,7 +76,8 @@ fn given_everywhere(project: &Value) {
         if turns {
             given_turning(&built, &format!("{some:?}"));
         }
-        assert_eq!(built["gcode"].as_str().unwrap().contains("\nG0 A28.600"), some.contains(&"flat"), "{some:?}");
+        // The turn the flat is cut at; what is cut below it begins there too.
+        assert!(!some.contains(&"flat") || built["gcode"].as_str().unwrap().contains("\nG0 A28.600"), "{some:?}");
     }
 }
 

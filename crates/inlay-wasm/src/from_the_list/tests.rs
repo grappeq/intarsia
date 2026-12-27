@@ -236,12 +236,12 @@ fn no_call_says_that_a_turning_cut_was_given_to_a_flat_stock() {
     let mut said = vec![stock_timeline_now(&text).ok().unwrap().info()];
     for id in ["round", "off"] {
         said.push(previewed(&project, id).info());
-        said.push(export_steps_now(&text, &json!([id]).to_string()).unwrap_err());
+        said.push(export_steps_now(&text, &json!([id]).to_string()).unwrap());
         // `previewPart` of a plug, and `checkFit`, which has no answer without one.
         said.push(preview_of(&of, id, Part::Plug, &parts).err().unwrap().join("\n"));
         said.push(format!("{:?}", crate::step_wood_of(&text, id, None)));
     }
-    said.push(export_steps_now(&text, r#"["round", "off"]"#).unwrap_err());
+    said.push(export_steps_now(&text, r#"["round", "off"]"#).unwrap());
     let angle = crate::from_angle::from_angle(&text, 2, 37.5).ok().unwrap();
     said.push(angle.map(|seen| seen.info()).unwrap_or_default());
     // On the bed the step is refused before there is a file.
