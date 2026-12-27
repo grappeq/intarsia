@@ -1,17 +1,16 @@
-//! The lock: a file at locked angles given out, one that cuts while the bar
-//! turns held back; and the angle of each step.
+//! The lock: every file given out, and a file that cuts while the bar turns
+//! told from one at locked angles; and the angle of each step.
 
 use super::*;
 use crate::axis::{cuts_while_turning, not_given_out, step_angles, StepAngle, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 
-/// Turned after the tries of a cut while the bar turns alone: no file with
-/// one is given out before them.
+/// Lifted on the owner's word of 2026-12-27, and shut again on it alone.
 #[test]
-fn a_cut_while_the_bar_turns_is_not_given_out() {
-    const { assert!(!TURNING_CUTS_GIVEN_OUT) };
+fn a_cut_while_the_bar_turns_is_given_out() {
+    const { assert!(TURNING_CUTS_GIVEN_OUT) };
     let line = "Not given out: a cut while the bar turns has not been tried on this machine.";
     assert_eq!(TURNING_CUT_NOT_GIVEN_OUT, line);
-    assert_eq!(not_given_out("G0 A90.000\nG1 X1.000 A95.000 F10\n"), Some(line));
+    assert_eq!(not_given_out("G0 A90.000\nG1 X1.000 A95.000 F10\n"), None);
     assert_eq!(not_given_out("G0 A90.000\nG1 X1.000 F10\n"), None);
 }
 
@@ -107,9 +106,10 @@ fn any_other_a_and_the_words_of_a_turning_cut_are_one() {
 
 /// What the core writes: the bar cut at quarter angles and at a slant, with
 /// the names of its steps full of what a turning cut would hold, and the same
-/// list on the bed. Each is given out, and none once a cut in it turns.
+/// list on the bed. None is taken for a file with a turning cut, and each is
+/// once a cut in it turns.
 #[test]
-fn the_files_the_core_writes_are_given_out() {
+fn a_file_the_core_writes_at_locked_angles_holds_no_turning_cut() {
     use super::run::{by_hand, turned_bar, BACK, DRAWN};
     let mut top = pocket("top", DRAWN, 4.0);
     top.name = "G93 G1 A5".into();
@@ -120,7 +120,7 @@ fn the_files_the_core_writes_are_given_out() {
         let t = crate::timeline::timeline(p).unwrap();
         for file in &t.files {
             let text = &file.built.as_ref().unwrap_or_else(|| panic!("{:?}", file.errors)).gcode;
-            assert_eq!(not_given_out(text), None);
+            assert!(!cuts_while_turning(text));
             let (before, after) = text.split_once("\nG1 ").unwrap();
             assert!(cuts_while_turning(&format!("{before}\nG1 A5.000 {after}")));
         }

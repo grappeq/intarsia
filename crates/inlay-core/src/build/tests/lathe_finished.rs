@@ -311,14 +311,15 @@ fn the_deepest_places_are_said_first_and_the_rest_counted() {
     assert_eq!(file.warnings, [groove(8.0, 2.2, 1.2), groove(24.0, 2.0, 1.0), groove(16.0, 1.9, 0.9), groove(12.0, 1.6, 0.6), more]);
 }
 
-/// Built twice the file is the same, and is not given out.
+/// Built twice the file is the same, and is given out.
 #[test]
 fn a_finished_file_is_the_same_twice() {
     let scene = test_scene(Far::Free, |task| task.clearing_tool_ids.push("narrow".into()));
     let [first, second] = [0, 1].map(|_| whole(&scene, "x"));
     super::lathe_roughed::reads_back(&first);
     assert_eq!(first, second);
-    assert_eq!(crate::axis::not_given_out(&first.gcode), Some(crate::axis::TURNING_CUT_NOT_GIVEN_OUT));
+    assert!(crate::axis::cuts_while_turning(&first.gcode));
+    assert_eq!(crate::axis::not_given_out(&first.gcode), None);
 }
 
 /// A part by chance: cylinders, slopes and shoulders of 0.8 to 6 in radius, with its

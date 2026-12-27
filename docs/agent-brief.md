@@ -69,9 +69,9 @@ those before it left. Put the profile first, then flats and holes, and the parti
 two parts start with the one furthest from the chuck. Nothing can cut a part after its parting
 off. A `neck` of 0 is refused unless the bar's far end is held.
 
-`step_build` makes and simulates their files, but none is given out (`notGivenOut`): a cut while
-the bar turns has not been tried on the machine. Do not look for another way to get the G-code.
-Report `leftStanding` (where the mills leave more than the part), `parted` (how the part hangs),
+`step_build` makes and simulates their files, and `gcode_export` gives them. A cut while the bar
+turns has not been tried on the machine: say so with the file, and to run it in air first, then on
+scrap. Report `leftStanding` (where the mills leave more than the part), `parted` (how the part hangs),
 the warnings, and what the check says was cut into the part. A turning step's cut into a part is
 a fault.
 
