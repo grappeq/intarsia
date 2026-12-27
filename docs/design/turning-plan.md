@@ -1218,7 +1218,13 @@ objected to. The questions stay as they were asked.
 
 **Decided by the owner on 2026-12-26: "A warning is enough".** Asked whether a step below a turning
 step that the lock held back was to be held back too. It was not: its own file was given out, and it
-said that the check was made as if the file above had been cut. The line went with the lock.
+said that the check was made as if the file above had been cut. That line went with the lock, and
+a like one stands in its place (`timeline/not_in_the_file.rs`): a file that does not hold the turning
+step above one of its steps says `"A" above is not in this file, and this step was checked as if it
+had been cut. Run its file first.` Found as the lock went: a drilling with a start depth, saved
+without the profile above it, comes down fast to that depth less the plunge's clearance, into a bar
+that is still whole. Nothing is said where the turning step is in the same file, or has a problem of
+its own, which `timeline/not_run.rs` says.
 
 **Decided by the owner on 2026-12-27**, the lock is taken out and an untried turning file says
 nothing on its card or in the file (1A on https://claude.ai/artifact/Qz8czwbV6EYhYx6kPyu5AL). The

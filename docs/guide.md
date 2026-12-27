@@ -2190,7 +2190,10 @@ step the mill stands by it where it made its last cut, or where the path shown e
 hides it.
 
 The file of a flat or a hole below such a step was checked on the bar as that step turns it: run
-that step's file first.
+that step's file first. Saved without that step, by its own **Generate file** or with only some
+steps ticked in Export, the file warns: "... above is not in this file, and this step was checked
+as if it had been cut. Run its file first." With the bar not yet turned, a cut that starts below
+the bar's surface would come down fast into material.
 
 **One step's file.** In a list with a lathe profile or a part off, **Generate file** of any
 step simulates it on the round stock as the list has it, and its 3D view draws the bar as
