@@ -162,3 +162,24 @@ test("the roadmap script writes the counts and nothing else, and a second time n
   files[PLAN] = changed[0].text;
   assert.deepEqual(rewriteCounts(Object.keys(files), read(files)), []);
 });
+
+test("a boxed line after an empty line is a fault, and its count is not written", () => {
+  const text = ["# A plan", "", "Plan of 2026-12-25 · 1 of 1 done", "", "- [x] W1 One · dropped", "", "- [ ] W2 Two · to build", "", "Prose.", ""].join("\n");
+  const found = faultsOf({ [PLAN]: text });
+  assert.deepEqual(found.map((f) => f.line), [7], headsReport(found));
+  assert.match(found[0].what, /after an empty line/);
+  assert.deepEqual(rewriteCounts([PLAN], read({ [PLAN]: text.replace("1 of 1", "0 of 9") })), []);
+});
+
+test("a day there is not, in the head or on a ticked line, is a fault", () => {
+  assert.equal(faultsOf({ [PLAN]: plan() }).length, 0);
+  assert.equal(faultsOf({ [PLAN]: plan({ first: FIRST.replace("2026-12-25", "2026-13-45") }) }).length, 1);
+  assert.equal(faultsOf({ [PLAN]: plan({ items: ITEMS.map((l) => l.replace("2026-12-25", "2026-02-30")) }) }).length, 1);
+});
+
+test("the roadmap's next id is read in bold, in backticks and in any case", () => {
+  for (const line of ["Next id: W103", "**Next id:** W103", "Next id: `W103`", "next id: W103"]) {
+    const found = faultsOf({ [PLAN]: plan(), "docs/roadmap.md": `# Roadmap\n\n${line}\n` });
+    assert.deepEqual(found.map((f) => f.line), [6, 7], line);
+  }
+});

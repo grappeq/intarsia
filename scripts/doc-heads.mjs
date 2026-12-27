@@ -21,10 +21,16 @@ export const isPlan = (path) => path.startsWith("docs/design/") && path.endsWith
 
 const linesOf = (text) => text.replace(/^\uFEFF/, "").split(/\r?\n/);
 const blank = (line) => line === undefined || line.trim() === "";
+// Whether `YYYY-MM-DD` is a day there is.
+const isDay = (text) => {
+  const day = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text);
+};
 
-// The head of a plan's text, or null when it has none: { at, first, list }, with `at` the
-// index of the `Plan of` line and `list` the list's lines as { text, line }, empty when
-// no list follows after one empty line. `line` counts from 1.
+// The head of a plan's text, or null when it has none: { at, first, list, stray }, with `at`
+// the index of the `Plan of` line, `list` the list's lines as { text, line }, empty when no
+// list follows after one empty line, and `stray` the line of a boxed line that stands after
+// the list's end, or null. `line` counts from 1.
 export function readHead(text) {
   const lines = linesOf(text);
   const title = lines.findIndex((l) => l.startsWith("# "));
@@ -33,16 +39,21 @@ export function readHead(text) {
   while (at < lines.length && blank(lines[at])) at++;
   if (!lines[at]?.startsWith("Plan of")) return null;
   const list = [];
+  let stray = null;
   if (at + 1 < lines.length && blank(lines[at + 1]) && lines[at + 2]?.startsWith("- ")) {
-    for (let i = at + 2; i < lines.length && !blank(lines[i]); i++) list.push({ text: lines[i], line: i + 1 });
+    let i = at + 2;
+    for (; i < lines.length && !blank(lines[i]); i++) list.push({ text: lines[i], line: i + 1 });
+    // A boxed line after empty lines is an item cut off from its list, not the plan's prose.
+    while (i < lines.length && blank(lines[i])) i++;
+    if (i < lines.length && BOXED.test(lines[i])) stray = i + 1;
   }
-  return { at, first: lines[at].trimEnd(), list };
+  return { at, first: lines[at].trimEnd(), list, stray };
 }
 
 // What the list holds, or null when there is none or a line of it has no box, so that
 // there is nothing to count.
-function countOf(list) {
-  if (!list.length || !list.every((l) => BOXED.test(l.text))) return null;
+function countOf({ list, stray }) {
+  if (stray || !list.length || !list.every((l) => BOXED.test(l.text))) return null;
   return { done: list.filter((l) => l.text.startsWith("- [x] ")).length, all: list.length };
 }
 
@@ -50,10 +61,11 @@ function countOf(list) {
 function firstLineFaults(head) {
   const faults = [];
   const parts = head.first.split(" · ");
-  if (!/^Plan of \d{4}-\d{2}-\d{2}$/.test(parts[0])) faults.push('the head\'s first line needs a date after "Plan of", as in "Plan of 2026-12-25"');
+  const date = parts[0].match(/^Plan of (\d{4}-\d{2}-\d{2})$/);
+  if (!date || !isDay(date[1])) faults.push('the head\'s first line needs a date after "Plan of", as in "Plan of 2026-12-25"');
   const said = parts.length > 1 ? parts.at(-1).match(COUNT) : null;
   if (!said) faults.push('the head\'s first line must end in " · N of M done"');
-  const count = countOf(head.list);
+  const count = countOf(head);
   if (said && count && (Number(said[1]) !== count.done || Number(said[2]) !== count.all)) {
     faults.push(`the head says ${said[1]} of ${said[2]} done, and its list holds ${count.done} of ${count.all}: run \`npm run roadmap\``);
   }
@@ -66,7 +78,8 @@ function itemFault(text) {
   if (!item) return 'a line of the list is "- [ ] " or "- [x] ", then W and a number or "W?", then what it is, " · " and how it stands';
   const [, box, rest] = item;
   if (box === "x") {
-    if (/^.+? · (\d{4}-\d{2}-\d{2} · ([0-9a-fA-F]{7,40}|PR \d+)|dropped)$/.test(rest)) return null;
+    const end = rest.match(/^.+? · (?:(\d{4}-\d{2}-\d{2}) · (?:[0-9a-fA-F]{7,40}|PR \d+)|dropped)$/);
+    if (end && (!end[1] || isDay(end[1]))) return null;
     return 'a ticked line ends in " · date · commit" (or "PR 12" for the commit), or in " · dropped"';
   }
   const parts = rest.split(" · ");
@@ -78,7 +91,7 @@ function itemFault(text) {
 // The number of `Next id: W<number>` in the roadmap's first 10 lines, or null.
 function nextId(paths, read) {
   if (!paths.includes(ROADMAP)) return null;
-  const said = linesOf(read(ROADMAP)).slice(0, 10).join("\n").match(/Next id: W(\d+)/);
+  const said = linesOf(read(ROADMAP)).slice(0, 10).join("\n").match(/Next id:[\s*`]*W(\d+)/i);
   return said ? Number(said[1]) : null;
 }
 
@@ -96,6 +109,7 @@ export function headFaults(paths, read, { needHeads = EVERY_PLAN_NEEDS_A_HEAD } 
     }
     for (const what of firstLineFaults(head)) add(head.at + 1, what);
     if (!head.list.length) add(head.at + 1, "no list of items follows the head's first line after one empty line");
+    if (head.stray) add(head.stray, "a line of the list stands after an empty line: the list ends at its first empty line");
     for (const { text, line } of head.list) {
       const what = itemFault(text);
       if (what) add(line, what);
@@ -178,7 +192,7 @@ export function rewriteCounts(paths, read) {
   for (const path of paths.filter(isPlan)) {
     const text = read(path);
     const head = readHead(text);
-    const count = head && countOf(head.list);
+    const count = head && countOf(head);
     if (!count) continue;
     const lines = text.split("\n");
     const line = lines[head.at].replace(/( · )\d+ of \d+ done(\s*)$/, (_, dot, end) => `${dot}${count.done} of ${count.all} done${end}`);
