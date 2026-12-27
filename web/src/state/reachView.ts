@@ -1,5 +1,5 @@
-// Whether the reach of the open step's bit is drawn as bands over the flat drawing of a bar. A way of looking: kept in this browser,
-// not in the project, and off until it is switched on.
+// Whether "Clearances" is on: the reach of the open step's bit as bands over the flat drawing of a bar, and the layer over the bar in
+// the 3D views, one switch for all. A way of looking: kept in this browser, not in the project, and off until it is switched on.
 
 import { useSyncExternalStore } from "react";
 

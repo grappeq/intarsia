@@ -72,7 +72,7 @@ const draw = (held: "bed" | "axis", shown: boolean, flat = true) => {
   return renderToStaticMarkup(<Page />);
 };
 
-describe("the reach's switch", () => {
+describe("the switch Clearances over the drawing", () => {
   it("is not there for material on the bed, nor where the flat drawing is not shown", () => {
     expect(draw("bed", true)).toBe("");
     expect(draw("axis", true, false)).toBe("");
@@ -80,7 +80,7 @@ describe("the reach's switch", () => {
 
   it("is off on the 4th axis until switched on, with no line", () => {
     const out = draw("axis", false);
-    expect(out).toContain('aria-label="Reach"');
+    expect(out).toContain('aria-label="Clearances"');
     expect(out).toContain('aria-pressed="true">Off');
     expect(out).not.toContain("Open a step");
   });

@@ -1,0 +1,50 @@
+// The switch "Clearances": one for the flat drawing and the 3D views, the legend of at most three entries and the one line.
+
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
+
+import { reachView } from "../state/reachView";
+import { ClearancesBar, type Clearances } from "./Clearances";
+import { ReachSwitch, type Reach } from "./ReachBands";
+
+const shown = (more: Partial<Clearances> = {}): Clearances => ({
+  offered: true,
+  on: reachView.get(),
+  tool: "a",
+  tools: [{ id: "a", name: "Six" }],
+  choose: () => undefined,
+  layer: { never: [], rings: [], lines: null, deep: null, labels: [], legend: ["never", "fit", "deep"], line: "Why not." },
+  hang: () => ({ place: () => undefined, remove: () => undefined }),
+  ...more,
+});
+const bar = (more?: Partial<Clearances>) => renderToStaticMarkup(<ClearancesBar shown={shown(more)} />);
+const flat = () => renderToStaticMarkup(<ReachSwitch reach={{ offered: true, on: reachView.get(), tools: [], tool: null } as unknown as Reach} />);
+
+describe("the switch Clearances", () => {
+  it("is one switch: on in one view is on in the others", () => {
+    expect(bar()).not.toContain('checked=""');
+    reachView.set(true);
+    expect(bar()).toContain('checked=""');
+    expect(flat()).toContain('aria-pressed="true">On');
+    reachView.set(false);
+    expect(flat()).toContain('aria-pressed="true">Off');
+  });
+
+  it("is not there for a view with no bar, and off shows the switch alone", () => {
+    expect(bar({ offered: false })).toBe("");
+    const off = bar({ on: false });
+    expect(off).toContain("Clearances");
+    expect(off).not.toContain("<select");
+    expect(off).not.toContain("Why not.");
+  });
+
+  it("lists the bits, has at most three short entries and one line", () => {
+    const on = bar({ on: true });
+    expect(on).toContain(">No bit</option>");
+    expect(on).toContain(">Six</option>");
+    expect([...on.matchAll(/<li>/g)]).toHaveLength(3);
+    for (const word of ["Never cut", "A part fits", "Too deep for this bit", "Why not."]) expect(on).toContain(word);
+  });
+});

@@ -1762,8 +1762,8 @@ shapes are picked the line under the drawing gives their place from the left and
 they lie. The choice is kept in the browser. Edit shows the drawing as drawn, and so does an
 agent's picture of it.
 
-**The reach over the drawing.** With the material on the 4th axis the flat drawing has a switch,
-**Reach**, off until you turn it on; the choice is kept in the browser. With a step open it draws
+**Clearances over the drawing.** With the material on the 4th axis the flat drawing has a switch,
+**Clearances**, off until you turn it on; the choice is kept in the browser. With a step open it draws
 bands across the bar for that step's bit: **no cut** where its middle cannot go, and **to N**
 where it goes no deeper than N mm, less than in the middle. The lines at the foot of the drawing say how far out the bit is
 counted (the most a file lets it), and that N is only the room where the cutting length is not typed.
@@ -1777,6 +1777,14 @@ contours, drillings and facings are marked; chamfers, threads, inlays, a pocket 
 pocket that runs past a part's open edge and any step with the bar at another angle than 0 or 180
 are not, and a line says so. The marks are a first look: the step's own check,
 when its file is made, is what holds. Nothing is moved or changed.
+
+**Clearances in 3D.** The two 3D views of a bar on the axis, the stock step by step and the one
+while editing, have the same switch: on in one is on in all. Over the bar it draws, for the bit
+chosen beside it (the open step's, until you pick another): orange hatch where the material is
+**never cut**, green rings where **a part fits** whose ends are cut round, and, where the bit does
+not reach the middle of the bar, what is **too deep for this bit**. With **No bit** only the ring
+that holds for every bit is drawn. A line says why where no part fits, as for a drill. It only
+shows: nothing is refused or changed by it.
 
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name

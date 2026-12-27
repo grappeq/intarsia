@@ -23,6 +23,7 @@ import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { addAxisLabels } from "./axisLabels";
 import { buildBarScene, holdingColours } from "./barScene";
+import { ClearancesBar, useClearances } from "./Clearances";
 import { barOutline } from "./barOutline";
 import { buildRoundStock } from "./roundStock";
 import { usePickView } from "../state/pickingNow";
@@ -152,6 +153,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof barHolding>, [axisKey]);
   const round = project.base.bar === "round";
   const unsaid = axis !== null && !!project.base.lengthNotSaid;
+  const clearances = useClearances(project, axis, lie);
   const parts = useMemo(() => shownLying(laid, lay, stock), [laid, lie, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `${laidKey}|${lie}|${turnOpen}`;
   // The parts as the scene is made of them, read when it is made.
@@ -478,6 +480,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       scene.add(holding.fixed);
       world.add(holding.onStock);
     }
+    const hung = holding ? clearances.hang({ into: holding.layer, el, render: () => render() }) : null;
     const names = axis ? addAxisLabels(el, axis.labels.map(({ at, text }) => ({ at: [at[0], at[1], at[2] + thickness], text }))) : null;
 
     // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar.
@@ -555,6 +558,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       renderer.render(scene, camera);
       placeTags();
       names?.place(camera);
+      hung?.place(camera);
     };
     controls.addEventListener("change", () => {
       markCamera();
@@ -874,6 +878,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       clearCaps();
       tagHost.remove();
       names?.remove();
+      hung?.remove();
       renderer.dispose();
       // Given back at once: a browser holds only so many of these, and the scene is made anew with every change to a part.
       renderer.forceContextLoss();
@@ -891,10 +896,19 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
   const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
   return (
-    <div className="parts-3d" ref={host} role="img" aria-label={models.length > 0 ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}>
-      {note && <p className="parts-3d-note">{note}</p>}
-      <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
-      {faceMenu && <FaceMenu at={faceMenu} close={closeFaceMenu} />}
-    </div>
+    <>
+      <div className="parts-3d" ref={host} role="img" aria-label={models.length > 0 ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}>
+        {note && !clearances.offered && <p className="parts-3d-note">{note}</p>}
+        <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
+        {faceMenu && <FaceMenu at={faceMenu} close={closeFaceMenu} />}
+      </div>
+      {clearances.offered && (
+        // One column, so that the caption is never under the switch.
+        <div className="parts-3d-foot">
+          <ClearancesBar shown={clearances} className="parts-3d-clear" />
+          {note && <p className="parts-3d-note">{note}</p>}
+        </div>
+      )}
+    </>
   );
 }

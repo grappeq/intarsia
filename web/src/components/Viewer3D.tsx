@@ -16,6 +16,7 @@ import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
 import { buildBarScene, holdingColours } from "./barScene";
+import { ClearancesBar, useClearances } from "./Clearances";
 import { barHolding } from "../model/barHolding";
 import { buildRoundStock, layRoundMark } from "./roundStock";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
@@ -191,6 +192,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof barHolding>, [axisKey]);
   // The bar is drawn round where there is a round one to show and its axis is known.
   const turned = axis ? bar : undefined;
+  const clearances = useClearances(made, axis, lie);
   // Its difference from the part is coloured while the box is ticked.
   const turnedColoured = againstOn && onAgainst !== undefined && notCompared === undefined && turned !== undefined && turned.against.length > 0;
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
@@ -366,8 +368,10 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     stock.position.set(startX, startY, 0);
     scene.add(stock);
     stockGroup.current = stock;
+    let hung: ReturnType<typeof clearances.hang> | null = null;
     if (axis) {
-      const { fixed, onStock } = buildBarScene(axis, holdingColours(el));
+      const { fixed, onStock, layer } = buildBarScene(axis, holdingColours(el));
+      hung = clearances.hang({ into: layer, el, render: () => redraw.current(), stock });
       if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);
       // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
@@ -497,6 +501,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       renderer.render(scene, camera);
       placeLabels();
       names?.place(camera);
+      hung?.place(camera);
       placeRings();
     };
     redraw.current = render;
@@ -585,6 +590,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       el.removeEventListener("pointerleave", onLeave);
       overlay.remove();
       names?.remove();
+      hung?.remove();
       ringLayer.remove();
       dimensions.current = null;
       edges.current = () => {};
@@ -682,6 +688,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
             {notCompared && <span className="muted"> ({notCompared})</span>}
           </label>
         )}
+        <ClearancesBar shown={clearances} />
         {mill && (
           <label className="check">
             <input type="checkbox" checked={showTool} onChange={(e) => setShowTool(e.target.checked)} />

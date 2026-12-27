@@ -1,0 +1,65 @@
+/* The switch "Clearances" of the 3D views, its legend, and the words on the picture. */
+.clearances-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+  max-width: 100%;
+}
+.clearances-bar .check {
+  margin: 0;
+  font-size: 14px;
+}
+.clearances-bar select {
+  max-width: 14em;
+  font-size: 12px;
+}
+.clearances-line {
+  margin: 0;
+  color: var(--muted);
+}
+.path-legend .swatch.clear-never,
+.path-legend .swatch.clear-deep {
+  height: 12px;
+  background: repeating-linear-gradient(45deg, var(--never) 0 3px, var(--light) 3px 6px);
+}
+.path-legend .swatch.clear-deep {
+  opacity: 0.55;
+}
+.path-legend .swatch.clear-fit {
+  height: 3px;
+  background: var(--fit);
+}
+/* While editing, over the foot of the 3D view, its caption under the switch. */
+.canvas-wrap > .parts-3d-foot {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  pointer-events: none;
+}
+.parts-3d-foot > * {
+  pointer-events: auto;
+}
+.parts-3d-foot .parts-3d-note {
+  position: static;
+}
+.parts-3d-clear {
+  padding: 3px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.dim-label.bar-clear-label {
+  font-weight: 600;
+  border: 1px solid #e07a00;
+}
+.dim-label.bar-clear-label.fit {
+  border-color: #0ea38a;
+}

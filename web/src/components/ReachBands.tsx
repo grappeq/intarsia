@@ -94,8 +94,8 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
   if (!reach.offered) return null;
   return (
     <div className="reach-switch">
-      <div className="picking-for" role="group" aria-label="Reach">
-        <span className="picking-for-label">Reach</span>
+      <div className="picking-for" role="group" aria-label="Clearances">
+        <span className="picking-for-label">Clearances</span>
         <span className="seg picking-for-segments">
           {[false, true].map((value) => (
             <button key={String(value)} type="button" aria-pressed={reach.on === value} onClick={() => reachView.set(value)}>
@@ -104,7 +104,7 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
           ))}
         </span>
         {reach.on && reach.tools.length > 1 && (
-          <select aria-label="Reach of the tool" value={reach.tool ?? ""} onChange={(e) => reach.choose(e.target.value)}>
+          <select aria-label="Clearances of the bit" value={reach.tool ?? ""} onChange={(e) => reach.choose(e.target.value)}>
             {reach.tools.map((tool) => (
               <option key={tool.id} value={tool.id}>
                 {tool.name}
@@ -113,7 +113,7 @@ export function ReachSwitch({ reach }: { reach: Reach }) {
           </select>
         )}
         {reach.on && reach.tools.length === 1 && <span className="reach-tool">{reach.tools[0].name}</span>}
-        {reach.on && <Tip entry={{ title: "Reach", text: HELP_TEXT }} />}
+        {reach.on && <Tip entry={{ title: "Clearances", text: HELP_TEXT }} />}
       </div>
     </div>
   );
