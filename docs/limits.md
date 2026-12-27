@@ -159,6 +159,8 @@ Looked at, and left for the reason given. None is waiting to be built.
     stops it, not tried on the machine. With the collet's width empty, nothing is checked of
     the grip or of the cutting edges on the bed.
 - W212 **A cut while the bar turns** (8a and 8b):
+  - A file stopped inside a turning step leaves the machine in `G93`, and what starting
+    again from a line does is not known.
   - After a turning cut off the axis, or through a short part of a turn, later flat views
     read fuller than the truth, by up to 10 mm (a tool at Y 5, the view at 90 degrees):
     the careful side.

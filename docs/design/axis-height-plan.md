@@ -154,7 +154,7 @@ question for its line (`axisProbe.ts`). An agent's texts (`web/src/agent/machine
 `axis.ts`, `mcp/src/commands.json`, `mcp.js`), `docs/4th-axis-sizes.md` (the line "It
 sets every depth", and "What happens while a number is missing"), `docs/guide.md`,
 `docs/formats.md`, and in `setups-plan.md` the tries' step 7 and row 4, which become
-optional. The lock stays shut.
+optional. The lock stayed shut in this plan; it was taken out on 2026-12-27.
 
 ## What the owner's try must show
 
@@ -173,8 +173,8 @@ In air, the module on, no bar, a hand on the stop:
 3. Whether "Soft Limits" is on in the Controller, and try 1 both ways: on, an alarm and
    no move; off, what the machine does at the top and at the bottom of Z.
 
-Until 1 is seen, "the machine's limit stops it" is read, not tried, and the lock is the
-guard.
+Until 1 is seen, "the machine's limit stops it" is read, not tried, and the lock was the
+guard, until it was taken out on 2026-12-27.
 
 ## The slices
 
@@ -207,7 +207,7 @@ Where it differs from the plan above:
   after the one of the Z probe, in the file's header and on the page. The guide says it too.
 - The 4th axis's lock has since been opened for cuts at locked angles, so files with the new
   order are given out with no try in air, where the plan counted on the lock; the owner has
-  since said that none is needed.
+  since said that none is needed. The lock was taken out altogether on 2026-12-27.
 
 ## Left open, as the roadmap had it on 2026-12-27
 

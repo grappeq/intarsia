@@ -197,6 +197,36 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     }
   }, undefined);
 
+  it.each([["lathe"], ["part_off"]])("log a run of a %s, as dryRun and for real", async (type) => {
+    const { host } = await onTheAxis();
+    const id = await add(host, type);
+    const logOf = () => host.now().tools.find((t) => t.id === "m")?.cutting[0].log ?? [];
+    const dry = await ok(host, "step_log_run", { id, dryRun: true });
+    expect(dry.logged).toEqual([expect.objectContaining({ toolId: "m", row: "hardwood" })]);
+    expect(dry.logged[0].logged.run.files).toEqual(dry.files);
+    expect(dry.files).toHaveLength(1);
+    expect(dry.logged[0].minutes).toBeGreaterThan(0);
+    expect(logOf()).toEqual([]);
+    const done = await ok(host, "step_log_run", { id });
+    expect(done.logged).toHaveLength(1);
+    expect(logOf()).toHaveLength(1);
+  }, undefined);
+
+  it("withhold a file with a problem from the export unless it is asked for, with no text", async () => {
+    const { host } = await onTheAxis();
+    // A mill whose flutes are shorter than the neck is deep: its shank, wider than it cuts, meets material.
+    await host.apply({ type: "setTools", tools: [{ ...mill, fluteLength: 1 }, drill] });
+    const id = (await ok(host, "step_add", { type: "part_off", task: { neck: 8 } })).step.id;
+    const built = await ok(host, "step_build", { id });
+    const problems = Object.values(built.parts).flatMap((part: any) => part.problems ?? []);
+    expect(problems.length, JSON.stringify(built)).toBeGreaterThan(0);
+    const out = await ok(host, "gcode_export", {});
+    expect([out.files, out.made]).toEqual([[], []]);
+    expect(out.withheld).toEqual([expect.objectContaining({ steps: ["Part off 1"] })]);
+    expect(out).not.toHaveProperty("notGivenOut");
+    expect(JSON.stringify(out)).not.toMatch(/\bG9[34]\b|\bG2[01]\b/);
+  }, undefined);
+
   it("give a profile moved to another part all of it, but for the ends the call names", async () => {
     const { host, model } = await onTheAxis();
     await host.apply({ type: "updateProject", update: (p) => ({ ...p, design: { ...p.design!, models: [...p.design!.models!, { ...p.design!.models![0], id: model + 1 }] } }) });

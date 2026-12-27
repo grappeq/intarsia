@@ -2072,8 +2072,8 @@ on a round bar 20 mm across held in two chucks. Other
 versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rectangular bar and
 how its A0 is set, a tailstock or runout.
 
-A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
-that cuts while the bar turns is saved as any other, but no such cut has been tried: see
+A file that cuts nothing turns no A and is not one to run: Export says why in its place. No cut
+made while the bar turns has been run on a machine yet: see
 [Turning a part](#turning-a-part-on-the-4th-axis).
 
 Under the file stands what is to be done before a run:
@@ -2179,10 +2179,12 @@ with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes fo
 13 for the part off. Neither was timed on the machine. Bar past a free end is turned away, so a
 shorter bar saves time.
 
-**Not tried on the machine.** The file is saved as any other, but no cut made while the bar turns
-has been run on a machine yet. Run the first one in air, with nothing in the chuck and a hand on the
-stop: see that the bar turns the way the simulation shows, and steadily. Then take a light cut on
-scrap, and measure it before you cut the part. The part's card says what a turning step cut into, what is left for other steps
+**Not tried on the machine.** No cut made while the bar turns has been run on a machine yet. Run
+the first one in air, with nothing in the chuck and a hand on the stop: see that the bar turns the
+way the simulation shows, and steadily. Then take a light cut on scrap, and measure it before you
+cut the part. A file stopped inside a step that turns the bar leaves the machine in the
+feed-by-time mode (`G93`): do not start such a file again from a line in its middle, start a file
+from its top, where every file sets `G94`. The part's card says what a turning step cut into, what is left for other steps
 and how the part hangs. In 3D the bar is seen round, as it is after each step, and at a turning
 step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
 hides it.

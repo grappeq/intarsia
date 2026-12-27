@@ -87,7 +87,7 @@ plan's list. Limits are in [limits.md](limits.md), and what landed with no plan 
 
 **On the machine**
 
-- W130 The six tries on the machine of a cut while the bar turns, owed since the first part of turning was built: turning files are given out before them, on the owner's word of 2026-12-27.
+- W130 The six tries on the machine of a cut while the bar turns, owed since the first part of turning was built: each is made with a real file, in air first.
 
 **In the plans**
 
