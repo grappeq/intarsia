@@ -2,19 +2,19 @@
 
 Plan of 2026-12-25 · 7 of 13 done
 
-- [x] W? The housing reaches its own way to each side of the tool (was J0) · 2026-12-25 · 317f3158
-- [x] W? Stepped jaws in the core: their faces, the housing step by step, the bed (was J1) · 2026-12-25 · 5c8f09aa
-- [x] W? How deep a bit gets along the bar (was J2) · 2026-12-25 · 2be0f919
-- [x] W? The 4th axis's settings on the screen, machine and bar (was J3) · 2026-12-25 · 2be0f919
-- [x] W? The bit's reach in the bar's side picture (was J4) · 2026-12-25 · e6ecf2dd
-- [x] W? The reach as bands over the drawing (was J5) · 2026-12-25 · e6ecf2dd
-- [x] W? A cut that goes through, and a drilling's holes on the bar (was J7) · 2026-12-25 · b5d7e59a
-- [ ] W? The spindle shown at the tool's place in 3D (was J6) · later, on the owner's word and a mockup
-- [ ] W? Four jaws of a rectangular bar in 3D at half its larger side: two stand clear · to decide
-- [ ] W? The wording under the bar's picture and in the bands' box, not in the agreed mockup · to decide
-- [ ] W? The corners of a straight-edged housing against the bar's own material · later, needs the housing's reach to front and back
-- [ ] W? What stands behind the chuck's body is not known to the app · later
-- [ ] W? A try at the machine: whether the chucks centre a rectangular bar on its larger side · waits for the owner
+- [x] W048 The housing reaches its own way to each side of the tool (was J0) · 2026-12-25 · 317f3158
+- [x] W049 Stepped jaws in the core: their faces, the housing step by step, the bed (was J1) · 2026-12-25 · 5c8f09aa
+- [x] W050 How deep a bit gets along the bar (was J2) · 2026-12-25 · 2be0f919
+- [x] W051 The 4th axis's settings on the screen, machine and bar (was J3) · 2026-12-25 · 2be0f919
+- [x] W052 The bit's reach in the bar's side picture (was J4) · 2026-12-25 · e6ecf2dd
+- [x] W053 The reach as bands over the drawing (was J5) · 2026-12-25 · e6ecf2dd
+- [x] W054 A cut that goes through, and a drilling's holes on the bar (was J7) · 2026-12-25 · b5d7e59a
+- [ ] W055 The spindle shown at the tool's place in 3D (was J6) · later, on the owner's word and a mockup
+- [ ] W056 Four jaws of a rectangular bar in 3D at half its larger side: two stand clear · to decide
+- [ ] W057 The wording under the bar's picture and in the bands' box, not in the agreed mockup · to decide
+- [ ] W058 The corners of a straight-edged housing against the bar's own material · later, needs the housing's reach to front and back
+- [ ] W059 What stands behind the chuck's body is not known to the app · later
+- [ ] W060 A try at the machine: whether the chucks centre a rectangular bar on its larger side · waits for the owner
 
 What holds a bar on the 4th axis is a chuck with stepped jaws that can be put in either
 way round. This says how the app counts them, what it shows of the limits they set, and
@@ -183,3 +183,22 @@ A slice of its own, to be built when the owner says.
   Everything behind the jaws' tips counts as tall as the jaws and the body.
 - Whether the chucks centre a rectangular bar on its larger side has not been tried on
   the machine.
+
+## Left open, as the roadmap had it on 2026-12-27
+
+- **The stepped jaws and the reach, on the screen**:
+  - In 3D a rectangular bar's four jaws all stand at half its larger side, as the core
+    counts them, so two stand clear of the narrow faces.
+  - The wording under the bar's picture and in the bands' box is not in the mockup the
+    owner agreed to.
+- Not counted, and no check refuses it: the corners of a straight-edged housing
+  beyond the disc it is counted as, against the bar's own material
+  (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front
+  and to the back.
+- Not tried on the machine: whether the chucks centre a rectangular bar on its
+  larger side, as the core counts the jaws. What stands behind a chuck's body is
+  not known.
+- Not asked for before the lock was turned:
+  - **J6, the spindle shown at the tool's place in 3D**, when the owner says
+    (`docs/design/jaws-plan.md`). It needs how far the housing reaches to the front and
+    to the back, and a mockup.

@@ -1,19 +1,32 @@
 # More than one setup: the plan
 
-Plan of 2026-12-18 · 6 of 12 done
+Plan of 2026-12-18 · 6 of 25 done
 
-- [x] W? The material turned over by hand, and the stock carried over the turn (was slice 1) · 2026-12-19 · 261201d2
-- [x] W? What is left between the sides, and what still joins a part (was slice 2) · 2026-12-19 · 0eef9a1a
-- [x] W? The part's other side as shapes to cut (was slice 3) · 2026-12-20 · af5fc2f7
-- [ ] W? Finding the origin again after a turn, with ten questions on its mockup (was slice 4) · waits for the owner
-- [x] W? Any quarter turn by hand, and the check of a cut made from an edge (was slice 5, with 5b and 5c) · 2026-12-22 · 810d805a
-- [x] W? The bar on the 4th axis, turned to any angle, the chuck and tailstock kept clear (was 6a to 6j) · 2026-12-23 · 2ff67cbc
-- [x] W? Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 66931340
-- [ ] W? Drawing on a side other than the first (was slice 7) · to build, after 8c
-- [ ] W? Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md) (was slice 8) · building
-- [ ] W? Five points of "To decide" not marked as decided · to decide
-- [ ] W? Six things to find out at the machine, in "To learn on the machine" · waits for the owner
-- [ ] W? 26 points found while building, in "Open, for the owner" of slice 6 · to decide
+- [x] W061 The material turned over by hand, and the stock carried over the turn (was slice 1) · 2026-12-19 · 261201d2
+- [x] W062 What is left between the sides, and what still joins a part (was slice 2) · 2026-12-19 · 0eef9a1a
+- [x] W063 The part's other side as shapes to cut (was slice 3) · 2026-12-20 · af5fc2f7
+- [ ] W064 Finding the origin again after a turn, with ten questions on its mockup (was slice 4) · waits for the owner
+- [x] W065 Any quarter turn by hand, and the check of a cut made from an edge (was slice 5, with 5b and 5c) · 2026-12-22 · 810d805a
+- [x] W066 The bar on the 4th axis, turned to any angle, the chuck and tailstock kept clear (was 6a to 6j) · 2026-12-23 · 2ff67cbc
+- [x] W067 Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 66931340
+- [ ] W068 Drawing on a side other than the first (was slice 7) · to build, after 8c
+- [ ] W069 Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md) (was slice 8) · building
+- [ ] W070 Five points of "To decide" not marked as decided · to decide
+- [ ] W071 Six things to find out at the machine, in "To learn on the machine" · waits for the owner
+- [ ] W072 26 points found while building, in "Open, for the owner" of slice 6 · to decide
+- [ ] W073 Points of turns and of the check from an edge, 8 under "Left open" · to decide
+- [ ] W074 The A axis's rate stays at 1800 degrees a minute · to decide
+- [ ] W075 Points of slice 6 as the roadmap's "To decide" had them, 5 groups under "Left open" · to decide
+- [ ] W076 Slice 6, the 4th axis locked at any angle, on main: what is left · to build
+- [ ] W077 Slice 5c, what is left · to build
+- [ ] W078 The edge check on the card, what is left · to build
+- [ ] W079 The drawing shown as it lies, what is left · to build
+- [ ] W080 The mends of 2026-12-22, what is left · to build
+- [ ] W081 Judging underside shapes shape by shape at the end of a list · to build
+- [ ] W082 Slice 5's page against its mockup · to build
+- [ ] W083 Slice 3's page against its mockup · to build
+- [ ] W084 Part 8d, carving all round · later
+- [ ] W085 Left out by all four parts of slice 8 · later
 
 A part is often cut from more than one side: a plate turned over by hand, a bar turned by the
 4th axis. Today a project is one setup, and the way round is one project per side, each
@@ -3009,6 +3022,418 @@ its own, and those three take only what cannot live elsewhere.
   timed natively, not in the page ([the turning plan](turning-plan.md#measured)).
 - FreeCAD's wiki, DeskProto's and MeshCAM's manuals did not load; what is said of them is
   from forums and product pages.
+
+## Left open, as the roadmap had it on 2026-12-27
+
+**From "To decide"**
+
+- **More than one setup.** Left for later by the owner's decision of 2026-11-29, which
+  the owner took back on 2026-12-18 by asking for a plan:
+  [design/setups-plan.md](setups-plan.md). In a job in brass each setup's check
+  was clean, and together they left a web 0.36 mm thick along both ends of a plate. A
+  first part of it, built: the turn by hand, with what is left between the sides, what
+  still joins, and any quarter turn with the check from the side a cut was made on, and
+  with what is left between and what still joins after a cut on an edge. It
+  also covers an indexed 4th axis. The plan holds what is built, what the owner decided
+  and the points still to decide. What waits for the owner's word:
+  - **Finding the origin again (slice 4) was set aside by the owner on 2026-12-20**, and
+    left for later again on 2026-12-22, and
+    slice 5 (any quarter turn by hand) taken up first. Until it is built the origin after
+    a turn is the stock's corner at the L-bracket, and an error in the stock's size lies
+    whole across the line of the turn, which the page does not say. An early core of it
+    is on main and cannot be reached from the page; its reworked mockup (pins in the
+    bed's own holes) asks ten questions that wait for the owner. The plan holds where it
+    stands, under its slice 4.
+  - **A side on an edge that holds cutting steps and is not checked**: a quiet line now,
+    or a warning. It matters less since the check from an edge was built.
+  - **The reach of a web from a part**: one cell now; the suggestion is to make it mm.
+  - **A cut-off thickness below which a web is said.**
+  - **Tabs after a turn about X then about Y** stand where side 1's stood; the suggestion
+    is to keep it.
+  - **A turn that changes nothing** is written as spin left then spin right: the wording.
+  - **A thickness against an edge's cut is said by its least**, and the depth told is
+    the one that first meets the cut; between two faces it stays the thickest and the
+    depth that meets everywhere. Built so in slice 5c, and asked of the owner: keep?
+  - **The longer words of slice 5c on the page** ("0.4 mm, to 0.1 mm", "perhaps cut
+    through", "beside a break into the cut from an edge") fill existing lines with no
+    mockup, and how they fit on the screen was not looked at. Leave them, or a mockup?
+  - **The side view under a drawing shown as it lies** does not flip: against a mirrored
+    drawing it reads the other way round, and its label marks the true end. Flip it too,
+    or leave it?
+  - **Slice 6, found while building (2026-12-23)**:
+    - The stretch in the jaws not given: refuse? Built: the step is refused in a line that
+      names it; never taken as 0.
+    - How tight should the bound on the machine's size be? Built: X from the Controller's
+      point and Y from the axis, each against the machine's travel.
+    - A bit with a shank wider than its edges and no flute or shoulder length typed: keep?
+      Built: refused once its shank is over the stretch the jaws hold.
+    - Where do a contour's tabs go on a round bar? Built: at the bottom of the square
+      round the bar, thin or in air off the middle, with a warning. Move them onto the
+      bar? A contour off the middle that cuts through the bar without reaching the bottom
+      of the square gets no tabs and no tape advice from its own step. Left as it is for
+      now by the owner's word of 2026-12-24, and open.
+    - A step on a part's edge shapes at 90 degrees on a round bar: refuse, or leave?
+      6h looked: it cuts right. Built: it is built.
+    - A part that reaches outside the bar's circle: refuse, or other words? Built: no step
+      is said to cut into it there.
+    - A step that cuts only air: say more? Built: nothing but the crown note.
+    - From how little does a tab count as holding nothing? Built: anything over 0.0001 mm
+      counts as holding, so a few hundredths of a mm do.
+  - **Slice 6, from 6f to 6i (2026-12-23)**:
+    - Each direction a list with a slant cuts from holds about 18 MB, 952 MB at 36, and
+      an edit nearly doubles it. Warn sooner, or drop the old stock before making the
+      new? Built: warns past 36.
+    - One slant drops what is left between, what joins and the tabs held for the whole
+      list, the steps above it too. Built so, as the plan has it.
+    - At a slant, which of contour, chamfer, thread and a cut right through to build, and
+      when? Built: a drilling and a pocket on a part's shapes, and a Facing with no
+      shapes.
+    - A shape of `a90:` with the bar at 90 degrees: keep refusing it? Built: refused, and
+      the face's shapes are named.
+    - At a slant a pocket that clears round its part is refused while another part has no
+      shapes of that angle, however far off. Built so.
+    - A face's stale shapes, as a project saved while stale or edited by hand holds them:
+      refuse them as a slant's are, warn, or leave? Built: neither. Two ways were proposed
+      on 2026-12-23, neither built: the page finds the shapes anew where the part's file is
+      at hand and compares; or the core holds the other shapes to the top outline, which
+      pins the part's place (reasoned from the key format, not tried). A refusal of this
+      kind would hold those steps until the shapes are written anew; widening 6h's stamp to
+      a face's keys would hold every saved project's steps on a part's shapes.
+    - A part with nothing over it still gets a 0.5 mm Facing by default.
+    - A Facing made before a turn keeps its depth, and may then cut into a part, which is
+      warned of. Only a new Facing takes its depth from how the material lies.
+    - In a list with a slant, material left is said from more than two cells: up to
+      0.24 mm on a 0.12 mm cell goes unsaid. Built so.
+    - The least cut into a part said is 0.05 mm, the project's smallest difference; one
+      of 0.0495 mm can go unsaid. Built so.
+    - The page refuses a bad bar or module size in words of its own, held to the core's
+      reading case by case, not word for word. Built so.
+    - Axis to bed and back drops the stick-out and the tailstock without a word, and
+      round to rectangular leaves the width at the diameter. Built so.
+  - **Slice 6, from 6j and the page's views of a bar (2026-12-23)**:
+    - "Fuller by N mm": N is 1.5 cells of the picture shown (0.3 to 0.6 mm on test bars),
+      and the mockup says 0.2 mm. Built: 1.5 cells.
+    - A view from an angle shows the stock as it stands, and a face's view as it was when
+      that face was up. Keep both?
+    - A step's file card at a slant says the bar's size as it lies, not as it first lay:
+      keep?
+    - "Turn to" refuses -30 and 360 in a line, and an agent's `task.to` takes any number:
+      keep?
+    - The crosses on a slant's page, where the check found a place, are not in the mockup:
+      the owner's word is wanted.
+    - A round bar's size in the turn's panel and a later side's heading reads "long" and
+      "across", where the mockup says "tall": keep? Built: "long" and "across".
+  - **Slice 6, from the points shut before the lock (2026-12-24)**:
+    - A part over another's hole is refused at a slant, and drilled through with no word at
+      quarter angles and on the bed: refuse there too? Built: at a slant only.
+    - A flat cleared with no ring, close to a part with no shapes of that angle, is refused
+      by that part's box, which is larger than the part: keep? Built: refused.
+  - **Slice 6, from the owner's answers (2026-12-24)**, points 32 to 37, 39 and 41 to 44 of
+    the plan:
+    - What each chuck sweeps with its jaws set on the bar is not measured: where the jaws
+      are said to be none, it is to be measured and typed before a bar is cut.
+    - A tailstock is a wall as a chuck is: no move past the bar's end held on it. Keep?
+      Built on the careful side.
+    - **Stepped jaws**: built in the core and on the screen (`docs/design/jaws-plan.md`).
+      Left out, the jaws are the Carvera Air's, as measured on one machine. Said to be
+      none, and with what a chuck sweeps not typed, no step is cut on the axis.
+  - **The 4th axis's defaults (2026-12-25)**:
+    - The A axis's rate stays at 1800 degrees a minute. The community firmware allows
+      about 2380. The owner's machine runs 2.3.1c (2026-12-25); whether that version
+      allows as much was not checked.
+
+**From "To build"**
+
+The plan is [design/setups-plan.md](setups-plan.md), which holds the detail.
+
+- **Slice 6, the 4th axis locked at any angle, on main: what is left.**
+  Designed 2026-12-22, when the owner made it the priority, in the plan's "Slice 6, as designed", which begins with a brief for
+  a builder; the choices of the design are made and are there, and the page's mockup is
+  approved and kept as `design/mockups/slice6-axis.html`. The points found while building
+  are open: under "To decide" here, and in the plan's "Open, for the owner".
+  - 6a to 6j are on main (2026-12-23), and 6k, the last, since 2026-12-25.
+  - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns (the refusal of a
+    bar or a chuck that would hit the bed, built that day too, is gone since 2026-12-26),
+    a step is refused where what is said of a second chuck contradicts itself or
+    the machine, or the machine has one and the bar is not said to be held in it, a cut
+    right through says it comes out into air, and the core knows a second chuck.
+  - Built 2026-12-24 too: the wall (no move brings the tool or the collet over what holds
+    the bar), a facing of all of the bar laid between the walls, the collet's and the
+    housing's sizes asked before a step is cut, and the way to the back: before each
+    change of tool and before the end a file takes the tool straight behind the module, in
+    the machine's coordinates. Since 2026-12-26 it goes there at the height of travel and
+    is lifted behind the module; before the first tool it is lifted first.
+  - **6k, the lock turned** on the owner's word of 2026-12-25: a file cut with the bar held
+    still is given out, one that cuts while the bar turns is not. Two files had run on the
+    machine as expected (firmware 2.3.1c, Controller 2.3.0; the plan's "What stays locked
+    until the tries"). The 39.4 mm for the jaws' tips counts as checked by the second.
+    Its done-when, a bar cut from two directions with the two cuts where the stock said,
+    is the owner's and is open. Not shown by the tries: a cut at 90 degrees or at a
+    slant, a rectangular bar and how its A0 is set, a tailstock, runout.
+  - After a build records what a tied step cuts, the views from a face or an angle are
+    "not kept" until the list is worked out again: the core's worker keeps only the very
+    project it took through. Read in the code, seen in a command test.
+  - A step's name shrinks to "F..." beside "9 of 12 min in the air" (seen by a tester in
+    the page).
+  - What the firmware and the Controller do with the axis was read in the community's
+    code; the owner's two runs tried only what their files held. Whether the module has a
+    home switch is not known.
+  - The module's sizes are defaults for the Carvera Air, from the Controller's drawing
+    and Makera's limits, not measured, but for the jaws, their tips from X0, the tailstock's
+    width, the back, the collet and the housing's reach to each side, which are as measured
+    on one machine.
+  - Taken by the design's session while mending, for the owner to overrule: the
+    tailstock is one cylinder from the bar's free end.
+  - **Left by the second chuck and the swing** (2026-12-24):
+    - A cut that leaves a round bar's side above its lowest point says nothing of coming
+      out into air: that line comes only where a step asked for a spoilboard.
+    - The checker in `axis/tests/rapids.rs` that works the places out on its own does not
+      know a second chuck.
+    - No tied drilling or pocket at a slant was tried beside a second chuck.
+    - Nothing asks whether the second chuck's body fits within the module's length:
+      `longestBar` bounds the drawn bar only.
+    - For a bar that contradicts itself or the machine on a second chuck, the 3D view and
+      `noToolGoes` show no second chuck: only the steps say so.
+    - Setting `farEnd` to "chuck" can make a project with an old `inFarChuck` that leaves
+      nothing between the two unreadable; the page holds the change against the open
+      project only.
+    - `swingWarning` reaches a step's warnings written out whole.
+  - **Left by 6a** (the bar at quarter angles):
+    - The lock's guard test can miss contrived spellings, as a test module closed with a
+      trailing comment.
+    - Refusals say "stock", and those of a file as it is read begin "The file is damaged
+      or incomplete:", as elsewhere.
+    - In the page, 6i's testers saw the screens at quarter angles since. 6a's own
+      refusals were not looked for there.
+  - **Left by 6b** (the walk):
+    - The upright bar's timing was not rerun after the mends.
+    - A bar mostly cut away takes about 1.0 to 1.7 s for the view up and 6 to 7 s for all
+      a turn reads at a 0.1 mm cell: passing through air was not tuned.
+    - One test does not assert that the limit of 24 corners was reached; the
+      sliver-column case is tested at 90 and 270 degrees only.
+  - **Left by 6c** (the A word):
+    - The Controller's test for an A word is not read to the letter: the plan has only
+      "an A word outside a comment". Every file on the axis is taken as one for the axis
+      by each of 16 ways to read that, and no file on the bed by any
+      (`axis/tests/controllers_a.rs`). Still to read to the letter: `has_4axis` and its
+      patterns in the Controller's `CNC.py`.
+    - The bound on the machine's size is loose: it does not know where X0 stands in the
+      machine.
+    - In one test a step's own height within the joined file is proven for the first
+      step only.
+  - **Left by 6d** (the chuck, the tailstock, the reach):
+    - Arcs are checked on chords up to 0.005 mm inside the true arc.
+    - The last commit (words and tests) was read by the sessions, by no reviewer.
+  - **Left by 6e** (the round bar):
+    - In the page, 6i's testers saw a round bar at quarter angles. Its stock was not
+      looked over for 6e's own cases, as the underside and the flat left by a pass.
+    - A single step's preview shows a flat block on a round bar: more material than
+      stands, never less.
+    - Older than 6e: where a later cut takes a tab's neck away whole, the tab is said to
+      hold what the rest of it does (read, not tested, to be the same on the bed).
+    - The underside of an open cell differs between two visits to an angle; no effect was
+      found.
+  - **Left by 6f** (a list turns to a slant):
+    - Times and memory are of the built wasm in node, not measured in a browser tab. The
+      memory leaves out the page's own copies and a part's maps, and what the two edges
+      passed with no cut add; a bar mostly cut away was not timed in wasm.
+    - A list of 37 directions (73 steps) took about 35 s a build in the page, and again
+      after an edit.
+    - What a tool could reach from a slant is not asked, so it is still said unreached.
+    - Not tried: loading a project file, undo over a slant, `seenAtAngle` in the page, the
+      view from below.
+    - The board's sizes of a whole list's files at a slant were not looked at.
+  - **Left by 6g** (the check against the part at a slant):
+    - A slant whose steps cut nothing is named as not checked once the bar has left it,
+      its map at hand or not: the views keep nothing of it.
+    - At a part's edge seen from another direction the depth said can be the part's whole
+      height there, not how far the cutter went too deep; so at quarter angles too.
+    - The step named may be the wrong one, and a cut sideways into an upright wall is not
+      said. A side may read "Cut into, by no step known" where another side names the
+      step, and an agent may read "as the part has it" of a side whose opposite turn of
+      the same direction has material left.
+    - Older: a part with no cell on a side (a 0.02 mm sheet on edge) has its place said on
+      the page of the side before, and that side is not named as not checked.
+    - Over an edge of the part sharper than about 45 degrees up to 2.5 cells are still
+      said left falsely.
+    - Time and memory of a part's maps at many slants were not measured.
+    - The "Not checked" line was never brought up in the page. Material left was measured
+      with a flat end mill only, ridges along the bar.
+    - A step at a slant with no map for a part says nothing of that part; the side is
+      named on the part.
+    - "Material left" at a slant is a plain line even with the outline not cut.
+    - The viewer's difference picture at a slant was not judged.
+  - **Left by 6h** (a part's shapes of a direction):
+    - A different part file under the same placing, its shapes not found again, builds.
+    - How far a part may hang out of the bar is a bound: a part that fits may be warned of.
+      A round bar is asked only at its widest.
+    - "At the part's top" is not said at a slant. The words of a typed depth call one flat
+      "Top" on a rectangular bar and "Level A" on a round one.
+    - No real STEP part was tried, and no agent command.
+    - The second round of mends (`0e2aae4`) and the last round had no tester of their own.
+    - `alike` in `project_get` may list a hole of an angle beside one of the top.
+  - **Left by 6i** (the page at quarter angles):
+    - Against the mockup: the machine's settings are table rows; the whole work-origin
+      field is hidden on the axis; with a step unticked the Export card reads "No file"
+      with no name or lines before a run; a turn with no cut after it is not listed.
+    - A file of more than one side tells an agent no side, lie or size, only its turns.
+    - The "too deep" lines of a drill and a groove on a round bar were not looked at.
+    - `foundAgain` has no case for the axis: the page and an agent show none of it there.
+    - At 90 and 270 degrees the core refuses drawn shapes, a drawn drill too.
+    - `stock_set`'s `fitToShapes` overrides a width or height given with it without a
+      word, and does not divide its margin by the drawing's scale as the page does (both
+      older, on the bed too).
+    - Not tried: the live agent link through `mcp/`; threads, chamfers, contours and
+      inlays on the axis; a step built at 270; an old project opened from a file; "Log a
+      run" on the bed; a collision of the holder alone.
+    - Not looked at in the page: the dark theme and the bed's Edit fields after the last
+      mend, which had no independent tester.
+  - **Left by 6j** (the page and an agent's commands at a slant):
+    - A side at a slant has no "To cut" line on the part's card (`model/sideLines.ts` in
+      the page skips it). The mockup's slant card shows none either; not settled.
+    - A Facing at a slant has no line of what comes off (the core gives no sum), and a
+      Facing's depth typed before a slant stays.
+    - "No side reaches" counts faces a slant reaches (`turn/unreached.rs` in the core);
+      the row says "slants not counted".
+    - Scrolled to the bottom of a long panel, a waiting step's grey button has no reason
+      beside it.
+    - A waiting Chamfer says much the same a second time in amber under "The cut".
+    - A double click on the underside's view, and an agent's pick of a whole part, still
+      take the face-up outline (older than 6j).
+    - A project opened on the bed that holds slant shapes, its part's file missing, then
+      given another thickness and put on the axis, keeps them unmarked (read, contrived).
+    - No test fits the stock with a step on a slant's shapes.
+    - Not tried: the live agent link (commands ran through tests only), a real STEP part,
+      a tailstock and a round bar after the mends, suppressing a slant turn in the page
+      (no control found), the dark theme after the mends, a "not checked" side at a slant
+      in the page, and the agent's "not checked" words.
+  - **Left by the page's views of a bar** (after 6j, against the mockup):
+    - A view from an angle has no compare colours, difference marks or "Below", and a
+      face's view has no difference either: the core gives heights alone from an angle.
+    - One step's preview draws a flat block for a round bar and for a slanted one, not
+      their true shape: it needs the core.
+    - A rectangular bar's side faces are drawn at quarter angles. Plain: a round bar, a
+      slant's point, the ends, and in a list of quarter angles a face never cut from.
+    - An agent is not told the line that a Facing's depth was filled before a turn. The
+      line is a match of numbers, as the project keeps no record of when a depth was
+      filled.
+    - The 3D pointer reads nothing from "Below" (seen on the axis, not tried on the bed).
+    - In a list with a slant, a side at a quarter angle has no line when clean.
+    - Not seen in the page: the "Side faces not shown" line, a tooltip as it opens, delete
+      and undo of a turn, a leaning face's refusal, a free end, a clean checked side's
+      line, the crosses on a round bar. No agent command and no live agent link was tried.
+  - **Left by the points shut before the lock** (2026-12-24: rapids by the jaws, another
+    part in the way at a slant, a part wholly outside the bar):
+    - A rapid: only going below the surface of the stretch in the jaws is refused, as
+      for a cut; no distance is kept over it.
+    - Another part in the way is asked at a slant only. At quarter angles, and on the
+      bed, a part over another's hole is drilled through with no word: for the owner.
+    - A flat cleared with no ring, close to a part with no shapes of that angle, is
+      refused by that part's box, which is larger than the part: for the owner.
+    - A part of several bodies, one of its outlines of the angle taken out of the
+      drawing, is not seen there (read, not run).
+    - For a step on shapes of two parts, the moves that only the joined file has are not
+      held against those two parts.
+    - A part in the empty corner beside a round bar still counts as in the way.
+    - A shank with no flute or shoulder length typed is taken from the tip beside another
+      part, so a step may be refused needlessly, and the line does not say to type one.
+      The holder is not asked against another part.
+    - A flat cleared under another part's outline is kept off it, and what is left
+      uncleared is not said (read, not run).
+    - Some parts wholly outside the bar are still only warned of; none inside is refused.
+    - The bed's pinned files (`build/tests/turned/bed_files.rs`) had run on Windows only
+      when written.
+- **Slice 5c, what is left**, from the session that built it on 2026-12-22. Nothing of
+  it was looked at in the page, and its last two commits had the suites only:
+  - It says what is left between and what still joins only where the list ends with a
+    face up. With an edge up at the end they stay unsaid, in words.
+  - Material hangs together by columns side by side: two columns whose stretches lie at
+    different heights are taken as joined.
+  - A wall thin sideways, between a pocket's wall and a hole from an edge, is not said.
+  - An edge's step is not named, only its side.
+  - Two parts freed together, or a freed part larger than the waste, may not be warned
+    of.
+  - A step of a cell or less in an edge's cut is not seen.
+  - The "stops short" warning is withheld by whole place: a shallower pocket joined to
+    another's break is not told of its own web, though the part says it.
+  - The words for a place beside a break show on the page's line only when the thinnest
+    place is among the largest listed.
+  - The line's hover and a step's "Depth" words say "a depth of Y mm meets it" also
+    where it only first meets an edge's cut.
+  - Tabs cut standing on an edge have no row on the part's card, only the step's
+    warning: a page slice, for the owner to see first.
+  - The 3D view's difference picture after an edge cut was not looked at.
+  - A V-bit or a ball end mill breaking into an edge's hole is not tested.
+  - 30 steps after an edge cut with a part checked took 4.7 to 5.8 s, against 1.46 to
+    2.0 s before, by the tester's run.
+- **The edge check on the card, what is left**, from the session that built it on
+  2026-12-22:
+  - While the outline is not cut, a hole drilled short shows only in the grey "Uncut
+    over the edge" line: nothing points at the short hole.
+  - A drill's point is not set apart in a hole no deeper than the point is long, nor in
+    one drilled with a narrower drill: what is left there reads as material left.
+  - The drill row's hover gives no place.
+  - With the edge up and then spun on the bed, the place is on the edge's page before
+    the spin, and the words still say "as it stands".
+  - The "not checked" row was not produced in the page, and what an agent reads was
+    tested on made-up results, not through a paired page.
+  - That the core's places line up with the page's hole shapes is checked for the front
+    edge only.
+- **The drawing shown as it lies, what is left**, from the session that built it on
+  2026-12-22:
+  - A list whose turns only spin the material has the switch only with a step open.
+  - In a small window with a quarter spin the tall picture runs under the bar and the
+    notes at the foot, which cover the origin marker.
+  - Not seen in the page: the "Side view cuts here" label as it lies, the right-click
+    menu, a suppressed turn, undo and redo, several level letters.
+  - Older, and not of that slice: after a pocket is generated and its turn is then
+    changed, the stale dashed cut outline is drawn in the wrong place until generated
+    again.
+- **The mends of 2026-12-22, what is left**:
+  - With the camera never moved, the 3D view's first framing ignores the block's height:
+    a block stood on an edge runs off the bottom of a short canvas.
+  - While a face's view is asked for in "Stock, step by step", the picture flips to the
+    view from above for a moment; only the camera is held.
+  - After one refit the camera counts as kept, and no longer fits itself to a resized
+    pane. A plain turn over refits it too, and drops zoom and pan.
+  - "Picking for" offers sides from the core's earlier answer for a moment.
+  - `wood_before` after a turn is tested with the front edge up only, and the test that
+    compares a whole list's G-code after asking covers a turn over about Y only. With an
+    edge up its line was not seen in the page.
+  - A line that ends on the material's far edge reads full thickness at its last
+    sample, before any turn too.
+  - A waiting underside step (its first turn suppressed) still gets a `stepWood` answer.
+  - `modelMapsLacking` tries maps that found no room again at every call, though its
+    doc says otherwise.
+- **Judging underside shapes shape by shape at the end of a list**: not built.
+- **Slice 5's page against its mockup**: "Look from" offers above, below and each face
+  the list cut from, not six fixed views; there is no warning about standing height
+  against the room under the spindle; a suppressed turn's panel shows only "Done"; the
+  "From side N" line covers only the underside.
+- **Slice 3's page against its mockup**: a face is named "Face 7"; "Side 2 · To cut"
+  counts shapes no step holds. Opening an old project with a turn and a part writes
+  underside shapes with no undo step.
+- **Slice 4, finding the origin again**: the core built early is unreachable and to be
+  reworked, then its page. Deferred (see "To decide").
+
+**From "Further out"**
+
+- **Slice 7 and part 8d** of [design/setups-plan.md](setups-plan.md), in that
+  order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
+  They come after slice 6 and parts 8b and 8c, which are under "To build". Both can be
+  designed and built behind the lock, and no file that cuts while the bar turns is given
+  out before the tries on the machine. All of slice 8's parts lean on what the tries show (an A word in a
+  cutting move, the feed while A turns).
+  - **8d, carving all round**, as slice 8 had it: a ball end mill on a round map. Last
+    of the four parts. On the job in brass that brought the split only the rounded
+    corners between flats and a blend from flats to round want it.
+- **Left out by all four parts of slice 8**, found on the same job:
+  - Work along the bar's axis (a bore, a thread inside) is cut with the part off the
+    axis and upright on the bed, in a project of its own. Nothing carries the stock or
+    the place from one project to the other, and the middle of a round part is found by
+    the operator.
+  - The wall left between a cut from outside and a bore or a thread inside is said by no
+    check: the two are cut in two projects.
 
 ## Sources
 

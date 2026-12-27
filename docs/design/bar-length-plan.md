@@ -1,14 +1,21 @@
 # A bar's length, and its clearances in 3D
 
-Plan of 2026-12-26 · 7 of 7 done
+Plan of 2026-12-26 · 7 of 14 done
 
-- [x] W? One place in the core says where the jaws' tips are (was slice 1) · 2026-12-27 · PR 11
-- [x] W? X 0 is the jaws' tips, and the project file's new version (was slice 2) · 2026-12-27 · PR 11
-- [x] W? One length of a bar in both panels of the page (was slice 3) · 2026-12-27 · PR 11
-- [x] W? What an agent says of a bar, and the docs (was slice 4) · 2026-12-27 · PR 11
-- [x] W? Where a bit never cuts and where a part fits (was slice 5) · 2026-12-27 · PR 12
-- [x] W? The drawing's 3D view shows how a bar is held (was slice 6) · 2026-12-27 · PR 12
-- [x] W? The Clearances layer and its switch (was slice 7) · 2026-12-27 · PR 12
+- [x] W029 One place in the core says where the jaws' tips are (was slice 1) · 2026-12-27 · PR 11
+- [x] W030 X 0 is the jaws' tips, and the project file's new version (was slice 2) · 2026-12-27 · PR 11
+- [x] W031 One length of a bar in both panels of the page (was slice 3) · 2026-12-27 · PR 11
+- [x] W032 What an agent says of a bar, and the docs (was slice 4) · 2026-12-27 · PR 11
+- [x] W033 Where a bit never cuts and where a part fits (was slice 5) · 2026-12-27 · PR 12
+- [x] W034 The drawing's 3D view shows how a bar is held (was slice 6) · 2026-12-27 · PR 12
+- [x] W035 The Clearances layer and its switch (was slice 7) · 2026-12-27 · PR 12
+- [ ] W036 Tests of cuts at the jaws have the bar at 0° only · to build
+- [ ] W037 Tests on a part's shapes would miss a jaw limit a millimetre or two off · to build
+- [ ] W038 In "Stock, step by step" the Clearances layer shows the last worked-out project until "Work it out again" · to build
+- [ ] W039 On a phone the "a part fits" label can overlap "tailstock" · to build
+- [ ] W040 A step's panel has a section also called "Clearances" that means something else · to build
+- [ ] W041 After turning the jaws the page does not warn that the typed length may now be too long for a second chuck (the owner chose to keep the number) · to build
+- [ ] W042 The page can change how the jaws hold a new bar by itself and keeps the typed length · to build
 
 Two changes to a bar on the 4th axis, asked for by the owner on 2026-12-26:
 
