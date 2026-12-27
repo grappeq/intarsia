@@ -46,6 +46,8 @@ describe("the faces of a part, to be picked", () => {
     const two = toggledFace(one, bottom.pick);
     expect(two).toEqual([top.pick, bottom.pick]);
     expect(toggledFace(two, top.pick)).toEqual([bottom.pick]);
+    // An entry of the part as it was before is no pick of the face: a click picks it anew.
+    expect(toggledFace([{ ...top.pick, area: top.pick.area * 2 }, bottom.pick], top.pick)).toEqual([bottom.pick, top.pick]);
   });
 
   it("are counted by what they are", () => {

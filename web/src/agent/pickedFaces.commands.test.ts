@@ -116,6 +116,8 @@ describe("which way a face looks", () => {
     expect(looks(facing(90, 90), 0, 2)).toEqual({ at: 90 });
     expect(looks(facing(340, 350, 0, 10, 20), 0, 5)).toEqual({ from: 340, to: 20 });
     expect(looks(facing(...Array.from({ length: 36 }, (_, i) => i * 10)), 0, 36)).toBe("all round");
+    // An opening of 20 degrees in a face of steps of 5 is one.
+    expect(looks(facing(...Array.from({ length: 69 }, (_, i) => 10 + i * 5)), 0, 69)).toEqual({ from: 10, to: 350 });
     expect(looks(new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 1]), 0, 1)).toBeNull();
   });
 });
