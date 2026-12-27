@@ -36,6 +36,49 @@ Plan of 2026-12-25 · belongs to W064, more than one setup · 2 of 4 done
   one word `dropped`.
 - **The count**: M is every line of the list, N the closed ones. `npm run roadmap` writes it.
 
+## The roadmap, exactly
+
+What the check and the two scripts read, once `roadmap.md` says `Next id: W…` in its first
+10 lines.
+
+```
+# Roadmap
+
+What is open, and where each plan stands. Next id: W143.
+
+## Waits for your word
+- W064 Finding the origin again after a turn · see the setups plan
+- W071 The mockup of the 4th axis's settings card
+
+## The plans
+<!-- plans:begin -->
+| Plan | Done | Next |
+|---|---|---|
+| [Cutting while the bar turns](design/turning-plan.md) | 2 of 4 | W103 A cut along a helix, building |
+<!-- plans:end -->
+
+## To build, with no plan
+- W012 A spring pass for contours and chamfers
+  only where the wall is thin
+- W? A depth for the ring round a part
+```
+
+- **An item** is a list line with no indent that begins `- W012 ` or `- W? `. Indented
+  lines under it belong to it. `limits.md` has its items the same way. In `done.md` an item
+  is a closed line of a head: `- [x] W012 What it was · 2026-12-27 · bd5444ba`.
+- **A line under "Waits for your word"** may name an item that stands elsewhere, in a plan
+  or in another section. Where no other line has its id, this line is the item itself.
+- **One id, one item**: the check fails on an id that two items have, in the plans' heads
+  and the three files together, and on an id at or above "Next id".
+- **The plans' table** stands between the two marker lines, one row a plan that has a head,
+  the newest first. "Next" is the first open line that is not `later`; else
+  `later: 2 lines`, or `all done`. `npm run roadmap` writes it, and the check fails when it
+  is not what the heads say.
+- **Numbers**: `npm run roadmap:number` gives each `W?` item the next number, in the plans
+  first, then `roadmap.md`, `limits.md` and `done.md`, and raises "Next id". A `W?` further
+  on in a line's words stays.
+- A line in a code block is an example and is not read.
+
 ## What was found
 
 The docs are 19 files and about 20,000 lines; 12 of them are plans, 12,900 lines.
