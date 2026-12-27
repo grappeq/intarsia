@@ -46,8 +46,8 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
 - **A part's shapes left stale, what is left.** Fit stock to shapes, and undo or redo
   across a change of the stock's thickness, carry a part's shapes since 2026-12-23. Left:
   - A project saved while stale keeps its shapes, and is neither warned of nor refused;
-    the core builds from whatever shapes a project holds, one edited by hand too. Under
-    "To decide".
+    the core builds from whatever shapes a project holds, one edited by hand too. In the
+    setups plan, under "Left open".
   - A fit drops tabs placed on an edge's shape, and the page says so. Whether the screen
     offers tabs there was not checked.
   - Undo after a turn over is added can leave a step's shapes empty: the step waits and

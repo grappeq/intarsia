@@ -46,16 +46,16 @@ What the check and the two scripts read, once `roadmap.md` says `Next id: W…` 
 
 What is open, and where each plan stands. Next id: W143.
 
-## Waits for your word
-- W064 Finding the origin again after a turn · see the setups plan
-- W071 The mockup of the 4th axis's settings card
-
 ## The plans
 <!-- plans:begin -->
 | Plan | Done | Next |
 |---|---|---|
 | [Cutting while the bar turns](design/turning-plan.md) | 2 of 4 | W103 A cut along a helix, building |
 <!-- plans:end -->
+
+## Waits for your word
+- W064 Finding the origin again after a turn · see the setups plan
+- W071 The mockup of the 4th axis's settings card
 
 ## To build, with no plan
 - W012 A spring pass for contours and chamfers

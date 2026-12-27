@@ -671,7 +671,7 @@ hole, right or left hand, from the tables or typed. Not built:
 - External threads, "Add the drilling", and the fit kept on a tool's row: later, each by
   itself, as the plan has them. Those are threads on a peg that stands upright; on a bar
   on the 4th axis an outside thread is a cut along a helix, part 8c under
-  [More than one setup](../roadmap.md#cutting-while-the-bar-turns).
+  [Cutting while the bar turns](../roadmap.md#cutting-while-the-bar-turns).
 
 ## Sources
 

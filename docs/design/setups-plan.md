@@ -2832,7 +2832,7 @@ list after them, found while building, is open.
     sweep later and may check others with a 3D probe. Until a default
     is measured the machine's settings say of it that it is not.
 
-**Found while building, 2026-12-23.** Open; the roadmap's "To decide" says what is built
+**Found while building, 2026-12-23.** Open; "Left open, as the roadmap had it on 2026-12-27", at the end of this plan, says what is built
 meanwhile.
 
 1. "92 mm across": the bar's sides, or the circle it sweeps? Decided 2026-12-24: the
@@ -3149,7 +3149,7 @@ The plan is [design/setups-plan.md](setups-plan.md), which holds the detail.
   Designed 2026-12-22, when the owner made it the priority, in the plan's "Slice 6, as designed", which begins with a brief for
   a builder; the choices of the design are made and are there, and the page's mockup is
   approved and kept as `design/mockups/slice6-axis.html`. The points found while building
-  are open: under "To decide" here, and in the plan's "Open, for the owner".
+  are open: under 'From "To decide"' in this part, and in the plan's "Open, for the owner".
   - 6a to 6j are on main (2026-12-23), and 6k, the last, since 2026-12-25.
   - Built 2026-12-24 on the owner's answers: the swing over 92 mm warns (the refusal of a
     bar or a chuck that would hit the bed, built that day too, is gone since 2026-12-26),
@@ -3419,7 +3419,7 @@ The plan is [design/setups-plan.md](setups-plan.md), which holds the detail.
 
 - **Slice 7 and part 8d** of [design/setups-plan.md](setups-plan.md), in that
   order by the owner's word of 2026-12-25: a drawing on a side, then carving all round.
-  They come after slice 6 and parts 8b and 8c, which are under "To build". Both can be
+  They come after slice 6 and parts 8b and 8c, which are in the roadmap under "Cutting while the bar turns". Both can be
   designed and built behind the lock, and no file that cuts while the bar turns is given
   out before the tries on the machine. All of slice 8's parts lean on what the tries show (an A word in a
   cutting move, the feed while A turns).

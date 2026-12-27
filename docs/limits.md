@@ -188,3 +188,9 @@ Looked at, and left for the reason given. None is waiting to be built.
   - Between two rings of a part's triangles a dome may be cut 0.005 mm small.
 - W214 **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
+- W142 **Holes.** An end mill plunged for a hole is not checked for cutting at its centre: the
+  tool list does not say. No operation bores a hole wider than its tool but a pocket or
+  an inside contour.
+- W143 **Inserts packed to save material.** They are not.
+- W144 **A finer simulation.** It uses one grid of about 2 million cells. Tiles, and a finer
+  pass over a chosen region, were planned and not built.

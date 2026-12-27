@@ -484,7 +484,7 @@ The first eight are decided; the rest are not.
    - Not chosen: waste, where an area runs into the hole by a margin only and a wide
      hole keeps a core standing; and floor with waste for a hole wider than some width,
      which was recommended. A step that leaves the holes right through out of its area
-     and cuts the rim alone is on the [roadmap](../roadmap.md), to be built when a part
+     and cuts the rim alone is W021 of this plan's list, to be built when a part
      asks for it.
    - The window's own cut frees the wood inside it whichever way was chosen, thinner by
      the step's depth here. A contour has tabs for that, and a pocket right through
@@ -2858,7 +2858,7 @@ In the order proposed:
   its outline to inlay into. An inlay is for drawn shapes and refuses a model's.
 - **Adaptive clearing** as a pattern of a pocket, if it is wanted.
 - **Tapered ball-nose bits for deep, steep-walled V inlays.** The bit is put off (see
-  "To decide"), and no inlay cuts with one.
+  W121 in the roadmap), and no inlay cuts with one.
 
 ## Sources
 

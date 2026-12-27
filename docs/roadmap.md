@@ -136,15 +136,6 @@ plan's list. Limits are in [limits.md](limits.md), and what landed with no plan 
 - W147 Bed files say nothing of a bit too long or too short: only the guide says Soft Limits.
 - W148 With only the old height typed, there is no stick-out bound on the bed.
 
-Recorded as limits, and not planned:
-
-- W142 **Holes.** An end mill plunged for a hole is not checked for cutting at its centre: the
-  tool list does not say. No operation bores a hole wider than its tool but a pocket or
-  an inside contour.
-- W143 **Inserts packed to save material.** They are not.
-- W144 **A finer simulation.** It uses one grid of about 2 million cells. Tiles, and a finer
-  pass over a chosen region, were planned and not built.
-
 ### Tools and the log of cuts
 
 The app has taken over the work of the tooling library, a separate Python program, which
