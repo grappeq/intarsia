@@ -209,7 +209,7 @@ describe("a fit of the stock on a bar", () => {
     expect(barLength(out.project)!).toBeLessThan(100);
     expect(out.project.base.lengthNotSaid).toBe(true);
     expect(out.said).toContain(`The shapes need ${barLength(out.project)} mm out of the jaws: type the length.`);
-    const typedIt = ok(setBarLength(out.project, barLength(out.project)));
+    const typedIt = ok(setBarLength(out.project, barLength(out.project)!));
     const again = fitStock(typedIt, 5);
     expect("project" in again && again.project.base.lengthNotSaid).toBeUndefined();
   });
