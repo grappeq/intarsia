@@ -1,7 +1,7 @@
 //! The part's skin about the bar's axis: how far each of its triangles lies under
 //! the land, and the pieces of it that lie deep enough, rolled out flat.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
 use crate::finish::less;
@@ -31,6 +31,7 @@ pub(super) type RimPoint = (Rolled, bool);
 
 pub(super) struct Skin<'a> {
     triangles: &'a [Triangle],
+    outline: Outline,
     /// From [`joined`].
     joined: Vec<usize>,
     /// How far each corner lies under the land. None for a triangle that does not look
@@ -82,7 +83,8 @@ impl Skin<'_> {
     pub fn of(part: &[Triangle]) -> Result<Skin<'_>, String> {
         let joined = joined(part).map_err(|(from, to)| format!("The surface has gaps from {from:.1} to {to:.1} mm: nothing would hold the mill up there. Mend the part's file."))?;
         let outline = Outline::of(part);
-        Ok(Skin { triangles: part, joined, under: part.iter().map(|t| under_the_land(t, &outline)).collect() })
+        let under = part.iter().map(|t| under_the_land(t, &outline)).collect();
+        Ok(Skin { triangles: part, outline, joined, under })
     }
 
     /// The pieces, in the order of their first triangles.
@@ -122,21 +124,62 @@ impl Skin<'_> {
         a.max(b) > UNDER && (a - c).abs() < UNDER && (b - d).abs() < UNDER
     }
 
-    /// Whether the piece is all in one plane.
-    pub fn is_flat(&self, piece: &Piece) -> bool {
-        let [a, b, c] = self.triangles[piece.triangles[0].0];
-        let normal = cross(less(b, a), less(c, a));
-        piece.triangles.iter().flat_map(|(t, _)| self.triangles[*t]).all(|p| dot(less(p, a), normal).abs() <= 0.02 * norm(normal))
+    /// From and to where along the bar the piece lies.
+    pub fn along(&self, piece: &Piece) -> (f64, f64) {
+        let places = piece.triangles.iter().flat_map(|(t, _)| self.triangles[*t]).map(|p| p[0]);
+        places.fold((f64::MAX, f64::MIN), |(low, high), x| (low.min(x), high.max(x)))
     }
 
-    /// How far under the land the piece lies at a place of the sheet.
-    pub fn depth_at(&self, piece: &Piece, [x, at]: [f64; 2]) -> Option<f64> {
+    /// Whether the piece is bent inwards along the bar, at its walls or within, and not
+    /// only at a shoulder across its end. A flat is bent outwards everywhere.
+    pub fn is_bent_in(&self, piece: &Piece) -> bool {
+        let sides = piece.triangles.iter().flat_map(|(t, _)| [0, 1, 2].map(|k| 3 * t + k));
+        let inwards = sides.filter_map(|side| {
+            let (a, b) = (self.triangles[side / 3][side % 3], self.triangles[side / 3][(side + 1) % 3]);
+            let [one, other] = [side, self.joined[side]].map(|side| normal(&self.triangles[side / 3]));
+            let turn = dot(cross(one, other), less(b, a)) / (norm(one) * norm(other) * norm(less(b, a)));
+            (turn < -LEANS).then_some((b[0] - a[0]).abs())
+        });
+        let (from, to) = self.along(piece);
+        inwards.sum::<f64>() > (to - from) / 2.0
+    }
+
+    /// The walls that climb from the piece to the land, with all that is joined to them
+    /// and looks no more out than they do. A face or a shoulder is none of them, nor is
+    /// what goes on along the bar past the piece, or deeper than it, as a hole does.
+    pub fn walls(&self, piece: &Piece) -> Vec<usize> {
+        let (from, to) = self.along(piece);
+        let floor = piece.triangles.iter().flat_map(|(t, _)| self.triangles[*t]).map(|p| p[1].hypot(p[2])).fold(f64::MAX, f64::min);
+        let is_wall = |t: usize| {
+            let corners = &self.triangles[t];
+            let across = corners.iter().all(|p| (p[0] - corners[0][0]).abs() < HAIR);
+            let [before, after] = [-HAIR, HAIR].map(|by| self.outline.at(corners[0][0] + by));
+            !looks_out(corners) && !(across && (after - before).abs() >= UNDER)
+                && corners.iter().all(|p| p[0] > from - HAIR && p[0] < to + HAIR && p[1].hypot(p[2]) > floor - HAIR)
+        };
+        let past = |t: usize| [0, 1, 2].map(|k| self.joined[3 * t + k]);
+        let mut open: Vec<usize> = piece.triangles.iter().flat_map(|(t, _)| past(*t)).filter(|side| self.climbs(*side)).map(|side| side / 3).collect();
+        let mut walls = HashSet::new();
+        while let Some(t) = open.pop() {
+            if is_wall(t) && walls.insert(t) {
+                open.extend(past(t).map(|side| side / 3));
+            }
+        }
+        walls.into_iter().collect()
+    }
+
+    /// How far from the axis the piece lies at a place of the sheet, and how far under
+    /// the land.
+    pub fn floor_at(&self, piece: &Piece, [x, at]: [f64; 2]) -> Option<(f64, f64)> {
         piece.triangles.iter().find_map(|(t, angles)| {
-            let [a, b, c] = [0, 1, 2].map(|k| [self.triangles[*t][k][0] - x, angles[k] - at]);
+            let corners = &self.triangles[*t];
+            let [a, b, c] = [0, 1, 2].map(|k| [corners[k][0] - x, angles[k] - at]);
             let parts = [[b, c], [c, a], [a, b]].map(|[p, q]| p[0] * q[1] - p[1] * q[0]);
             let all: f64 = parts.iter().sum();
             let inside = all != 0.0 && parts.iter().all(|part| part / all >= 0.0);
-            inside.then(|| (0..3).map(|k| parts[k] / all * self.under[*t].map_or(0.0, |under| under[k])).sum())
+            let under = self.under[*t].filter(|_| inside)?;
+            let mean = |of: [f64; 3]| (0..3).map(|k| parts[k] / all * of[k]).sum();
+            Some((mean(corners.map(|p| p[1].hypot(p[2]))), mean(under)))
         })
     }
 
@@ -224,9 +267,13 @@ fn middle_of(t: &Triangle) -> P3 {
     [0, 1, 2].map(|i| (t[0][i] + t[1][i] + t[2][i]) / 3.0)
 }
 
+fn normal(t: &Triangle) -> P3 {
+    cross(less(t[1], t[0]), less(t[2], t[0]))
+}
+
 fn looks_out(t: &Triangle) -> bool {
     let [_, y, z] = middle_of(t);
-    leans_to(cross(less(t[1], t[0]), less(t[2], t[0])), [0.0, y, z])
+    leans_to(normal(t), [0.0, y, z])
 }
 
 fn under_the_land(t: &Triangle, outline: &Outline) -> Option<[f64; 3]> {
