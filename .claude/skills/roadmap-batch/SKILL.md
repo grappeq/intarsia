@@ -70,7 +70,8 @@ again in the brief. It says:
   wait for the owner's look before building. Ask the owner once whether sessions should
   wait for them; they have said yes before.
 - **Version numbers it may claim** (see below), and that it gives out no id: work it finds
-  it writes as a `W?` line in its plan's list, or names in its report where there is no plan.
+  it writes as a `W?` line in its plan's list, or names in its report where there is no
+  list to write to.
 - **Not to push to main.** It commits on its own branch and reports the branch and what
   it left undone or unverified. Its push would be refused anyway, and merging here is
   what lets the suites run on the merged tree.
@@ -90,6 +91,13 @@ version) will both take the next number. Before starting sessions, read the curr
 numbers on main and give each session that may need one its own, in the order the merges
 are planned. Tell a session when the order changes. A session that turns out not to need
 its number says so, and the next ones move down only if they have not yet been merged.
+
+### Ids
+
+An id (`W103`) is given only by this session, on main, with `npm run roadmap:number`, at
+two moments: before sessions start, for the lines of a new plan's list, so that a session
+is briefed by its item's id; and when a branch is merged, for the `W?` lines its session
+wrote. No session takes a number itself, so two cannot take the same one.
 
 ## 3. While they run
 
@@ -140,6 +148,10 @@ For each branch:
    - One branch deleted a file the other changed: the deletion stands when it was the
      point of that branch. Carry what the other branch needed from the file to where it
      now belongs, or drop it and say so.
+   - A list's count on its `Plan of` line, and the roadmap's table of the plans: take
+     either side, settle the lists' own lines by keeping both, then run
+     `npm run roadmap`, which writes both anew. Run it after every merge before the full
+     check, which fails on a count or a table that is out of date.
 3. **Look for what git does not see.** A branch can use what an earlier merge took away,
    with no conflict: after a removal, search the merged tree for the removed names in the
    code, the tests and the docs.
@@ -164,7 +176,7 @@ each merged branch:
 - **In a plan's list**, see that the session ticked its line with the date and the commit
   or pull request, and that what it left is there as lines of their own.
 - **Work with no plan**: move what was built from the roadmap to `docs/done.md`, as a
-  ticked line with the date and the pull request, the newest first. Put what the session
+  ticked line with the date and the commit or pull request, the newest first. Put what the session
   left and what waits for the owner's word into the roadmap as `- W? ` lines. An item
   longer than four lines keeps its title in the roadmap and stands whole in
   `docs/roadmap-detail.md`.
@@ -175,7 +187,7 @@ each merged branch:
   tracked in the roadmap or in a list: the owner tests as they go. It goes in the report,
   under "Not verified".
 - A recorded limit that is not planned is not an item to build: it goes to
-  `docs/limits.md`. Keep the conditions and dates an item carried; shortening is where
+  `docs/limits.md`, as a `- W? ` line like any item. Keep the conditions and dates an item carried; shortening is where
   they get lost.
 
 Then one reviewer on a cheaper model, given the files before and after: is any open item
