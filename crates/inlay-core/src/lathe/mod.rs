@@ -8,6 +8,7 @@
 //!   worked out from its triangles, with its corners and grown by what is left
 //!   for the finish.
 //! - [`round_along`]: over which stretches the part is round.
+//! - [`faces`]: picked faces of a part, cut with the bar turned only as far as they need.
 //! - [`turned_outline`]: a placed part's outline on its bar, for the panel's picture.
 //! - [`beside_the_axis`]: how far off the axis a cylinder of the part lies.
 //! - [`FlatMill`]: a flat mill standing over the turning bar. How low its tip may
@@ -23,6 +24,7 @@
 
 mod beside;
 mod chain;
+pub mod faces;
 mod groove;
 mod left;
 mod on_the_bar;

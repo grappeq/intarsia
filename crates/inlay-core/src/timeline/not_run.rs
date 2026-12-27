@@ -90,7 +90,7 @@ impl Pass<'_> {
         for index in 0..steps.len() {
             let Some(part) = steps[index].part.clone().filter(|part| part.is_ok()) else { continue };
             let mut left_out: Vec<usize> = not_run.iter().copied().filter(|&at| at < index).collect();
-            if let Task::Lathe(lathe) = task(index) {
+            if let Some(lathe) = task(index).all_round() {
                 left_out.extend(not_counted.iter().copied().filter(|&at| at > index && parts_off(at, lathe.model)));
             }
             let as_if: Vec<usize> = if in_the_stock(&steps[index]) { cut.iter().copied().filter(|&at| at < index).collect() } else { Vec::new() };

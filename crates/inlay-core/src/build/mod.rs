@@ -78,6 +78,7 @@ mod tied;
 use self::tied::*;
 mod mouths;
 mod turning_tasks;
+pub use self::lathe::FACES_NOT_BUILT;
 pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
 pub(crate) use self::turning_tasks::{key as turning_key, refusal as turning_refusal};
 pub(crate) mod lathe;

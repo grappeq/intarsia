@@ -95,7 +95,7 @@ fn key(project: &Project, index: usize, parts: &Parts) -> u64 {
     for id in project.turned_above(index + 1) {
         let part = part_of(project, id).and_then(|placed| parts.of(placed));
         (id, part.is_some()).hash(&mut hasher);
-        part.iter().flat_map(|part| part.triangles()).flatten().flatten().for_each(|v| v.to_bits().hash(&mut hasher));
+        part.iter().flat_map(|part| part.triangles().iter().chain(part.standing())).flatten().flatten().for_each(|v| v.to_bits().hash(&mut hasher));
     }
     hasher.finish()
 }

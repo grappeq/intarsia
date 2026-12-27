@@ -975,6 +975,23 @@ export interface LatheStep {
   ridge: number;
   /** How thick the bar is left at the part's far end where something holds it there. */
   neck: number;
+  /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. The core refuses it as not built yet. */
+  faces?: LatheFaces;
+}
+
+/** The picked faces of a lathe profile. */
+export interface LatheFaces {
+  /** Along the bar, held still for each line, or round it, the bar rocking under the mill. */
+  moves: "along" | "round";
+  picked: PickedFace[];
+}
+
+/** A picked face: its run of the triangles of the body placed, and that run's area, mm², and middle in the axes of the file, at the size the part is placed at. */
+export interface PickedFace {
+  first: number;
+  count: number;
+  area: number;
+  middle: [number, number, number];
 }
 
 /** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it. */

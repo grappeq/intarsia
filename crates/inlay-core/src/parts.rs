@@ -178,7 +178,7 @@ fn mm(value: f64) -> String {
 /// The part of `triangles`, the file's own, set in the stock as `placed`
 /// says: stood, turned and moved, with z in mm above the stock's bottom.
 pub fn placed(triangles: &[Triangle], placed: &PlacedModel) -> Model {
-    Model::new(&placed.place(triangles))
+    Model::of_a_part(&placed.place(triangles), placed.own_box(triangles))
 }
 
 /// `placed` with the size its part, of `triangles`, has as it stands: what

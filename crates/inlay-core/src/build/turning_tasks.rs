@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use super::counts::may_be_cut;
 use super::{checked_tool, lathe, num, part_off, Built, Part};
+use crate::lathe::faces::Faces;
 use crate::lathe::Outline;
 use crate::model::Triangle;
 use crate::parts::Parts;
@@ -53,6 +54,10 @@ pub struct Lathe {
     /// it there, mm across.
     #[serde(default = "default_neck")]
     pub neck: f64,
+    /// The faces it cuts, the bar turned only as far as they need; missing for all round.
+    /// With them `from`, `to` and `neck` are kept and not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faces: Option<Faces>,
 }
 
 /// The slot at a part's low end that cuts it off the bar.
@@ -92,7 +97,7 @@ fn within(value: f64, [low, high]: [f64; 2]) -> bool {
 impl Lathe {
     /// Of the part `model`, from end to end, with no mill chosen.
     pub fn new(model: u32) -> Lathe {
-        Lathe { model, from: None, to: None, clearing_tool_ids: Vec::new(), allowance: default_allowance(), ridge: default_ridge(), neck: default_neck() }
+        Lathe { model, from: None, to: None, clearing_tool_ids: Vec::new(), allowance: default_allowance(), ridge: default_ridge(), neck: default_neck(), faces: None }
     }
 
     /// Its numbers alone. A stretch that ends before it begins or goes past the
@@ -112,7 +117,7 @@ impl Lathe {
         if !within(self.neck, NECK) {
             return Err("the neck a lathe profile leaves at a held end must be from 0.5 to 50 mm".into());
         }
-        Ok(())
+        self.faces.as_ref().map_or(Ok(()), Faces::validate)
     }
 }
 
@@ -143,6 +148,24 @@ impl Task {
         match self {
             Task::Lathe(lathe) => Some(lathe.model),
             Task::PartOff(part_off) => Some(part_off.model),
+            _ => None,
+        }
+    }
+
+    /// The lathe profile that turns a part all round. None of one on picked faces, which
+    /// leaves no neck, no stem and no end of the bar: what is asked of those is asked here,
+    /// and never of every profile.
+    pub(crate) fn all_round(&self) -> Option<&Lathe> {
+        match self {
+            Task::Lathe(lathe) if lathe.faces.is_none() => Some(lathe),
+            _ => None,
+        }
+    }
+
+    /// The faces of a lathe profile that cuts picked faces alone.
+    pub(crate) fn picked_faces(&self) -> Option<&Faces> {
+        match self {
+            Task::Lathe(lathe) => lathe.faces.as_ref(),
             _ => None,
         }
     }
@@ -207,7 +230,7 @@ pub(crate) fn key(project: &Project, index: usize) -> String {
     }
     let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above) && above.task.cuts_while_turning());
     let after: String = above.map(|above| format!("|after {}", serde_json::to_string(above).unwrap_or_default())).collect();
-    let below = matches!(&step.task, Task::Lathe(task) if parted_below(project, index, task.model, &[]));
+    let below = step.task.all_round().is_some_and(|task| parted_below(project, index, task.model, &[]));
     after + if below { "|parted off below" } else { "" }
 }
 
@@ -259,11 +282,17 @@ impl OnTheAxis {
     /// Of `triangles` as the part is set in the stock, which lies as it first
     /// does. None of a part that is nowhere.
     pub(super) fn of(project: &Project, triangles: &[Triangle]) -> Option<OnTheAxis> {
-        let [_, deep, thick] = crate::views::size_of(project);
-        let triangles: Vec<Triangle> = triangles.iter().map(|t| t.map(|[x, y, z]| [x, y - deep / 2.0, z - thick / 2.0])).collect();
+        let triangles = OnTheAxis::about(project, triangles);
         let outline = Outline::of(&triangles);
         let ends = outline.ends()?.into();
         Some(OnTheAxis { triangles, outline, ends })
+    }
+
+    /// `triangles` as they are set in the stock, which lies as it first does, counted from the
+    /// bar's axis.
+    pub(super) fn about(project: &Project, triangles: &[Triangle]) -> Vec<Triangle> {
+        let [_, deep, thick] = crate::views::size_of(project);
+        triangles.iter().map(|t| t.map(|[x, y, z]| [x, y - deep / 2.0, z - thick / 2.0])).collect()
     }
 }
 

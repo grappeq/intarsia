@@ -13,7 +13,8 @@
 //!   ([`LowStem::held`]). There it stands as thick as every profile keeps it, and a cut into
 //!   it is said but for one that goes on from the part.
 //! - **The part's own turning says nothing**: a second profile of it cuts its own stem, and
-//!   the parting off is there to cut it. Below that the part hangs on its neck.
+//!   the parting off is there to cut it. Below that the part hangs on its neck. A profile on
+//!   picked faces cuts no stem, and is told of one as any other step is.
 
 use super::super::counts::Counted;
 use super::super::lathe::{hundredth, low_stems, LowStem};
@@ -25,10 +26,13 @@ use crate::project::{Project, Task};
 /// leave, those that count as cut. One line of each part, of the thinnest stem.
 pub(super) fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let project = counted.project;
-    let own = project.steps[index].task.turned_part();
+    let task = &project.steps[index].task;
+    let turns = task.cuts_while_turning();
+    // A profile on picked faces cuts no stem of its own.
+    let own = task.turned_part().filter(|_| task.all_round().is_some() || matches!(task, Task::PartOff(_)));
     // Every one is asked by itself: none is taken for gone since another was cut thinner.
     let cut_into = low_stems(counted, index, at_hand).into_iter().filter(|stem| Some(stem.model) != own);
-    let mut cut_into: Vec<(LowStem, f64)> = cut_into.filter_map(|stem| Some((into(project, cuts, &stem, own.is_none(), at_hand)?, stem))).map(|(across, stem)| (stem, across)).collect();
+    let mut cut_into: Vec<(LowStem, f64)> = cut_into.filter_map(|stem| Some((into(project, cuts, &stem, !turns, at_hand)?, stem))).map(|(across, stem)| (stem, across)).collect();
     // Whether one counts is asked only of those that something would be said of.
     cut_into.retain(|(stem, _)| counted.is_cut(stem.at));
     cut_into.sort_by(|a, b| a.1.total_cmp(&b.1));

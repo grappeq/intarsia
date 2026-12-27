@@ -1,4 +1,4 @@
-//! The lathe profiles above a step that are not refused, and the bar as they leave it: how
+//! The lathe profiles all round above a step that are not refused, and the bar as they leave it: how
 //! far it sticks out, its necks at held far ends, its stems at low ends. A step's own path
 //! counts from the bar as it was, and does not see them.
 //!
@@ -7,6 +7,9 @@
 //! profile for which it would say something. Only how far a parting off finishes the low end
 //! goes by all of them ([`super::parting::finishes_to`]): that is of its moves, and further
 //! than need be is no fault.
+//!
+//! **A profile on picked faces is none of them**: it cuts no neck and no stem and turns no end
+//! of the bar away, so nothing below it may take one for made.
 //!
 //! Where a profile cut the bar to is told from its part's
 //! triangles: every step below one that turns the bar is given those parts
@@ -77,7 +80,7 @@ pub(in super::super) fn standing<'a, 'p>(counted: &Counted<'a>, index: usize, at
 fn of<'a, 'p>(counted: &Counted<'a>, at: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<Profile<'a>> {
     let project = counted.project;
     let step = &project.steps[at];
-    let Task::Lathe(task) = &step.task else { return None };
+    let task = step.task.all_round()?;
     if project.is_suppressed(step) || !crate::turn::refusals(project, at).is_empty() {
         return None;
     }

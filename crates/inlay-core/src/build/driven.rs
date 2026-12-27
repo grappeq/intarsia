@@ -108,10 +108,8 @@ fn said_of<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u3
 fn past_necks<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let project = counted.project;
     let sweeps = sweeps(project);
-    let own = match &project.steps[index].task {
-        Task::Lathe(lathe) => Some(lathe.model),
-        _ => None,
-    };
+    // On picked faces a profile cuts no neck of its own.
+    let own = project.steps[index].task.all_round().map(|lathe| lathe.model);
     let mut necks: Vec<FarNeck> = far_necks(counted, index, at_hand);
     let mut said = Vec::new();
     while let Some(first) = necks.first() {

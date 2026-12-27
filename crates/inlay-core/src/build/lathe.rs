@@ -1,9 +1,11 @@
 //! A lathe profile ([`Lathe`]): what refuses it, what is said of the part it is to
 //! turn, and its file: its roughing ([`rough`]) and its finish ([`finish`]), and
-//! what is said of the bar as they leave it ([`standing`]).
+//! what is said of the bar as they leave it ([`standing`]). One on picked faces is
+//! [`faces`]'s.
 
 mod above;
 mod along;
+mod faces;
 mod finish;
 mod limits;
 pub(super) mod parting;
@@ -11,6 +13,7 @@ mod rough;
 pub(crate) mod sides;
 mod standing;
 
+pub use self::faces::NOT_BUILT as FACES_NOT_BUILT;
 pub use self::standing::LeftStanding;
 pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
 pub(super) use self::limits::told_apart;
@@ -47,6 +50,9 @@ pub(super) fn refusals(project: &Project, task: &Lathe, ends: Option<[f64; 2]>) 
         Ok(mills) => mills,
         Err(why) => return why,
     };
+    if let Some(faces) = &task.faces {
+        return faces::refusals(faces);
+    }
     let Some(ends) = ends else { return Vec::new() };
     match stretch(task, ends) {
         Ok(stretch) => too_near_an_end(project, &mills, stretch, "The stretch"),
@@ -111,6 +117,9 @@ fn at_the_end(to: f64, end: f64) -> bool {
 /// cut. `parts` holds those of the steps above it, and `not_run` which of them, and which
 /// parting off below it ([`covered`]), the list found not to count as cut.
 pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
+    if let Some(faces) = &task.faces {
+        return faces::built(project, index, task, faces, placed, parts);
+    }
     let MadeAlone { turned, mut of_it, left, free } = made(project, index, task, placed, part, not_run)?;
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };

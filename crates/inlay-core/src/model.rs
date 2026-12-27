@@ -198,6 +198,11 @@ pub struct Model {
     /// Those that stand upright, set aside: a part stood on an edge of the
     /// material lies them flat ([`Model::standing`]).
     standing: Vec<Triangle>,
+    /// Which of the triangles given stand upright: with it they are had in the order
+    /// they came in ([`Model::as_given`]).
+    aside: Vec<usize>,
+    /// Of a part of a file set in the stock ([`Model::of_a_part`]), its own box.
+    own_box: Option<(P3, P3)>,
     outline: Vec<Region>,
     ground: Vec<Region>,
 }
@@ -207,8 +212,9 @@ impl Model {
     /// are those that stand upright: seen from above they are nothing. These
     /// are kept aside ([`Model::standing`]).
     pub fn new(triangles: &[Triangle]) -> Self {
-        let finite = triangles.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite())).copied();
-        let (standing, triangles): (Vec<Triangle>, Vec<Triangle>) = finite.partition(upright);
+        let finite = || triangles.iter().filter(|t| t.iter().flatten().all(|v| v.is_finite()));
+        let aside = finite().enumerate().filter(|(_, t)| upright(t)).map(|(i, _)| i).collect();
+        let (standing, triangles): (Vec<Triangle>, Vec<Triangle>) = finite().copied().partition(upright);
         let outline = shadow(&triangles, f64::NEG_INFINITY);
         let filled: Vec<Region> = outline
             .iter()
@@ -217,9 +223,34 @@ impl Model {
         Self {
             triangles,
             standing,
+            aside,
+            own_box: None,
             outline,
             ground: union(&filled),
         }
+    }
+
+    /// A part of a file, its `triangles` set in the stock, whose own box as it stands is
+    /// `own_box` ([`crate::project::PlacedModel::own_box`]): what a place in the axes of
+    /// its file is found by.
+    pub(crate) fn of_a_part(triangles: &[Triangle], own_box: Option<(P3, P3)>) -> Self {
+        Self { own_box, ..Self::new(triangles) }
+    }
+
+    /// See [`Model::of_a_part`]. None of a model that was not made so.
+    pub(crate) fn own_box(&self) -> Option<(P3, P3)> {
+        self.own_box
+    }
+
+    /// All of the triangles in the order they were given, those that stand upright in
+    /// their places: a face of the part's file is a run of these, and of nothing else that
+    /// a model keeps. Any with a corner that is not a number is left out, and shifts those
+    /// after it: [`crate::project::PlacedModel::place`] gives none of a part with such a one.
+    pub(crate) fn as_given(&self) -> Vec<Triangle> {
+        let mut standing = self.aside.iter().copied().zip(&self.standing).peekable();
+        let mut others = self.triangles.iter();
+        let all = 0..self.triangles.len() + self.standing.len();
+        all.filter_map(|i| standing.next_if(|(at, _)| *at == i).map(|(_, t)| t).or_else(|| others.next())).copied().collect()
     }
 
     /// The model's outline from above, with the ways right through it as

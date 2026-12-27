@@ -30,6 +30,7 @@
 //!
 //! **On a bar on the 4th axis** what a lathe profile of the list turns is reached too, at any
 //! angle ([`TurnedSides`]): the outline over the profile's stretch, and nothing further in.
+//! One on picked faces comes to those faces alone.
 //!
 //! **A part's faces** are those its file gives ([`PartFace`]): each face not
 //! wholly seen is one entry, by its index among them. A part of triangles
@@ -137,7 +138,7 @@ pub fn unreached(project: &Project, model: u32, triangles: &[Triangle], faces: O
             from.push(up);
         }
     }
-    let turned = TurnedSides::of(project, model, &part);
+    let turned = TurnedSides::of(project, placed, &part, placed.own_box(triangles));
     let hidden = hidden_within(&part, &from, size, upright_within(placed), turned.as_ref())?;
     // The entries: by face, or by patch.
     let groups: Vec<(Option<usize>, Vec<usize>)> = match faces {
@@ -243,8 +244,12 @@ fn hidden_within(part: &[Triangle], from: &[Face], size: [f64; 3], upright: f64,
     let hidden = part
         .iter()
         .zip(&out)
-        .map(|(t, out)| {
+        .enumerate()
+        .map(|(at, (t, out))| {
             let mut hidden = Hidden::NONE;
+            if turned.is_some_and(|turned| turned.picked(at)) {
+                return hidden;
+            }
             let Some(out) = *out else { return hidden };
             // The way out as each face up lays the part: a lie turns it as
             // it turns a point about the origin.
