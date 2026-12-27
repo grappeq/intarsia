@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LatheStep, PickedFace, Project, Step, Task } from "../core/types";
 import { defaultInlay, stepSummary } from "../state/model";
-import { alike, alikeFaces, lastPicked, withAllAlike } from "./alikeFaces";
-import { barFaces, cutChanged, faceHit, faceLooks, faceOfPick, facesWords, LOOKS_ALONG, measured, toggledFace, turnWords, type BarFace, type FacePicking } from "./latheFaces";
+import { alike, alikeFaces, alikeFacesWords, alikeToAddCount, lastPicked, withAllAlike } from "./alikeFaces";
+import { barFaces, cutChanged, faceHit, faceLooks, faceOfPick, facesWords, holdingInFront, LOOKS_ALONG, measured, toggledFace, turnWords, type BarFace, type FacePicking } from "./latheFaces";
 import type { PartFace } from "./reader";
 import { shapesToSay } from "./turnedParts";
 import { stretchForPart } from "./turningNew";
@@ -84,6 +84,14 @@ describe("alike faces", () => {
     expect(withAllAlike(all, whole)).toBe(whole);
     expect(withAllAlike(all, [])).toEqual([]);
   });
+
+  it("are counted as those not yet picked, and the button says how many", () => {
+    expect(alikeToAddCount(all, [all[4].pick, top.pick])).toBe(1);
+    expect(alikeToAddCount(all, [all[1].pick, top.pick])).toBe(0);
+    expect(alikeToAddCount(all, [])).toBe(0);
+    expect(alikeFacesWords(3)).toEqual({ label: "+ 3 alike", title: "Add the 3 other faces like the one picked last" });
+    expect(alikeFacesWords(1).title).toBe("Add the 1 other face like the one picked last");
+  });
 });
 
 describe("a lathe profile on picked faces", () => {
@@ -145,5 +153,14 @@ describe("a lathe profile on picked faces", () => {
     };
     expect(said(false)).toHaveLength(0);
     expect(said(true)).toHaveLength(1);
+  });
+});
+
+describe("what holds the bar, in front of the part", () => {
+  it("takes the pointer only while drawn and only where it is the nearer", () => {
+    expect(holdingInFront(true, 5, 10)).toBe(true);
+    expect(holdingInFront(false, 5, 10)).toBe(false);
+    expect(holdingInFront(true, 15, 10)).toBe(false);
+    expect(holdingInFront(true, undefined, 10)).toBe(false);
   });
 });

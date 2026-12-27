@@ -187,6 +187,12 @@ export interface FacePicking {
 }
 
 /**
+ * Whether what holds the bar takes the pointer from the part: only while it is drawn, and only where it is the nearer. The distances
+ * are from the eye; `holding` is undefined where the pointer is on no part of the holding.
+ */
+export const holdingInFront = (drawn: boolean, holding: number | undefined, part: number): boolean => drawn && holding !== undefined && holding < part;
+
+/**
  * What is under the pointer while faces are picked: a face by its place in `faces`, why nothing is picked there, or null off the
  * step's part. `part` is the model under the pointer, `triangle` the one of its mesh.
  */

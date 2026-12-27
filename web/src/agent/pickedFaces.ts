@@ -1,6 +1,6 @@
 // What an agent's commands know of a lathe profile on picked faces: the list of a part's faces (`model_faces`), `task.faces` by
 // their ids in step_add and step_update, and the ids read back. A face's id is its place in the list; what the step keeps of it is
-// the page's (`barFacesOfPart`), and an agent never gives it. The switch, the ridge and "Add all alike" are the panel's own.
+// the page's (`barFacesOfPart`), and an agent never gives it. The switch, the ridge and adding those alike are the panel's own.
 
 import type { LatheFaces, LatheStep, PlacedModel, Project, Step } from "../core/types";
 import { lastPicked, withAllAlike } from "../model/alikeFaces";
