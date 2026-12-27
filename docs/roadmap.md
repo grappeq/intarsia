@@ -218,7 +218,6 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W183 A faint real thread of material past the part's end.
 - W? Milling picked faces round the bar is refused as not built yet.
 - W? A step on many picked faces takes long to build: 12 faces of a rounded hexagon took 47 s in the page on a busy machine, one flat 1 s, one rounded corner 5 s.
-- W? A part whose surface has gaps (an edge with only one triangle) holds no mill up there on picked faces, and nothing says so.
 
 ## Further out
 
