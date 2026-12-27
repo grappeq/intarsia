@@ -94,6 +94,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Left in the corners", says: /is left in its corners|is left at (?:its end|its ends),/, glyph: G.corner },
   // Below a step that turns the bar whose file has a problem: the step was simulated on the bar as that file cuts it.
   { title: "A step above has a problem", says: /above (?:has a problem|have problems), and this step was checked as if (?:its file|their files) had been cut/, glyph: G.order },
+  // Below a step that turns the bar and is not in this file: the step was simulated on the bar as that step cuts it.
+  { title: "A step above is cut first", says: /above (?:is|are) not in this file, and this step was checked as if (?:it|they) had been cut/, glyph: G.order },
   // Found by the simulation, where a step or a file cuts a piece of the stock or of a board loose.
   { title: "Cut free", says: CUT_FREE, glyph: G.loose },
   // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.

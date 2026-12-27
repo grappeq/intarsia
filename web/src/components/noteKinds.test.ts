@@ -56,6 +56,9 @@ const SAID_CHECKS: [string, string][] = [
   // Checked on the bar as a file above cuts it that is not to be run (crates/inlay-core/src/timeline/not_run.rs).
   ['"Lathe profile 1" above has a problem, and this step was checked as if its file had been cut. Mend that step first.', "A step above has a problem"],
   ['"Lathe profile 1" and "Part off" above have problems, and this step was checked as if their files had been cut. Mend those steps first.', "A step above has a problem"],
+  // Checked on the bar as a step above cuts it whose file this one is not part of (crates/inlay-core/src/timeline).
+  ['"Lathe profile 1" above is not in this file, and this step was checked as if it had been cut. Run its file first.', "A step above is cut first"],
+  ['"Lathe profile 1" and "Part off" above are not in this file, and this step was checked as if they had been cut. Run their files first.', "A step above is cut first"],
   // What the simulation finds cut free, of the stock and of a board of its own (crates/inlay-core/src/sim/mod.rs, slice 4.0).
   ["One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.", "Cut free"],
   ["2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: they are loose once cut and can be thrown by the tool.", "Cut free"],
