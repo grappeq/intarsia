@@ -836,11 +836,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     const fitAgain = () => {
       if (!axis) return;
+      // The camera then stays as placed, like one the user moved: a resize of the view does not fit it another way.
+      userMoved = true;
       fit = viewed(!barAlone());
       aim.set(...fit.centre);
       const from = directionOf({ position: camera.position.toArray(), target: controls.target.toArray() });
       if (from) place(from);
-      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
+      if (keepCamera && !turnOpen) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
     };
     const frame = () => {
       // What holds a bar stands high and near: fitted by the corners of the box round it all, as in the view of the stock.

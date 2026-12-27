@@ -321,12 +321,14 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       camera.position.set(...to.position);
       controls.update();
     };
-    // "Show chucks" switched: what it now shows, from the side the camera is on.
+    // "Show chucks" switched: what it now shows, from the side the camera is on. The camera then stays as placed, like one the user
+    // moved: a resize of the view does not fit it another way.
     const fitAgain = () => {
       if (!axis) return;
+      userMoved = true;
       const from = directionOf({ position: camera.position.toArray(), target: controls.target.toArray() });
       if (from) place(fittedToBox(from, fit(), camera.fov, camera.aspect));
-      if (userMoved || refit) keep();
+      keep();
     };
     const frame = () => {
       if (refit) {
