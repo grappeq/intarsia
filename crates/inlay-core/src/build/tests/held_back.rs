@@ -1,6 +1,7 @@
 //! What a file that is given out says of the steps above it that turn the bar and whose own
 //! files the lock holds back: it was checked on the bar as they cut it. In every file that is
-//! given out, and in none that is held back itself. The rules are in `timeline/held_back.rs`.
+//! given out, and in none that is held back itself. While the lock gives every file out, none
+//! says anything of it. The rules are in `timeline/held_back.rs`.
 
 use super::driven::facing;
 use super::not_run_by_the_list::{held, list, with};

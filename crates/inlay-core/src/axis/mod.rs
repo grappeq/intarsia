@@ -16,8 +16,8 @@
 //! and none is given whose tool comes too near the chuck or the tailstock
 //! ([`Places`]), or the second chuck a machine may have in its place
 //! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
-//! The text of a file that cuts while the bar turns is not given out
-//! ([`not_given_out`]); every other is, as the bed's are.
+//! Whether the text of a file that cuts while the bar turns is given out is
+//! one constant's to say ([`not_given_out`]): it is, as the bed's are.
 //!
 //! Where along the bar what holds it ends is said in one place ([`Tips`]), which
 //! alone reads how it is held: X 0 is the jaws' tips. What the jaws take in past

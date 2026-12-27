@@ -18,7 +18,7 @@ use crate::timeline::{timeline_given, Cache, Timeline};
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Way {
     Sound,
-    /// Nothing is wrong with it but that the lock holds it back.
+    /// Nothing is wrong with it but that the lock holds it back, where it holds any.
     HeldBack,
     Suppressed,
     /// No mill.

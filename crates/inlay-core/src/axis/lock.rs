@@ -1,24 +1,23 @@
 //! The lock: which files of the 4th axis are given out.
 //!
-//! A file that cuts with the bar held still, at a quarter angle or at a
-//! slant, is given out as the bed's are. A file that cuts while the bar
-//! turns is not: no such cut has been tried on the machine. While
-//! [`TURNING_CUTS_GIVEN_OUT`] is false no text of such a file leaves the core
-//! for the page: whatever `inlay-wasm` hands out asks [`not_given_out`] of the
-//! text itself first (`inlay-wasm/src/gate.rs`). Nothing refuses to make, read
-//! or simulate one. The constant is turned after the tries of such a cut on
-//! the machine alone, together with its test.
+//! Every one is, as the bed's are: a file that cuts with the bar held still
+//! since 2026-12-25, one that cuts while the bar turns since 2026-12-27, on the
+//! owner's word and before such a cut was tried on the machine. Were
+//! [`TURNING_CUTS_GIVEN_OUT`] false again, no text of such a file would leave
+//! the core for the page: whatever `inlay-wasm` hands out asks
+//! [`not_given_out`] of the text itself first (`inlay-wasm/src/gate.rs`). The
+//! constant is changed on the owner's word alone, together with its test.
 
 use crate::gcode::is_plain_number;
 
 /// Whether files that cut while the bar turns are given out.
-pub const TURNING_CUTS_GIVEN_OUT: bool = false;
+pub const TURNING_CUTS_GIVEN_OUT: bool = true;
 
 /// What is said in the place of such a file's text while they are not.
 pub const TURNING_CUT_NOT_GIVEN_OUT: &str = "Not given out: a cut while the bar turns has not been tried on this machine.";
 
 /// Why the text `gcode` of a file is not given out, in words; None where it
-/// is, as for every file that turns the bar only between its cuts.
+/// is, as every file is while [`TURNING_CUTS_GIVEN_OUT`] is true.
 pub fn not_given_out(gcode: &str) -> Option<&'static str> {
     (!TURNING_CUTS_GIVEN_OUT && cuts_while_turning(gcode)).then_some(TURNING_CUT_NOT_GIVEN_OUT)
 }

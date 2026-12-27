@@ -959,7 +959,7 @@ export interface TurnStep {
   to?: number;
 }
 
-/** A part's outline turned with flat end mills, the bar turning as they cut (version 31). Its panel adds it; its file is not given out: the core holds it back (`notGivenOut`). Lengths mm. */
+/** A part's outline turned with flat end mills, the bar turning as they cut (version 31). Its panel adds it. Lengths mm. */
 export interface LatheStep {
   type: "lathe";
   /** The placed part's id among the drawing's models. */
@@ -977,7 +977,7 @@ export interface LatheStep {
   neck: number;
 }
 
-/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it; its file is not given out: the core holds it back (`notGivenOut`). */
+/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it. */
 export interface PartOffStep {
   type: "part_off";
   /** The placed part's id among the drawing's models. */

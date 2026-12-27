@@ -1,5 +1,5 @@
-// An agent adds, reads and changes a lathe profile and a parting off by the commands of every other step, and is given no file of
-// either by any command. The core is the real one behind the worker the page runs; the reader and the browser's store are made up.
+// An agent adds, reads and changes a lathe profile and a parting off by the commands of every other step, and is given the file
+// of either by the export. The core is the real one behind the worker the page runs; the reader and the browser's store are made up.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,7 +37,6 @@ if (built) {
 }
 
 import type { Tool } from "../core/types";
-import { HELD_LINES } from "../components/givenOut";
 import { NEEDS_THE_AXIS } from "../model/turningNew";
 import { DEFAULT_MACHINE, DEFAULT_SETUP } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
@@ -60,7 +59,6 @@ const mill = { id: "m", name: "End 2", kind: "flat_end", diameter: 2, shankDiame
 const drill = { id: "d", name: "Drill 4", kind: "drill", diameter: 4, shankDiameter: 4, flutes: 2, tipAngle: 118, fluteLength: 40, cutting: [row] } as unknown as Tool;
 /** A file's text: a move, a spindle start, a tool change or a units line of G-code. */
 const GCODE = /\bG[0-3] ?[XYZAF]-?\d|\bG2[01]\b|\bM0?[36]\b|\bS\d{3,}\b/;
-const LOCK = HELD_LINES[0];
 
 function app() {
   let state: AppState = { ...initial, ready: true, tools: [mill, drill], machine: DEFAULT_MACHINE, defaults: DEFAULT_SETUP };
@@ -178,33 +176,25 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     expect(steps(host).at(-1)?.task.type).toBe("facing");
   }, undefined);
 
-  it.each([[["lathe"]], [["part_off"]], [["lathe", "part_off"]]])("give no file of %j by any command, and answer with the lock's line", async (types) => {
+  it.each([[["lathe"]], [["part_off"]], [["lathe", "part_off"]]])("give the file of %j by the export, whole and of one step", async (types) => {
     const { host } = await onTheAxis();
     const ids: string[] = [];
     for (const type of types) ids.push(await add(host, type));
-    const answers: Record<string, any>[] = [];
-    const asked = async (name: string, input: Record<string, unknown> = {}) => {
-      const out = await run(host, name, input);
-      answers.push(out);
-      return out;
-    };
     for (const id of ids) {
-      const one = await asked("step_build", { id });
+      const one = await ok(host, "step_build", { id });
       expect(one.errors, JSON.stringify(one)).toEqual([]);
-      expect(Object.values(one.parts)).toEqual([expect.objectContaining({ notGivenOut: LOCK })]);
-      expect((await asked("step_log_run", { id, dryRun: true })).refused).toContain(LOCK);
+      for (const part of Object.values(one.parts)) expect(part).not.toHaveProperty("notGivenOut");
+      // The text is the export's alone to give.
+      expect(JSON.stringify(one)).not.toMatch(GCODE);
     }
-    await asked("timeline_build");
     // The whole list, and one step alone, which of the two steps together is a file joined of less than the stretch.
-    for (const input of [{ withProblems: true }, { stepIds: [ids[0]], withProblems: true }, {}]) {
-      const out = await asked("gcode_export", input);
-      expect(out.files, JSON.stringify(input)).toEqual([]);
-      expect(out.made).toEqual([]);
-      expect(out.notGivenOut.length).toBeGreaterThan(0);
-      for (const held of out.notGivenOut) expect(held.notGivenOut).toBe(LOCK);
+    for (const input of [{ withProblems: true }, { stepIds: [ids[0]], withProblems: true }]) {
+      const out = await ok(host, "gcode_export", input);
+      expect(out, JSON.stringify(input)).not.toHaveProperty("notGivenOut");
+      expect([out.files.length, out.made.length, out.notMade]).toEqual([1, 1, []]);
+      expect(out.files[0].text).toMatch(/\nG93\r?\n/);
+      expect(out.files[0].text).toMatch(/\nG1 [^\n(]*A-?\d/);
     }
-    await asked("project_get");
-    for (const answer of answers) expect(JSON.stringify(answer)).not.toMatch(GCODE);
   }, undefined);
 
   it("give a profile moved to another part all of it, but for the ends the call names", async () => {

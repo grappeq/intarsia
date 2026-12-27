@@ -24,8 +24,8 @@ the owner's to choose is under [Open, for the owner](#open-for-the-owner).
   8b. So nothing a user or an agent can do in the page changes with 8a, and **the screen
   stays as it is**: no mockup is owed. The round stock is shown in the page with 8b,
   after a mockup then.
-- **It is behind the lock.** The lock is now main's (`axis/lock.rs`). It holds back a file by
-  its text: an A anywhere but in `G0 A<number>` alone on its line, a `G93` or a `G92.4`. A
+- **It was behind the lock**, lifted on 2026-12-27 on the owner's word, before the tries.
+  The lock is main's (`axis/lock.rs`). It knew such a file by its text: an A anywhere but in `G0 A<number>` alone on its line, a `G93` or a `G92.4`. A
   file cut at locked angles is given out. 8a adds no way round it.
 - **The project file stays at version 29 and the tool library at 4.** 8a adds nothing a
   project holds.
@@ -536,8 +536,8 @@ they were asked.
 Written from the code at `40de02fd`. The owner
 took all three choices as recommended that day ([Open, for the owner: 8b](#open-for-the-owner-8b)).
 The numbers below are worked out from the geometry, for a mill of 3.175 mm unless said
-otherwise. **None is tried on the machine**, and no file of it is given out: the lock stays
-as it is.
+otherwise. **None is tried on the machine.** Its files are given out since the lock was lifted
+on 2026-12-27, on the owner's word.
 
 The words used here: the **outline** is how far the part reaches from the axis at each
 place along it. The **low end** is the one in the chuck, the **free end** the other.
@@ -1103,8 +1103,8 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   bed.
 - **A file that is given out below one that the lock holds back says that** (`timeline/held_back.rs`):
   `"A" above is not given out, and this step was checked as if its file had been cut.` It is asked of
-  the lock, so it goes when such files are given out. A step above that has a problem as well is named
-  by the line before alone.
+  the lock, so nothing says it since the lock was lifted on 2026-12-27. A step above that has a
+  problem as well is named by the line before alone.
 - **What a profile's neck covers of the part at its low end** is left to a parting off below to say.
   Where that is refused, or its file is not to be run, the profile says it itself, with its place among
   what is left standing. It is worked out once the list is cut, with the rest.
@@ -1225,6 +1225,10 @@ objected to. The questions stay as they were asked.
 step that the lock holds back is to be held back too. It is not: its own file is given out. The
 turning step counts as cut, and the step below says that it is not given out and that the check was
 made as if its file had been cut.
+
+**Decided by the owner on 2026-12-27: the lock is lifted**, before the tries: files that cut while the
+bar turns are given out. The tries above are still to be done. `TURNING_CUTS_GIVEN_OUT` in
+`axis/lock.rs` shuts it again.
 
 Decided here unless the owner objects:
 
