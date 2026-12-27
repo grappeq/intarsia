@@ -8,12 +8,11 @@ Plan of 2026-12-18 · 6 of 25 done
 - [ ] W064 Finding the origin again after a turn, with ten questions on its mockup (was slice 4) · waits for the owner
 - [x] W065 Any quarter turn by hand, and the check of a cut made from an edge (was slice 5, with 5b and 5c) · 2026-12-22 · 810d805a
 - [x] W066 The bar on the 4th axis, turned to any angle, the chuck and tailstock kept clear (was 6a to 6j) · 2026-12-23 · 2ff67cbc
-- [x] W067 Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 66931340
+- [x] W067 Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 9c83b9dd
 - [ ] W068 Drawing on a side other than the first (was slice 7) · to build, after 8c
-- [ ] W069 Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md) (was slice 8) · building
-- [ ] W070 Five points of "To decide" not marked as decided · to decide
-- [ ] W071 Six things to find out at the machine, in "To learn on the machine" · waits for the owner
-- [ ] W072 26 points found while building, in "Open, for the owner" of slice 6 · to decide
+- [ ] W069 Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md), with carving all round to come last (was slice 8) · building
+- [ ] W071 What is still to find out at the machine, in "To learn on the machine" · waits for the owner
+- [ ] W072 The points found while building that have no answer yet, in "Open, for the owner" of slice 6 · to decide
 - [ ] W073 Points of turns and of the check from an edge, 8 under "Left open" · to decide
 - [ ] W074 The A axis's rate stays at 1800 degrees a minute · to decide
 - [ ] W075 Points of slice 6 as the roadmap's "To decide" had them, 5 groups under "Left open" · to decide
