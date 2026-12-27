@@ -1,6 +1,6 @@
 # More than one setup: the plan
 
-Plan of 2026-12-18 · 6 of 25 done
+Plan of 2026-12-18 · 6 of 24 done
 
 - [x] W061 The material turned over by hand, and the stock carried over the turn (was slice 1) · 2026-12-19 · 261201d2
 - [x] W062 What is left between the sides, and what still joins a part (was slice 2) · 2026-12-19 · 0eef9a1a

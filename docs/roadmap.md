@@ -4,6 +4,21 @@ What is open, and where each plan stands. An item that belongs to a plan is a li
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
 [done.md](done.md). Next id: W220.
 
+## The plans
+
+<!-- plans:begin -->
+| Plan | Done | Next |
+|---|---|---|
+| [A bar's length, and its clearances in 3D](design/bar-length-plan.md) | 7 of 14 | W036 Tests of cuts at the jaws have the bar at 0° only, to build |
+| [A bar on the 4th axis with no height measured: the plan](design/axis-height-plan.md) | 4 of 6 | W027 The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup, waits for the owner |
+| [The chucks' stepped jaws on the 4th axis](design/jaws-plan.md) | 7 of 13 | W056 Four jaws of a rectangular bar in 3D at half its larger side: two stand clear, to decide |
+| [Turning a part by any angle](design/turn-any-angle-plan.md) | 4 of 9 | W106 Cut a tilted part with an edge of the material up, or on the 4th axis at 90 or 270, to build |
+| [More than one setup: the plan](design/setups-plan.md) | 6 of 24 | W064 Finding the origin again after a turn, with ten questions on its mockup, waits for the owner |
+| [Thread milling: the plan](design/thread-milling-plan.md) | 7 of 16 | W094 The thread that fits a part's hole, offered in the panel, to build |
+| [From and To for each shape, and a side view](design/depths-plan.md) | 5 of 5 | all done |
+| [3D machining from a model: the plan](design/3d-plan.md) | 9 of 22 | W010 Tries at the machine: a first part from STEP measured, and finishing's short moves, waits for the owner |
+<!-- plans:end -->
+
 ## Waits for your word
 
 **Cutting**
@@ -83,29 +98,13 @@ plan's list. Limits are in [limits.md](limits.md), and what landed with no plan 
 - W057 The wording under the bar's picture and in the bands' box, not in the agreed mockup · see the [jaws plan](design/jaws-plan.md)
 - W060 A try at the machine: whether the chucks centre a rectangular bar on its larger side · see the [jaws plan](design/jaws-plan.md)
 - W064 Finding the origin again after a turn, with ten questions on its mockup · see the [setups plan](design/setups-plan.md)
-- W070 Five points of "To decide" not marked as decided · see the [setups plan](design/setups-plan.md)
-- W071 Six things to find out at the machine, in "To learn on the machine" · see the [setups plan](design/setups-plan.md)
-- W072 26 points found while building, in "Open, for the owner" of slice 6 · see the [setups plan](design/setups-plan.md)
+- W071 What is still to find out at the machine, in "To learn on the machine" · see the [setups plan](design/setups-plan.md)
+- W072 The points found while building that have no answer yet, in "Open, for the owner" of slice 6 · see the [setups plan](design/setups-plan.md)
 - W073 Points of turns and of the check from an edge, 8 under "Left open" · see the [setups plan](design/setups-plan.md)
 - W074 The A axis's rate stays at 1800 degrees a minute · see the [setups plan](design/setups-plan.md)
 - W075 Points of slice 6 as the roadmap's "To decide" had them, 5 groups under "Left open" · see the [setups plan](design/setups-plan.md)
 - W097 Whether an agent keeps the hole and picks the mill as the panel does · see the [thread milling plan](design/thread-milling-plan.md)
 - W101 Tries at the machine: the teeth's flat, small arcs, runout, brass and aluminium against the rows, passes, the drill, chips, wood · see the [thread milling plan](design/thread-milling-plan.md)
-
-## The plans
-
-<!-- plans:begin -->
-| Plan | Done | Next |
-|---|---|---|
-| [A bar's length, and its clearances in 3D](design/bar-length-plan.md) | 7 of 14 | W036 Tests of cuts at the jaws have the bar at 0° only, to build |
-| [A bar on the 4th axis with no height measured: the plan](design/axis-height-plan.md) | 4 of 6 | W027 The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup, waits for the owner |
-| [The chucks' stepped jaws on the 4th axis](design/jaws-plan.md) | 7 of 13 | W056 Four jaws of a rectangular bar in 3D at half its larger side: two stand clear, to decide |
-| [Turning a part by any angle](design/turn-any-angle-plan.md) | 4 of 9 | W106 Cut a tilted part with an edge of the material up, or on the 4th axis at 90 or 270, to build |
-| [More than one setup: the plan](design/setups-plan.md) | 6 of 25 | W064 Finding the origin again after a turn, with ten questions on its mockup, waits for the owner |
-| [Thread milling: the plan](design/thread-milling-plan.md) | 7 of 16 | W094 The thread that fits a part's hole, offered in the panel, to build |
-| [From and To for each shape, and a side view](design/depths-plan.md) | 5 of 5 | all done |
-| [3D machining from a model: the plan](design/3d-plan.md) | 9 of 22 | W010 Tries at the machine: a first part from STEP measured, and finishing's short moves, waits for the owner |
-<!-- plans:end -->
 
 ## To build
 
