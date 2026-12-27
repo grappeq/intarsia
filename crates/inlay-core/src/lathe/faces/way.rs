@@ -69,6 +69,14 @@ pub fn height_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
     Some(a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0])))
 }
 
+/// How low a way is at `x` along the bar, the lower of the two at a step: the mill stood there.
+/// None off its ends.
+fn lowest_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
+    let after = way.partition_point(|p| p[0] < x - SAME);
+    let here = way[after..].iter().take_while(|p| p[0] <= x + SAME).map(|p| p[1]).reduce(f64::min);
+    here.or_else(|| height_at(way, x))
+}
+
 /// One line as it is asked.
 struct Asked<'a> {
     over: &'a Over<'a>,
@@ -320,7 +328,7 @@ impl Cut {
         let by = |by: f64| {
             let x = (at[0] + by).clamp(first, last);
             let beside = (aside.hypot(x - at[0]) - self.radius).max(0.0);
-            height_at(&self.way, x).map_or(f64::INFINITY, |height| beside.hypot((height - at[2]).max(0.0)))
+            lowest_at(&self.way, x).map_or(f64::INFINITY, |height| beside.hypot((height - at[2]).max(0.0)))
         };
         [0.0, half, -half, half + OFF, -half - OFF, half / 2.0, -half / 2.0].into_iter().map(by).fold(f64::INFINITY, f64::min)
     }

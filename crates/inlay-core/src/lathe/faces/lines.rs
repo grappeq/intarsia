@@ -28,6 +28,8 @@ const STEP: [f64; 2] = [0.01, 45.0];
 const UNKNOWN: f64 = 1.0;
 /// The most lines a face is given for what its own leave.
 const MENDS: usize = 400;
+/// So many times in a row the mill reaches none of the places asked, and no more are asked.
+const MISSED: usize = 3;
 /// Two lines nearer than this are one: degrees, and mm across.
 const ONE: [f64; 2] = [1e-3, 1e-3];
 
@@ -213,6 +215,7 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
         last = nearest.into_iter().find(|line| comes_to(search, line, *p)).copied();
         last.is_none()
     }).collect();
+    let mut missed = 0;
     while !left.is_empty() && lines.len() < own + MENDS {
         let asked: Vec<&(&Piece, P3)> = some_of(&left, 8);
         let mut may: Vec<Line> = Vec::new();
@@ -236,11 +239,19 @@ fn mend(search: &Search, face: &Face, lines: &mut Vec<Line>) {
         }
         match best {
             Some((_, line)) => {
+                missed = 0;
                 left.retain(|(_, p)| !comes_to(search, &line, *p));
                 lines.push(line);
             }
-            // The mill does not reach these.
-            None => left.retain(|one| !asked.iter().any(|asked| std::ptr::eq(*one, *asked))),
+            // The mill does not reach these. Nor the others, where that is so time after time of
+            // places all over what is left: what stays is said, or is for the next mill.
+            None => {
+                missed += 1;
+                if missed == MISSED {
+                    break;
+                }
+                left.retain(|one| !asked.iter().any(|asked| std::ptr::eq(*one, *asked)));
+            }
         }
     }
     if lines.len() > own {

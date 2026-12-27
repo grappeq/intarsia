@@ -20,7 +20,7 @@
 //! - [`lines`]: at which angles and where across lines go along the bar.
 //! - [`Over`]: the way of the tip along a line, over the faces and never under the part, and
 //!   what it leaves of them ([`Cut::leaves`]).
-//! - [`unreached`]: what of a face stays however the lines go.
+//! - [`most_unreached`]: what of a face stays however the lines go.
 
 mod groups;
 mod lines;
@@ -35,7 +35,7 @@ pub use groups::{groups, Group, Member};
 pub use lines::{lines, Line, Mill};
 pub use look::{Face, Span};
 pub use picked::{Faces, Moves, Picked};
-pub use reached::{unreached, Left, STAYS};
+pub use reached::{most_unreached, reaches, Left, STAYS};
 pub use tip::{Stand, Tip};
 pub use way::{height_at, Cut, Over, Way};
 

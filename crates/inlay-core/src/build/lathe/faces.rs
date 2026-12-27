@@ -14,7 +14,7 @@ use super::limits::{in_the_way, others_within};
 use super::{hundredth, out_of_the_bar};
 use crate::axis::{off_the_ends, too_near_an_end};
 use crate::holes::Solid;
-use crate::lathe::faces::{groups, unreached, Face, Faces, Group, Left, Moves, Tip};
+use crate::lathe::faces::{groups, most_unreached, reaches, Face, Faces, Group, Left, Moves, Tip};
 use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
@@ -104,7 +104,7 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
 
     let tip = Tip::new(&whole);
     let within: Vec<[f64; 2]> = mills.iter().map(|mill| within(project, placed, span, mill)).collect::<Result<_, _>>()?;
-    let stays_of = |face: &Face, at: usize| unreached(&tip, face, mills[at].diameter / 2.0, within[at]).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
+    let stays_of = |face: &Face, at: usize| most_unreached(&tip, face, mills[at].diameter / 2.0, within[at]);
     // The narrowest is asked first: where it comes to all of a face the others need not be, and
     // to look for what a wide one does not come to takes long.
     let narrowest = (0..mills.len()).reduce(|least, at| if mills[at].diameter < mills[least].diameter { at } else { least });
@@ -134,7 +134,7 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
     }
     if let Some((at, left, mill)) = stays {
         // With nothing that holds the bar, or with no part beside it, it would be reached.
-        let reached = |ends: [f64; 2]| unreached(&tip, &faces[at], mill.diameter / 2.0, ends).is_empty();
+        let reached = |ends: [f64; 2]| reaches(&tip, &faces[at], mill.diameter / 2.0, ends);
         if reached(off_the_ends(project, mill).map_err(|why| vec![why])?) {
             let twice: Vec<[f64; 2]> = vec![[span[0] - mill.diameter / 2.0 - OFF, span[1] + mill.diameter / 2.0 + OFF]];
             return Err(in_the_way(project, placed, &twice, &[mill], false));

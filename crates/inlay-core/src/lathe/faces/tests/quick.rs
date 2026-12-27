@@ -4,7 +4,7 @@
 use super::shapes::{along, hexagon, hollowed, slotted, tapered_hexagon, Part};
 use crate::lathe::faces::lines::{comes_to, left_by};
 use crate::lathe::faces::reached::{places, Search};
-use crate::lathe::faces::{Line, Stand, Tip, STAYS};
+use crate::lathe::faces::{Line, Stand, Tip, Turned, STAYS};
 use crate::lathe::tests::shapes::{any_profile, turned, Chance};
 
 #[test]
@@ -47,6 +47,9 @@ fn whether_a_line_comes(part: &Part, seed: u64) {
             for (_, p) in places.iter().step_by(3) {
                 let is = comes_to(&search, &line, *p);
                 assert_eq!(is, left_by(&search, &line, *p, 0.0) <= STAYS, "{line:?} {p:?}");
+                let (at, middle, enough) = (Turned::to(angle).of(*p), [p[0] + chance.between(-3.0, 3.0), line.across], chance.between(0.0, 3.0));
+                let (whole, quick) = (search.leaves(angle, middle, at), search.leaves_up_to(angle, middle, at, enough));
+                assert!(if whole <= enough { quick == whole } else { quick > enough }, "{quick} for {whole} up to {enough}");
                 if is { come += 1 } else { not += 1 }
             }
         }

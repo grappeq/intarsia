@@ -23,10 +23,18 @@ pub const STAYS: f64 = 0.05;
 pub(super) const OFF: f64 = 0.002;
 /// A way that leaves no more than this is not bettered, mm.
 const GOOD: f64 = 0.01;
+/// A way that leaves less than another by no more than this is no better, mm: so a mill that
+/// stands on the same wall all over is not asked how high that is each time.
+const BETTER: f64 = 1e-6;
+/// Bettered by less than so much of it a way is bettered in smaller steps: one that goes down a
+/// slope by a hair each time would take hundreds.
+const LESS: f64 = 0.98;
 /// How far apart places on a face are at the least, mm, and about how many of them a large
 /// one is asked at.
 const APART: f64 = 0.5;
 const PLACES: f64 = 3000.0;
+/// How many places of a face are asked first, and how many that stay are enough to say so.
+const FIRST: usize = 24;
 /// How many walls beside a place the mill is stood off, at the most.
 const WALLS: usize = 16;
 /// How far from the angle a place is up at the bar is turned too, degrees, where its face
@@ -44,10 +52,41 @@ pub struct Left {
     pub by: f64,
 }
 
-/// The places of `face` where more than [`STAYS`] would stay with the best line of a mill of
-/// `radius`, whose middle may be anywhere in `along` the bar. All of a face that is up at no
-/// angle.
-pub fn unreached(tip: &Tip, face: &Face, radius: f64, along: [f64; 2]) -> Vec<Left> {
+/// Where on `face` more than [`STAYS`] would stay with the best line of a mill of `radius`, whose
+/// middle may be anywhere in `along` the bar: of the places asked the one where the most would.
+/// None where it comes to all of the face.
+///
+/// A few places all over the face are asked first, and no others where it does not come to one
+/// of them: to look for a way there is none of takes long, and a mill that does not fit has none
+/// to most places.
+pub fn most_unreached(tip: &Tip, face: &Face, radius: f64, along: [f64; 2]) -> Option<Left> {
+    let search = Search { tip, radius, along };
+    let mut places: Vec<(usize, (&Piece, P3))> = places(face).into_iter().enumerate().collect();
+    let first = places.len().min(FIRST);
+    let few: Vec<usize> = (0..first).map(|i| i * places.len() / first).collect();
+    // The few before the others, all in their order.
+    places.sort_by_key(|(i, _)| few.binary_search(i).is_err());
+    let left = |(piece, at): (&Piece, P3)| Left { at, by: search.stays(face, piece, at) };
+    let most_of = |places: &[(usize, (&Piece, P3))]| {
+        let left = places.iter().map(|(_, place)| left(*place)).filter(|left| left.by > STAYS);
+        left.take(FIRST).reduce(|most, one| if one.by > most.by { one } else { most })
+    };
+    most_of(&places[..first]).or_else(|| most_of(&places[first..]))
+}
+
+/// Whether the mill comes to all of `face`, as [`most_unreached`] has it.
+pub fn reaches(tip: &Tip, face: &Face, radius: f64, along: [f64; 2]) -> bool {
+    let search = Search { tip, radius, along };
+    let places = places(face);
+    let first = places.len().min(FIRST);
+    let reached = |(piece, at): &(&Piece, P3)| search.stays(face, piece, *at) <= STAYS;
+    (0..first).all(|i| reached(&places[i * places.len() / first])) && places.iter().all(reached)
+}
+
+/// The places of `face` where more than [`STAYS`] would stay, all of them. All of a face that is
+/// up at no angle.
+#[cfg(test)]
+pub(super) fn unreached(tip: &Tip, face: &Face, radius: f64, along: [f64; 2]) -> Vec<Left> {
     let search = Search { tip, radius, along };
     let left = places(face).into_iter().map(|(piece, at)| Left { at, by: search.best(face, piece, at).map_or(f64::INFINITY, |found| found.by) });
     left.filter(|left| left.by > STAYS).collect()
@@ -72,7 +111,8 @@ pub(super) struct Found {
 
 impl Search<'_> {
     /// What stays at a place, `p` with the bar turned to `angle`, of a mill with its middle
-    /// there: how far the place is from it.
+    /// there: how far the place is from it. For the tests, which hold the quicker one against it.
+    #[cfg(test)]
     pub(super) fn leaves(&self, angle: f64, middle: [f64; 2], p: P3) -> f64 {
         if !(self.along[0] <= middle[0] && middle[0] <= self.along[1]) {
             return f64::INFINITY;
@@ -82,7 +122,9 @@ impl Search<'_> {
         beside.hypot(height.map_or(0.0, |height| (height - p[2]).max(0.0)))
     }
 
-    /// The same where it is no more than `enough`, and else anything over that.
+    /// What stays at a place, `p` with the bar turned to `angle`, of a mill with its middle
+    /// there, how far the place is from it: where that is no more than `enough`, and else
+    /// anything over that.
     pub(super) fn leaves_up_to(&self, angle: f64, middle: [f64; 2], p: P3, enough: f64) -> f64 {
         if !(self.along[0] <= middle[0] && middle[0] <= self.along[1]) {
             return f64::INFINITY;
@@ -95,14 +137,28 @@ impl Search<'_> {
         beside.hypot(height.map_or(0.0, |height| (height - p[2]).max(0.0)))
     }
 
+    /// What stays at a place with the best way found to it, or nothing where one comes to it that
+    /// is found at once: just off what stands beside it, with the bar at the angle it is up at.
+    fn stays(&self, face: &Face, piece: &Piece, p: P3) -> f64 {
+        let (Some(span), Some(up)) = (face.span, piece.angle) else { return self.best(face, piece, p).map_or(f64::INFINITY, |found| found.by) };
+        let angle = span.nearest(up).clamp(span.from, span.to());
+        let turned = Turned::to(angle);
+        let at = turned.of(p);
+        let come = |middle: [f64; 2]| self.leaves_up_to(angle, middle, at, STAYS) <= STAYS;
+        if come([at[0], at[1]]) || self.off_the_walls(&self.tip.near(p, self.radius + OFF), turned, at).into_iter().any(come) {
+            return 0.0;
+        }
+        self.best(face, piece, p).map_or(f64::INFINITY, |found| found.by)
+    }
+
     /// The best way found to a place `p` of `piece` of `face`. None of a face up at no angle.
     pub(super) fn best(&self, face: &Face, piece: &Piece, p: P3) -> Option<Found> {
         let mut best: Option<Found> = None;
-        self.each_way(face, piece, p, &mut |found| {
+        self.each_way(face, piece, p, f64::INFINITY, &mut |found| {
             if best.is_none_or(|best| found.by < best.by) {
                 best = Some(found);
             }
-            found.by <= GOOD
+            best.map(|best| best.by).filter(|by| *by > GOOD).map(|by| by - BETTER)
         });
         let (mut found, span) = (best?, face.span?);
         if found.by > STAYS {
@@ -115,11 +171,11 @@ impl Search<'_> {
     /// the most.
     pub(super) fn ways_to(&self, face: &Face, piece: &Piece, p: P3, most: usize) -> Vec<Found> {
         let mut out = Vec::new();
-        self.each_way(face, piece, p, &mut |found| {
+        self.each_way(face, piece, p, STAYS, &mut |found| {
             if found.by <= STAYS {
                 out.push(found);
             }
-            out.len() >= most
+            (out.len() < most).then_some(STAYS)
         });
         if out.is_empty() {
             out.extend(self.best(face, piece, p).filter(|found| found.by <= STAYS));
@@ -127,8 +183,10 @@ impl Search<'_> {
         out
     }
 
-    /// Hands every way that is tried to `take`, until that says it is enough.
-    fn each_way(&self, face: &Face, piece: &Piece, p: P3, take: &mut dyn FnMut(Found) -> bool) {
+    /// Hands every way that is tried to `take`, until that says no more is wanted. What a way
+    /// leaves is worked out where it is no more than `enough`, which `take` says anew for the
+    /// next: of others only that it is more.
+    fn each_way(&self, face: &Face, piece: &Piece, p: P3, mut enough: f64, take: &mut dyn FnMut(Found) -> Option<f64>) {
         let Some(span) = face.span else { return };
         let own = span.nearest(piece.angle.unwrap_or(span.from + span.turns / 2.0)).clamp(span.from, span.to());
         let mut angles = vec![own];
@@ -137,7 +195,13 @@ impl Search<'_> {
             let within = |angle: &f64| span.turns >= 360.0 || (span.from..=span.to()).contains(angle);
             angles.extend(TURNED.iter().flat_map(|by| [own - by, own + by]).filter(within));
         }
-        let mut tried = |angle: f64, middle: [f64; 2], at: P3| take(Found { by: self.leaves(angle, middle, at), angle, middle });
+        let mut tried = |angle: f64, middle: [f64; 2], at: P3| match take(Found { by: self.leaves_up_to(angle, middle, at, enough), angle, middle }) {
+            Some(next) => {
+                enough = next;
+                false
+            }
+            None => true,
+        };
         // Up the face's own slope, then over the place, at every angle.
         for &angle in &angles {
             let turned = Turned::to(angle);
@@ -206,7 +270,7 @@ impl Search<'_> {
         let turns = span[1] > span[0];
         let (mut angle_by, mut by) = (if turns { 3.0 } else { 0.0 }, self.radius / 4.0);
         while by > OFF && found.by > GOOD {
-            let was = found.by;
+            let was = found.by * LESS;
             let at = Turned::to(found.angle).of(p);
             let (angle, off) = (found.angle, [found.middle[0] - at[0], found.middle[1] - at[1]]);
             for i in 0..27 {
@@ -218,7 +282,7 @@ impl Search<'_> {
                 let angle = if span[1] - span[0] >= 360.0 { angle } else { angle.clamp(span[0], span[1]) };
                 let at = Turned::to(angle).of(p);
                 let middle = [at[0] + off[0] + x * by, at[1] + off[1] + y * by];
-                let left = self.leaves(angle, middle, at);
+                let left = self.leaves_up_to(angle, middle, at, found.by - BETTER);
                 if left < found.by {
                     *found = Found { by: left, angle, middle };
                 }

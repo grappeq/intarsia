@@ -216,13 +216,19 @@ fn part_of(way: &[[f64; 2]], [from, to]: [f64; 2]) -> Option<Vec<[f64; 2]>> {
     let (first, last) = (way.first()?, way.last()?);
     let from = ((from * 1000.0).floor() / 1000.0).max(first[0]);
     let to = ((to * 1000.0).ceil() / 1000.0).min(last[0]);
+    if from > to {
+        return None;
+    }
     let at = |x: f64| crate::lathe::faces::height_at(way, x).map(|z| [x, z]);
-    let mut out: Vec<[f64; 2]> = way.iter().filter(|p| p[0] > from && p[0] < to).copied().collect();
-    out.insert(0, at(from)?);
-    if to > from {
+    // An upright step at an end is kept whole: the foot of a wall is reached by it.
+    let mut out: Vec<[f64; 2]> = way.iter().filter(|p| (from..=to).contains(&p[0])).copied().collect();
+    if out.first().is_none_or(|p| p[0] > from) {
+        out.insert(0, at(from)?);
+    }
+    if out.last().is_none_or(|p| p[0] < to) {
         out.push(at(to)?);
     }
-    (from <= to).then_some(out)
+    Some(out)
 }
 
 /// What is said of the places `left` after the last mill, which every mill's ways were held
