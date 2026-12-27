@@ -21,7 +21,7 @@ use super::super::hundredth;
 use super::depths::{most_over, places, Into, Line};
 use super::stock::{At, Standing};
 use super::OnFaces;
-use crate::lathe::faces::{lines, Cut, Mill, Over, STAYS};
+use crate::lathe::faces::{lines, Cut, Group, Mill, Over, STAYS};
 use crate::project::Project;
 use crate::toolpath::{ProgramTool, P3};
 use crate::tools::{CuttingSettings, Tool};
@@ -82,18 +82,18 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
     let mut cuts: Vec<Cut> = Vec::new();
     let mut used: Vec<ProgramTool> = Vec::new();
     let mut plunged = 0;
-    // The least and the most each group is turned to.
-    let mut turns = vec![[f64::INFINITY, f64::NEG_INFINITY]; on.groups.len()];
+    // The angles each group is cut at.
+    let mut turned_to: Vec<Vec<f64>> = vec![Vec::new(); on.groups.len()];
     for ((tool, row), within) in mills.iter().zip(&on.within) {
         let number = project.machine.first_tool + used.len() as u32;
         let mut mill = OneMill { tool, row, number, within: *within, started: false };
         let mut done: Vec<Cut> = Vec::new();
-        for (group, turns) in turns.iter_mut().enumerate() {
+        for (group, turned_to) in turned_to.iter_mut().enumerate() {
             for goes in [Goes::Rough, Goes::Finish] {
                 for line in job.planned(group, &mill, goes, &left, cuts.is_empty()) {
                     if let Some(went) = job.cut(&mut path, &mut mill, &mut bar, &line, goes) {
                         plunged += went;
-                        *turns = [turns[0].min(line.angle), turns[1].max(line.angle)];
+                        turned_to.push(line.angle);
                     }
                     if goes == Goes::Finish {
                         done.push(line.cut);
@@ -118,7 +118,7 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
         notes.push(format!("The mill goes straight down into material {plunged} times: there is no room for a ramp."));
     }
     warnings.extend(stays(&cuts, &left, on));
-    let bar_turns = turns.iter().filter(|[low, high]| low <= high).map(|[low, high]| (high - low) * 100.0).map(|turns| turns.round() / 100.0).collect();
+    let bar_turns = on.groups.iter().zip(turned_to).filter_map(|(group, angles)| Some((bar_turns(group, angles)? * 100.0).round() / 100.0)).collect();
     let (moves, slowest) = path.finish();
     Ok(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing: Vec::new(), parted: None, means: Means::default(), as_laid: true, bar_turns })
 }
@@ -200,6 +200,17 @@ impl Job<'_> {
     }
 }
 
+/// How far the bar turns over a group cut at these `angles`, from the first to the last of them.
+/// None where it is cut at none. Of faces all round that is all round: the last line is as far
+/// from the first, a turn on, as others are from one another, or nearer, and no other gap says
+/// that some of them was not cut.
+fn bar_turns(group: &Group, mut angles: Vec<f64>) -> Option<f64> {
+    angles.sort_by(f64::total_cmp);
+    let turns = angles.last()? - angles.first()?;
+    let widest = angles.windows(2).map(|two| two[1] - two[0]).fold(0.0, f64::max);
+    Some(if group.turns >= 360.0 && 360.0 - turns <= widest + 0.01 { 360.0 } else { turns })
+}
+
 /// What of a way is from one place along the bar to another, to the thousandth outwards.
 fn part_of(way: &[[f64; 2]], [from, to]: [f64; 2]) -> Option<Vec<[f64; 2]>> {
     let (first, last) = (way.first()?, way.last()?);
@@ -223,4 +234,23 @@ fn stays(cuts: &[Cut], left: &[P3], on: &OnFaces) -> Option<String> {
     let low = on.tip.low_end();
     let by = if by.is_finite() { format!("{} mm of material stays", num((by * 100.0).round() / 100.0)) } else { "Material stays".to_string() };
     Some(format!("{by} on a picked face, {} mm from the part's low end. A narrower mill after the others may reach it.", hundredth(at[0] - low)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bar_turns, Group};
+
+    #[test]
+    fn the_bar_turns_all_round_where_lines_go_all_round() {
+        let group = |turns: f64| Group { faces: Vec::new(), from: 0.0, turns };
+        let all: Vec<f64> = (0..36).map(|i| f64::from(i) * 10.0).collect();
+        assert_eq!(bar_turns(&group(360.0), all.clone()), Some(360.0));
+        // In the order of the finish, and the last line nearer the first than others are.
+        assert_eq!(bar_turns(&group(360.0), all.iter().rev().copied().chain([355.0]).collect()), Some(360.0));
+        // Some of it alone was cut, or the faces are not all round.
+        assert_eq!(bar_turns(&group(360.0), all[..30].to_vec()), Some(290.0));
+        assert_eq!(bar_turns(&group(350.0), all), Some(350.0));
+        assert_eq!(bar_turns(&group(0.0), vec![33.0]), Some(0.0));
+        assert_eq!(bar_turns(&group(360.0), Vec::new()), None);
+    }
 }

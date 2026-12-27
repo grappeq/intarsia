@@ -15,7 +15,7 @@ use super::turning_tasks::{lathe, to, Far, Scene};
 use super::*;
 use crate::around::{cut_into, lines_of, run_meaning, Around, RoundMove};
 use crate::axis::{module_of, BarShape, InFile};
-use crate::lathe::faces::tests::shapes::{along, hexagon, hollowed, slotted, tapered_hexagon, Part as Shape3};
+use crate::lathe::faces::tests::shapes::{along, hexagon, hollowed, slotted, tapered_hexagon, way, Part as Shape3};
 use crate::lathe::faces::{Faces, Moves};
 use crate::lathe::tests::shapes::about_the_axis;
 use crate::model::Triangle;
@@ -30,7 +30,7 @@ const LOW: f64 = 30.0;
 const UNDER: f64 = 0.0011;
 
 /// The part in a bar of `shape`, `thick` across, with the step "x" on the faces `picked`.
-fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, change: impl Fn(&mut Lathe)) -> Scene {
+pub(super) fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, change: impl Fn(&mut Lathe)) -> Scene {
     let picked = picked.iter().map(|[band, side]| pick(&part.triangles, part.faces[*band][*side].clone())).collect();
     let faces = Faces { moves: Moves::Along, picked };
     let step = lathe("x", |task| {
@@ -280,7 +280,20 @@ fn all_of_the_tapered_hexagon() {
     let mut scene = hexagon_with(&picked, |task| task.ridge = 0.005);
     scene.p.tools.push(mill_of("narrow", 2.0));
     let (file, _) = hold(&scene, &part, &picked, 0.005 + ROUND);
-    assert!(file.bar_turns.len() == 1 && file.bar_turns[0] <= 360.0, "{:?}", file.bar_turns);
+    assert_eq!(file.bar_turns, [360.0]);
+}
+
+/// A face all round turns the bar all round, and one that is not by what it is round.
+#[test]
+fn a_round_face_all_round_and_one_that_is_not() {
+    let round = |faces: Vec<usize>| (((0..36).map(|i| way(10.0 * f64::from(i)).map(|v| v * 5.0))).collect::<Vec<_>>(), faces);
+    let turns = |faces: Vec<usize>| {
+        let part = along(&[(0.0, round(faces.clone())), (8.0, round(faces))]).turned(4.0);
+        whole(&scene(&part, &[[0, 0]], BarShape::Round, 14.0, |_| ()), "x").bar_turns
+    };
+    assert_eq!(turns(vec![36]), [360.0]);
+    let most = turns(vec![30, 6]);
+    assert!(most.len() == 1 && (most[0] - 300.0).abs() < 1.0, "{most:?}");
 }
 
 /// The taper alone, that leans along the bar.
@@ -372,7 +385,7 @@ fn a_bar_with_nothing_over_the_faces() {
 }
 
 /// The list `scene` is as the page runs it, with the part's own lines at hand.
-fn listed(scene: &Scene) -> crate::timeline::Timeline {
+pub(super) fn listed(scene: &Scene) -> crate::timeline::Timeline {
     let p = &scene.p;
     let placed = p.design.as_ref().unwrap().models[0].clone();
     let own: Vec<Triangle> = scene.parts.of(&placed).unwrap().triangles().to_vec();
