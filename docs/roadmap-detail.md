@@ -180,9 +180,9 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
   groove. They come before slice 7 because that job has no drawing on a side.
   [design/turning-plan.md](design/turning-plan.md) is the plan of all three: 8b and 8c
   each add their part to it, with the owner's word on its open choices. Its files are
-  given out: the lock was lifted on the owner's word of 2026-12-27, before a cut while the
-  bar turns was tried on the machine. The tries are in the plan's "Only the machine can
-  answer".
+  given out, on the owner's word of 2026-12-27, before a cut while the bar turns was tried
+  on the machine. The tries are in the plan's "Only the machine can answer", and are made
+  with a real file, in air first.
   - **8b, a profile turned and parted off, is built**, and its files are given out.
     What is left and what is open:
     - The simulation of the test part in the page takes about 9 s for a profile and 13 to

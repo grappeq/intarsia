@@ -64,9 +64,9 @@ describe("what is recorded as made", () => {
       await runCommand(command, input, given);
       expect(given.applied).toContain("recordBuilt");
       made.notGivenOut = "Not given out.";
-      const locked = app();
-      await runCommand(command, input, locked);
-      expect(locked.applied).not.toContain("recordBuilt");
+      const held = app();
+      await runCommand(command, input, held);
+      expect(held.applied).not.toContain("recordBuilt");
     });
   }
 });

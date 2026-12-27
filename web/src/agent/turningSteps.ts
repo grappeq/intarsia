@@ -1,6 +1,5 @@
 // What the agent's commands know of the two steps that turn the bar as they cut, a lathe profile and a parting off: their fields, how
-// one is added and changed, and what is read of its file. Their files are held back by the core, as every file that cuts while the
-// bar turns. Free of the window and of the core; commands.ts takes only the calls.
+// one is added and changed, and what is read of its file. Free of the window and of the core; commands.ts takes only the calls.
 
 import type { Built, LeftStanding, Project, Setup, Step, StepType } from "../core/types";
 import { defaultInlay, insertAfter, STEP_LABELS } from "../state/model";

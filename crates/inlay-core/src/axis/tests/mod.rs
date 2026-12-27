@@ -8,6 +8,7 @@ use crate::turn::Turn;
 
 mod a_word;
 mod air;
+mod angles;
 mod as_written;
 pub(super) mod back_first;
 mod back_first_heights;
@@ -45,7 +46,6 @@ mod jaws_stretches;
 mod jaws_travel;
 mod joined;
 mod large_part;
-mod lock;
 mod module;
 mod near_a_place;
 mod no_a;

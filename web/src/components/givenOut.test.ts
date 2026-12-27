@@ -11,7 +11,7 @@ import { rowsOf } from "./Export";
 import { HELD_LINES, axisFileSummary, isHeld, notGivenLines, saveGiven, takeFiles, whyNotGiven } from "./givenOut";
 import { BEFORE_AXIS, byKind, splitBeforeAxis } from "./noteKinds";
 
-const HELD = "Not given out: a cut while the bar turns has not been tried on this machine.";
+const HELD = "None of its steps finds anything to cut: there is no file to run.";
 const bed = { fileName: "Top-01.cnc", gcode: "G21\nM30\n" } as Built;
 const held = { fileName: "Bar-01.cnc", gcode: "", notGivenOut: HELD } as Built;
 /** A line the core holds a file by is what counts, not whether the text is there. */
@@ -45,13 +45,8 @@ describe("a file that is not given out", () => {
 });
 
 describe("a file held back", () => {
-  const read = (file: string) => readFileSync(new URL(`../../../crates/inlay-core/src/axis/${file}`, import.meta.url), "utf8");
-
-  it("is known by the core's two lines, as the core words them", () => {
-    expect(HELD_LINES).toEqual([
-      /TURNING_CUT_NOT_GIVEN_OUT: &str = "([^"]*)";/.exec(read("lock.rs"))![1],
-      /NOTHING_TO_RUN: &str = "([^"]*)";/.exec(read("words.rs"))![1],
-    ]);
+  it("is known by the core's line, as the core words it", () => {
+    expect(HELD_LINES).toEqual([said("NOTHING_TO_RUN")]);
   });
 
   it("is one made with a line, or one refused to be made in such a line, and no other failure", () => {
