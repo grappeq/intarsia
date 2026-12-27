@@ -231,9 +231,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
     facePicking,
     toggleFace: (face) => {
-      const pick = barFaces.faces?.[face]?.pick;
-      if (!onFaces || !pick) return;
-      dispatch({ type: "updateStep", id: onFaces.id, update: (j) => (j.task.type === "lathe" && j.task.faces ? { ...j, task: { ...j.task, faces: { ...j.task.faces, picked: toggledFace(j.task.faces.picked, pick) } } } : j) });
+      const faces = barFaces.faces;
+      const pick = faces?.[face]?.pick;
+      if (!onFaces || !faces || !pick) return;
+      dispatch({ type: "updateStep", id: onFaces.id, update: (j) => (j.task.type === "lathe" && j.task.faces ? { ...j, task: { ...j.task, faces: { ...j.task.faces, picked: toggledFace(faces, j.task.faces.picked, pick) } } } : j) });
     },
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what a mode works on, is

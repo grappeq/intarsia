@@ -139,12 +139,13 @@ const stillIs = (now: PickedFace, picked: PickedFace): boolean =>
   Math.hypot(...now.middle.map((v, k) => v - picked.middle[k])) <= MIDDLE;
 
 /**
- * `picked` with the face added at the end, or taken out where it is in. An entry at its place that is of the part as it was read
- * before is no pick of it: the face takes that entry's place.
+ * `picked` with the face added at the end, or taken out where it is in. Entries that are none of the part's `faces` as it is read
+ * now, those of its file before another version of it, go: the step would be refused for them.
  */
-export function toggledFace(picked: readonly PickedFace[], face: PickedFace): PickedFace[] {
-  const rest = picked.filter((one) => one.first !== face.first);
-  return picked.some((one) => stillIs(face, one)) ? rest : [...rest, face];
+export function toggledFace(faces: readonly BarFace[], picked: readonly PickedFace[], face: PickedFace): PickedFace[] {
+  const still = picked.filter((one) => faceOfPick(faces, one) >= 0);
+  const rest = still.filter((one) => !stillIs(face, one));
+  return rest.length < still.length ? rest : [...rest, face];
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

@@ -42,12 +42,17 @@ describe("the faces of a part, to be picked", () => {
   });
 
   it("are added by a click and taken away by another", () => {
-    const one = toggledFace([], top.pick);
-    const two = toggledFace(one, bottom.pick);
+    const one = toggledFace(faces, [], top.pick);
+    const two = toggledFace(faces, one, bottom.pick);
     expect(two).toEqual([top.pick, bottom.pick]);
-    expect(toggledFace(two, top.pick)).toEqual([bottom.pick]);
-    // An entry of the part as it was before is no pick of the face: a click picks it anew.
-    expect(toggledFace([{ ...top.pick, area: top.pick.area * 2 }, bottom.pick], top.pick)).toEqual([bottom.pick, top.pick]);
+    expect(toggledFace(faces, two, top.pick)).toEqual([bottom.pick]);
+  });
+
+  it("of the part's file as it was before go with the next click, which picks a face anew", () => {
+    const before = [top.pick, bottom.pick].map((pick) => ({ ...pick, area: pick.area * 2 }));
+    expect(toggledFace(faces, before, top.pick)).toEqual([top.pick]);
+    expect(toggledFace(faces, [before[0], bottom.pick], top.pick)).toEqual([bottom.pick, top.pick]);
+    expect(toggledFace(faces, [before[0], bottom.pick], bottom.pick)).toEqual([]);
   });
 
   it("are counted by what they are", () => {
