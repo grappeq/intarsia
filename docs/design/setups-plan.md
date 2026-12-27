@@ -1,6 +1,6 @@
 # More than one setup: the plan
 
-Plan of 2026-12-18 · 6 of 12 done
+Plan of 2026-12-18 · 6 of 11 done
 
 - [x] W? The material turned over by hand, and the stock carried over the turn (was slice 1) · 2026-12-19 · 261201d2
 - [x] W? What is left between the sides, and what still joins a part (was slice 2) · 2026-12-19 · 0eef9a1a
@@ -8,12 +8,11 @@ Plan of 2026-12-18 · 6 of 12 done
 - [ ] W? Finding the origin again after a turn, with ten questions on its mockup (was slice 4) · waits for the owner
 - [x] W? Any quarter turn by hand, and the check of a cut made from an edge (was slice 5, with 5b and 5c) · 2026-12-22 · 810d805a
 - [x] W? The bar on the 4th axis, turned to any angle, the chuck and tailstock kept clear (was 6a to 6j) · 2026-12-23 · 2ff67cbc
-- [x] W? Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 66931340
+- [x] W? Files of a bar cut while it is held still are given out (was 6k) · 2026-12-25 · 9c83b9dd
 - [ ] W? Drawing on a side other than the first (was slice 7) · to build, after 8c
-- [ ] W? Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md) (was slice 8) · building
-- [ ] W? Five points of "To decide" not marked as decided · to decide
-- [ ] W? Six things to find out at the machine, in "To learn on the machine" · waits for the owner
-- [ ] W? 26 points found while building, in "Open, for the owner" of slice 6 · to decide
+- [ ] W? Cutting while the bar turns, in its own plan, [turning-plan.md](turning-plan.md), with carving all round to come last (was slice 8) · building
+- [ ] W? What is still to find out at the machine, in "To learn on the machine" · waits for the owner
+- [ ] W? The points found while building that have no answer yet, in "Open, for the owner" of slice 6 · to decide
 
 A part is often cut from more than one side: a plate turned over by hand, a bar turned by the
 4th axis. Today a project is one setup, and the way round is one project per side, each

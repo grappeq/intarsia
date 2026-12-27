@@ -7,9 +7,9 @@ Plan of 2026-11-29 · 9 of 15 done
 - [x] W? Models kept in a folder and on a server (was stage 2) · 2026-11-29 · 8ba2bf5f
 - [x] W? A part's features become shapes with heights (was stage 3) · 2026-11-30 · d8f347e1
 - [x] W? The stock checked against the part (was stage 4) · 2026-12-02 · 5f77d2f0
-- [x] W? A pocket that clears down to the part (was stage 5) · 2026-12-13 · 59ae77ff
+- [x] W? A pocket that clears down to the part (was stage 5) · 2026-12-13 · c492ff4d
 - [x] W? Ball end mills in the simulation, the tool list and the feeds (was stage 6) · 2026-12-13 · 077b4034
-- [x] W? Finishing to the model with a ball end mill (was stage 7) · 2026-12-26 · 8555373d
+- [x] W? Finishing to the model with a ball end mill (was stage 7) · 2026-12-26 · 55764ff2
 - [x] W? The holder kept off the material, and how far each bit must stick out (was stage 8) · 2026-12-12 · 5bf96604
 - [ ] W? Tries at the machine: a first part from STEP measured, and finishing's short moves · waits for the owner
 - [ ] W? A bull-nose end mill · later
