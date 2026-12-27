@@ -217,13 +217,15 @@ export const setUpKey = (project: Project): string =>
 
 /**
  * A bar's base after an undo or redo brought `then`'s drawing back to `now`. Where that changes the length, it is said only if `then`
- * had it said and is of the same set-up (`sameSetUp`): an undo never makes a page's width a measured length. Where the length stays,
- * so does what is said of it.
+ * had it said and is of the same set-up (`sameSetUp`): an undo never makes a page's width a measured length. Nor is it said where the
+ * jaws, turned round since, take in too much for it: refused, the undo would stand in the way of all before it. Where the length
+ * stays, so does what is said of it.
  */
 export function lengthAfterUndo(now: Project, then: Project, sameSetUp: boolean): Project["base"] {
   if (!onAxis(now) || !then.design || barLength(now) === barLength(then)) return now.base;
   const { lengthNotSaid: _was, ...base } = now.base;
-  return then.base.lengthNotSaid || !sameSetUp ? { ...base, lengthNotSaid: true } : base;
+  const said = !then.base.lengthNotSaid && sameSetUp && !("refused" in axisKept(now, { ...now, design: then.design, base }));
+  return said ? base : { ...base, lengthNotSaid: true };
 }
 
 /** A new turn on the axis, to the next quarter from where the bar is at the end of the list, by the name no turn has yet. */

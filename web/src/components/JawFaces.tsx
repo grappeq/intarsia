@@ -11,7 +11,7 @@ import { inTwoChucks } from "../state/barWords";
 import { jawPicture, type JawPicture, type PictureInput } from "../state/jawPictures";
 import { AXIS_DEFAULTS } from "../state/machineAxis";
 import { fmt } from "../state/model";
-import { endStartFace, startFaceNow } from "../state/startFace";
+import { endStartFace, startFaceNow, startFaceRefused } from "../state/startFace";
 import { useApp } from "../state/store";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { useAxisEdit, useMaterialHeld } from "../state/useMaterialHeld";
@@ -99,13 +99,14 @@ export function JawBar() {
   const tried = (change: (p: Project) => AxisResult) => {
     const line = edit(change);
     setRefused(line === null ? null : { line, of: project });
+    return line === null;
   };
 
   // A bar newly put on the axis starts on the face the core offers, which its size says.
   const offered = current ? jaws.startsOn : null;
   useEffect(() => {
     const on = offered === null ? null : startFaceNow(project, offered);
-    if (on !== null) tried((p) => setFace(p, on));
+    if (on !== null && !tried((p) => setFace(p, on))) startFaceRefused(project);
     // Only the offer is followed: a change the user makes is left alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offered]);

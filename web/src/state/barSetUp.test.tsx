@@ -23,7 +23,7 @@ import type { Design, HeldOn, Machine, Project, ToolLists } from "../core/types"
 import { barLength, holdOn, setBarLength, setFace, setFarEnd, type AxisResult } from "./axis";
 import { fitStock } from "./axisFit";
 import { DEFAULT_MACHINE, emptyDesign, newProject } from "./model";
-import { beginStartFace, startFaceNow } from "./startFace";
+import { beginStartFace, startFaceNow, startFaceRefused } from "./startFace";
 import { initial, reducer, type Action, type AppState } from "./store";
 
 type Far = "chuck" | "tailstock" | "none";
@@ -147,6 +147,47 @@ describe("the jaws turned round", () => {
     expect(stocked(bar(), { heldOn: "tip" }).base.lengthNotSaid).toBeUndefined();
     expect(stocked(bar("tailstock"), { tailstock: false, heldOn: "inner" }).base.lengthNotSaid).toBeUndefined();
     expect(stocked(bar("none"), { tailstock: false, heldOn: "inner" }).base.lengthNotSaid).toBeUndefined();
+  });
+
+  it("never hold up an undo or redo: a length too long for the face now on the bar comes back to be typed", () => {
+    const inner = open(ok(setFace(bar(), "inner")));
+    const turned = run(inner, typed(170), typed(178), typed(160), edit((p) => setFace(p, "tip")));
+    const once = run(turned, undo);
+    expect([said(once), once.project.base.heldOn]).toEqual([[178, true], undefined]);
+    expect(said(run(once, undo))).toEqual([170, false]);
+    expect(said(run(once, undo, undo))).toEqual([150, false]);
+    expect(said(run(once, redo))).toEqual([160, false]);
+    // The same forward: 178 typed on the inner step, taken back, and the jaws turned.
+    const ahead = run(inner, typed(178), undo, edit((p) => setFace(p, "tip")), redo);
+    expect(said(ahead)).toEqual([178, true]);
+    expect(said(run(ahead, undo))).toEqual([150, false]);
+  });
+
+  it("are turned by stock_set with a fit, whichever of the two lets the other be done", () => {
+    const shaped = bar();
+    const long = ok(setBarLength(ok(setFace(shaped, "inner")), 178));
+    const fitted = stocked(long, { heldOn: "tip", fitToShapes: 5 });
+    expect([fitted.base.heldOn, fitted.base.lengthNotSaid]).toEqual([undefined, undefined]);
+    expect(fitted.design!.width).toBeLessThan(173);
+    // Without the fit the same turn is refused, and so is one the fit does not make room for.
+    expect(axisStock(long, { heldOn: "tip" }, {} as ToolLists)).toHaveProperty("refused");
+    // Refused by the fit itself, nothing is turned.
+    const bare = { ...long, design: { ...long.design!, regions: [] } };
+    expect(axisStock(bare, { heldOn: "tip", fitToShapes: 5 }, {} as ToolLists)).toHaveProperty("refused");
+  });
+
+  it("goes on following the offer after a face the page went to put on was refused", () => {
+    let project = ok(holdOn(board("chuck"), "axis"));
+    beginStartFace(project.id);
+    expect(startFaceNow(project, "outer")).toBe("outer");
+    project = ok(setBarLength(ok(setFace(project, "outer")), 175));
+    expect(startFaceNow(project, "tip")).toBe("tip");
+    expect(setFace(project, "tip")).toHaveProperty("refused");
+    startFaceRefused(project);
+    expect(startFaceNow(project, "tip")).toBeNull();
+    expect(startFaceNow(project, "inner")).toBe("inner");
+    // A face someone else put on is still left alone.
+    expect(startFaceNow(project, "outer")).toBeNull();
   });
 
   it("ask for nothing in the store, and end no set-up for undo and redo", () => {

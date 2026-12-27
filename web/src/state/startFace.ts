@@ -14,6 +14,12 @@ export const beginStartFace = (id: string): void => void fresh.set(id, { put: "t
 /** A face was said: it is left as it is from now on. */
 export const endStartFace = (id: string): void => void fresh.delete(id);
 
+/** The face the page went to put on was refused: the bar keeps the one it has, and the next offer is followed. */
+export function startFaceRefused(project: Project): void {
+  const at = fresh.get(project.id);
+  if (at) at.put = project.base.heldOn ?? "tip";
+}
+
 /** The face to put on the bar now that the core offers `startsOn`, or null to leave it. */
 export function startFaceNow(project: Project, startsOn: HeldOn): HeldOn | null {
   const at = fresh.get(project.id);

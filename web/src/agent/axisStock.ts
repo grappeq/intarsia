@@ -25,7 +25,7 @@ export const AXIS_STOCK_FIELDS: Record<string, Schema> = {
   heldOn: {
     type: "string",
     enum: [...HELD_ON],
-    description: "Which face of the chucks' stepped jaws holds the bar: tip (the long end, the usual way in), or with the jaws reversed inner (the riser nearest the jaw's short end), outer (the next one out) or outermost (of a jaw with four steps). With the far end held, another face leaves the length to be said, unless the same call gives width.",
+    description: "Which face of the chucks' stepped jaws holds the bar: tip (the long end, the usual way in), or with the jaws reversed inner (the riser nearest the jaw's short end), outer (the next one out) or outermost (of a jaw with four steps). Another face keeps the length, which the person is then to measure again.",
   },
 };
 
@@ -99,13 +99,20 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
     const size = { ...(!round && input.thickness !== undefined ? { thickness: input.thickness } : {}), ...(input.height !== undefined ? { height: input.height / scale } : {}) };
     // In this order, each as the panel makes it: the length last, so that the length given stands. A face given with a length is
     // put on with none said: the old length with what the new face takes in may be more than the axis takes, and is not what is asked for.
+    // With a fit and no length, a face the old length refuses is put on after the fit, which may make the bar shorter.
+    let faceAfterFit = false;
+    const face = (p: Project): AxisResult => {
+      const made = setFace(p, input.heldOn);
+      faceAfterFit = "refused" in made && input.fitToShapes !== undefined && input.width === undefined;
+      return faceAfterFit ? { project: p } : made;
+    };
     const changes: ((p: Project) => AxisResult)[] = [
       ...(input.bar !== undefined ? [(p: Project) => setBarShape(p, input.bar)] : []),
       ...(diameter !== undefined ? [(p: Project) => setBarDiameter(p, diameter)] : []),
       ...(Object.keys(size).length > 0 ? [(p: Project) => sized(p, size)] : []),
       ...(input.tailstock !== undefined ? [(p: Project) => setFarEnd(p, input.tailstock)] : []),
       ...(input.heldOn !== undefined && input.width !== undefined ? [(p: Project) => setBarLength(p, undefined)] : []),
-      ...(input.heldOn !== undefined ? [(p: Project) => setFace(p, input.heldOn)] : []),
+      ...(input.heldOn !== undefined ? [face] : []),
       ...(input.width !== undefined ? [(p: Project) => setBarLength(p, long)] : []),
     ];
     for (const change of changes) {
@@ -128,6 +135,8 @@ export function axisStock(before: Project, input: Record<string, any>, lists: To
       if ("refused" in made) return made;
       project = made.project;
       fit = made.said ?? undefined;
+      const why = faceAfterFit ? step(setFace(project, input.heldOn)) : null;
+      if (why) return { refused: why };
     }
   }
   // What is set to what it already is leaves the drawing as it was, and nothing of it to undo.
