@@ -3,7 +3,7 @@
 Plan of 2026-12-12 · 5 of 5 done
 
 - [x] W? From and To of each shape in the file and the cuts (was slice 1) · 2026-12-13 · 0495f246
-- [x] W? A bit's reach measured from the material that stands (was slice 2) · 2026-12-13 · 8966cf3f
+- [x] W? A bit's reach measured from the material that stands (was slice 2) · 2026-12-13 · 0495f246
 - [x] W? The depth table on the page, and the agents' commands (was slice 3) · 2026-12-13 · 0495f246
 - [x] W? The side view and the marks in the drawing (was slice 4) · 2026-12-13 · 0495f246
 - [x] W? The guide, the file format, the agent's brief and the roadmap (was slice 5) · 2026-12-13 · 0495f246

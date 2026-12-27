@@ -17,11 +17,11 @@ Plan of 2026-12-13 · 7 of 16 done
 - [ ] W? Threads on an upright peg · later
 - [ ] W? A button that adds the drilling before a thread · later
 - [ ] W? The fit kept with the tool · later
-- [ ] W? Tries at the machine: the teeth's flat, small arcs, runout, passes, chips, wood · waits for the owner
+- [ ] W? Tries at the machine: the teeth's flat, small arcs, runout, brass and aluminium against the rows, passes, the drill, chips, wood · waits for the owner
 
 A new operation that cuts a screw thread in a hole that is already drilled: a small cutter
 goes down the hole, moves out to the wall, and climbs round it one pitch to a turn.
-Written 2026-12-13. It is a
+Written 2026-12-13 as a
 proposal for the owner to look at, with a mockup beside it.
 
 What is said of the app's code was read from the code at `bfa75dc`. What is said of other

@@ -4,7 +4,7 @@ Plan of 2026-12-25 · 4 of 6 done
 
 - [x] W? A file takes the tool over the bar only at its height of travel (was slice 1) · 2026-12-25 · 1783a7ba
 - [x] W? A bar is cut with no height of the axis typed (was slice 2) · 2026-12-26 · bf1905e8
-- [x] W? The page, an agent's texts and the docs say so (was slice 3) · 2026-12-26 · 1603d206
+- [x] W? The page, an agent's texts and the docs say so (was slice 3) · 2026-12-26 · 4499602a
 - [x] W? A try file for the new order of the moves (was slice 4) · dropped
 - [ ] W? The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup · waits for the owner
 - [ ] W? A try at the machine: the Soft Limits stop, the new order, what stands behind the module · waits for the owner

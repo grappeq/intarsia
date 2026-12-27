@@ -17,7 +17,7 @@ Two changes to a bar on the 4th axis, asked for by the owner on 2026-12-26:
 2. The clearances of a bar are shown as a layer in 3D, switched on and off, in the view
    and while editing alike.
 
-Both are built only once slice 8b (turning) is on main. Found on `962e45a3`; line numbers
+Both were held until slice 8b (turning) was on main. Found on `962e45a3`; line numbers
 are of that commit, and 8b's of its branch as it stood that day.
 
 Mockups: [One bar, one length](https://claude.ai/artifact/NxnKQ8xsw8NWTt3ftmkow3) and

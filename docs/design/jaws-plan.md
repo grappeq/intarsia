@@ -67,18 +67,18 @@ move to the back are in `setups-plan.md`.
 6. **Reversed, too far in**: more of the bar in the jaws than the step lets in is
    refused.
 
-## What is built
+## The slices
 
-| Slice | What | State |
-|---|---|---|
-| J0 | The housing's two sides | built |
-| J1 | The jaw, its faces, the housing by stretch, the bed, the tick (later removed, rule 4) | built |
-| J2 | The reach: how deep a step's bit cuts along the bar | built |
-| J3 | The 4th axis's settings on the screen, machine and bar | built |
-| J4 | The reach drawn in the bar's side picture | built |
-| J5 | The reach as bands over the drawing, switched on and off | built |
-| J6 | The spindle shown at the tool's place in 3D | later, on the owner's word |
-| J7 | A spot that says "through", and where a drilling's holes go | built |
+| Slice | What |
+|---|---|
+| J0 | The housing's two sides |
+| J1 | The jaw, its faces, the housing by stretch, the bed, the tick (later removed, rule 4) |
+| J2 | The reach: how deep a step's bit cuts along the bar |
+| J3 | The 4th axis's settings on the screen, machine and bar |
+| J4 | The reach drawn in the bar's side picture |
+| J5 | The reach as bands over the drawing, switched on and off |
+| J6 | The spindle shown at the tool's place in 3D |
+| J7 | A spot that says "through", and where a drilling's holes go |
 
 ## J2 to J5
 
