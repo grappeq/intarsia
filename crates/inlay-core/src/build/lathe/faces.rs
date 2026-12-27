@@ -1,10 +1,10 @@
 //! A lathe profile on picked faces ([`Faces`]): what refuses it, and its file. Its moves along
-//! the bar are [`along`]'s; those round it are not made yet (slice 3 of
-//! `docs/design/picked-faces-plan.md`), and a step with them that nothing refuses says so
-//! ([`NOT_BUILT`]). The geometry is in [`crate::lathe::faces`].
+//! the bar are [`along`]'s and those round it [`round`]'s
+//! (`docs/design/picked-faces-plan.md`). The geometry is in [`crate::lathe::faces`].
 
 mod along;
 mod depths;
+mod round;
 mod stock;
 
 use super::super::turning_file::Turned;
@@ -20,8 +20,6 @@ use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
 use crate::tools::Tool;
 
-/// What a step round the bar says that nothing refuses.
-pub const NOT_BUILT: &str = "Cutting picked faces round the bar is not built yet: cut them along the bar.";
 /// How far a mill keeps off another part in the bar, mm.
 const OFF: f64 = 0.002;
 /// What refuses a step with no face picked.
@@ -91,12 +89,21 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
     }
 
     let tip = Tip::new(&whole);
+    let within: Vec<[f64; 2]> = mills.iter().map(|mill| within(project, placed, span, mill)).collect::<Result<_, _>>()?;
+    let stays_of = |face: &Face, at: usize| unreached(&tip, face, mills[at].diameter / 2.0, within[at]).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
+    // The narrowest is asked first: where it comes to all of a face the others need not be, and
+    // to look for what a wide one does not come to takes long.
+    let narrowest = (0..mills.len()).reduce(|least, at| if mills[at].diameter < mills[least].diameter { at } else { least });
     let mut stays: Option<(usize, Left, &Tool)> = None;
     for (at, face) in faces.iter().enumerate() {
         // Of the mill that leaves the least of it.
         let mut least: Option<(Left, &Tool)> = None;
-        for &mill in &mills {
-            let most = unreached(&tip, face, mill.diameter / 2.0, within(project, placed, span, mill)?).into_iter().reduce(|most, one| if one.by > most.by { one } else { most });
+        let of_the_narrowest = narrowest.map(|narrowest| (narrowest, stays_of(face, narrowest)));
+        if of_the_narrowest.is_some_and(|(_, most)| most.is_none()) {
+            continue;
+        }
+        for (k, &mill) in mills.iter().enumerate() {
+            let most = of_the_narrowest.filter(|(narrowest, _)| *narrowest == k).map_or_else(|| stays_of(face, k), |(_, most)| most);
             let Some(most) = most else {
                 least = None;
                 break;
@@ -128,7 +135,6 @@ pub(super) fn checked(project: &Project, task: &Lathe, picked: &Faces, placed: &
         }]);
     }
     let groups = groups(&faces);
-    let within = mills.iter().map(|mill| within(project, placed, span, mill)).collect::<Result<_, _>>()?;
     Ok(OnFaces { tip, faces, groups, within })
 }
 
@@ -138,11 +144,9 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, picked: &Face
     let turned = Turned::of(project, index)?;
     // What is refused of a mill's own row too.
     let mills = turned.mills(&task.clearing_tool_ids)?;
-    match picked.moves {
-        Moves::Along => {
-            let made = along::made(project, index, task, &on, &turned, mills)?;
-            turned.built(made)
-        }
-        Moves::Round => Err(vec![NOT_BUILT.to_string()]),
-    }
+    let made = match picked.moves {
+        Moves::Along => along::made(project, index, task, &on, &turned, mills)?,
+        Moves::Round => round::made(project, index, task, &on, &turned, mills)?,
+    };
+    turned.built(made)
 }

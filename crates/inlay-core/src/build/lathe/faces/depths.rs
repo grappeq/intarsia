@@ -40,8 +40,41 @@ const STEP: f64 = 0.005;
 pub(super) struct Into {
     /// The most a pass takes, mm.
     pub(super) stepdown: f64,
-    /// How far down it goes for each mm along a ramp; 0 straight down.
+    /// How far down it goes for each mm along a ramp, or whatever the way is counted in; 0
+    /// straight down.
     pub(super) slope: f64,
+    /// How much of what the way is counted in is a mm: 1 along the bar, and round it, where a
+    /// way goes by the bar's angle, so many degrees.
+    pub(super) mm: f64,
+}
+
+/// What a line is cut with: a mill that goes along a way, wherever that lies on the bar.
+pub(super) trait Goes {
+    /// Where it is along the way, and how high over the axis.
+    fn along(&self) -> f64;
+    fn height(&self) -> f64;
+    /// At the height of travel to over a place of the way, and down to just over the bar.
+    fn over(&mut self, x: f64);
+    /// Straight to a place of the way, through material.
+    fn cut(&mut self, x: f64, z: f64);
+}
+
+impl Goes for TurnedPath {
+    fn along(&self) -> f64 {
+        TurnedPath::along(self)
+    }
+
+    fn height(&self) -> f64 {
+        TurnedPath::height(self)
+    }
+
+    fn over(&mut self, x: f64) {
+        TurnedPath::over(self, x);
+    }
+
+    fn cut(&mut self, x: f64, z: f64) {
+        TurnedPath::cut(self, x, z);
+    }
 }
 
 /// What cutting a line came to.
@@ -54,8 +87,8 @@ pub(super) struct Went {
 }
 
 /// A line as it is cut.
-pub(super) struct Line<'a> {
-    pub(super) path: &'a mut TurnedPath,
+pub(super) struct Line<'a, P> {
+    pub(super) path: &'a mut P,
     pub(super) into: Into,
     /// Places along the way, the first and last of it among them, and how high material stands
     /// under the mill at each.
@@ -81,8 +114,8 @@ pub(super) fn most_over(way: &Way, places: &[f64], tops: &[f64]) -> f64 {
     places.iter().zip(tops).filter_map(|(x, top)| Some(top - height_at(way, *x)?)).fold(f64::NEG_INFINITY, f64::max)
 }
 
-impl<'a> Line<'a> {
-    pub(super) fn new(path: &'a mut TurnedPath, into: Into, way: &'a Way, places: &'a [f64], tops: Vec<f64>) -> Line<'a> {
+impl<'a, P: Goes> Line<'a, P> {
+    pub(super) fn new(path: &'a mut P, into: Into, way: &'a Way, places: &'a [f64], tops: Vec<f64>) -> Line<'a, P> {
         Line { path, into, places, tops, way, down: false, went: Went::default() }
     }
 
@@ -126,14 +159,14 @@ impl<'a> Line<'a> {
                     continue;
                 }
                 match runs.last_mut() {
-                    Some(last) if x - self.places[last[1]] <= APART => last[1] = i,
+                    Some(last) if x - self.places[last[1]] <= APART * self.into.mm => last[1] = i,
                     _ => runs.push([i, i]),
                 }
             }
             for run in &mut runs {
                 // One place more, where nothing stands, and as many as a ramp has to have.
                 *run = [run[0].saturating_sub(1), (run[1] + 1).min(self.places.len() - 1)];
-                while self.places[run[1]] - self.places[run[0]] < RAMP[0] && *run != [0, self.places.len() - 1] {
+                while self.places[run[1]] - self.places[run[0]] < RAMP[0] * self.into.mm && *run != [0, self.places.len() - 1] {
                     *run = [run[0].saturating_sub(1), (run[1] + 1).min(self.places.len() - 1)];
                 }
             }
@@ -154,8 +187,8 @@ impl<'a> Line<'a> {
     fn hollow(&mut self, hollow: &Hollow) {
         let Hollow { way, floor } = hollow;
         let (first, last) = (way[0][0], way[way.len() - 1][0]);
-        let free = |line: &Line, x: f64| line.top(x) <= low_at(way, x) + SKIN;
-        let near = |line: &Line, x: f64| if line.down { (x - line.path.along()).abs() } else { x };
+        let free = |line: &Line<P>, x: f64| line.top(x) <= low_at(way, x) + SKIN;
+        let near = |line: &Line<P>, x: f64| if line.down { (x - line.path.along()).abs() } else { x };
         // An end of the floor where nothing stands is gone into straight down; of two alike the
         // nearer. Then it goes on over all of the floor from there.
         let mut ends = *floor;
@@ -190,20 +223,21 @@ impl<'a> Line<'a> {
     /// Down a ramp to and fro over the floor of a hollow, or that and some of its sides where it
     /// is short. Says where it ends, down on the way with all of the ramp cut off.
     fn ramp(&mut self, way: &Way, floor: [f64; 2], to_the_high: bool) -> f64 {
-        let mut wide = widened(way, floor, f64::NEG_INFINITY);
-        if wide[1] - wide[0] < RAMP[1] {
+        let ramp = RAMP.map(|long| long * self.into.mm);
+        let mut wide = widened(way, floor, f64::NEG_INFINITY, ramp[0]);
+        if wide[1] - wide[0] < ramp[1] {
             // Beside a step lower than what is to go, over it: a little down it each way.
-            wide = widened(way, floor, self.top(floor[0]).max(self.top(floor[1])) + SKIN);
+            wide = widened(way, floor, self.top(floor[0]).max(self.top(floor[1])) + SKIN, ramp[0]);
         }
         let [low, high] = wide;
         let lowest = along(way, low, high).iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
         let tops = || self.places.iter().zip(&self.tops).filter(|(x, _)| (low..=high).contains(*x)).map(|(_, top)| *top);
         let top = tops().fold(self.top(low).max(self.top(high)), f64::max) + SKIN;
-        let wanted = ((top - lowest) / self.into.slope).max(RAMP[0]);
+        let wanted = ((top - lowest) / self.into.slope).max(ramp[0]);
         // Of a long floor only so much that it is down after one way there and one back.
-        let long = (high - low).min((wanted / 2.0 * 1.001).max(RAMP[0]));
+        let long = (high - low).min((wanted / 2.0 * 1.001).max(ramp[0]));
         let legs = (wanted / long).ceil();
-        if long < RAMP[1] || legs > LEGS as f64 {
+        if long < ramp[1] || legs > LEGS as f64 {
             self.went.plunged += 1;
             let from = if to_the_high { floor[0] } else { floor[1] };
             self.go_over(from);
@@ -248,7 +282,7 @@ impl<'a> Line<'a> {
         let stands = self.top(x);
         if self.down && x == here {
             // Down from where it is.
-        } else if self.down && (x - here).abs() <= FAR {
+        } else if self.down && (x - here).abs() <= FAR * self.into.mm {
             let [low, high] = [here.min(x), here.max(x)];
             let part = all_between(self.way, low, high).into_iter().map(|p| p[1]);
             let tops = self.places.iter().zip(&self.tops).filter(|(at, _)| (low..=high).contains(*at)).map(|(_, top)| *top);
@@ -321,8 +355,8 @@ fn hollows(way: &Way, slope: f64) -> Vec<Hollow> {
 
 /// A floor and as much beside it as makes it long enough for a ramp, up its sides but for
 /// upright ones that go higher than `over`.
-fn widened(way: &Way, [low, high]: [f64; 2], over: f64) -> [f64; 2] {
-    let short = ((RAMP[0] - (high - low)) / 2.0).max(0.0);
+fn widened(way: &Way, [low, high]: [f64; 2], over: f64, enough: f64) -> [f64; 2] {
+    let short = ((enough - (high - low)) / 2.0).max(0.0);
     if short == 0.0 {
         return [low, high];
     }

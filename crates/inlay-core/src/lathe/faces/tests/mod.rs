@@ -6,6 +6,7 @@ mod lines;
 mod look;
 mod reached;
 mod straight;
+mod sweep;
 mod tip;
 mod way;
 pub(crate) mod shapes;

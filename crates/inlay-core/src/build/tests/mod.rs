@@ -50,6 +50,7 @@ mod held_back;
 mod parts_above;
 mod picked_faces;
 mod picked_faces_along;
+mod picked_faces_round;
 mod not_run_by_the_list;
 mod refused_by_moves;
 mod firmware;

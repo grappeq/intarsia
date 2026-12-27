@@ -24,13 +24,13 @@ use crate::toolpath::Move;
 use crate::views::Shape;
 
 /// Where the part's low end is along the bar.
-const LOW: f64 = 30.0;
+pub(super) const LOW: f64 = 30.0;
 /// How far under a place the mill may go by what the numbers are rounded by, mm: a place
 /// across the bar is said to the thousandth, and so is the angle.
-const UNDER: f64 = 0.0011;
+pub(super) const UNDER: f64 = 0.0011;
 
 /// The part in a bar of `shape`, `thick` across, with the step "x" on the faces `picked`.
-fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, change: impl Fn(&mut Lathe)) -> Scene {
+pub(super) fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, change: impl Fn(&mut Lathe)) -> Scene {
     let picked = picked.iter().map(|[band, side]| pick(&part.triangles, part.faces[*band][*side].clone())).collect();
     let faces = Faces { moves: Moves::Along, picked };
     let step = lathe("x", |task| {
@@ -43,7 +43,7 @@ fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, chan
 }
 
 /// Places on triangles no further apart than `by`, a hair off their edges.
-fn all_over(triangles: &[Triangle], by: f64) -> Vec<[f64; 3]> {
+pub(super) fn all_over(triangles: &[Triangle], by: f64) -> Vec<[f64; 3]> {
     let mut out = Vec::new();
     for t in triangles {
         let long = |a: usize, b: usize| (0..3).map(|k| (t[a][k] - t[b][k]).powi(2)).sum::<f64>().sqrt();
@@ -74,13 +74,13 @@ struct Judged {
     left: f64,
 }
 
-fn in_the_bar(triangles: &[Triangle]) -> Vec<Triangle> {
+pub(super) fn in_the_bar(triangles: &[Triangle]) -> Vec<Triangle> {
     triangles.iter().map(|t| t.map(|[x, y, z]| [x + LOW, y, z])).collect()
 }
 
 /// How high the mill, `r` in radius, is over a place at the least while that is under it; the
 /// place as it is with the bar turned.
-fn over(p: [f64; 3], m: &RoundMove, r: f64) -> Option<f64> {
+pub(super) fn over(p: [f64; 3], m: &RoundMove, r: f64) -> Option<f64> {
     let (a, b) = if m.stroke.from[0] <= m.stroke.to[0] { (m.stroke.from, m.stroke.to) } else { (m.stroke.to, m.stroke.from) };
     let aside = (p[1] - a[1]).abs();
     if p[0] + r < a[0] || p[0] - r > b[0] || aside > r {
@@ -124,7 +124,7 @@ fn judged(scene: &Scene, file: &Built, part: &Shape3, picked: &[[usize; 2]], bes
     Judged { under, left }
 }
 
-fn uncut(scene: &Scene, cell: f64) -> Around {
+pub(super) fn uncut(scene: &Scene, cell: f64) -> Around {
     let thick = scene.p.base.thickness;
     let shape = match crate::views::Shape::of(&scene.p).unwrap() {
         Shape::Round { .. } => Shape::Round { diameter: thick },
@@ -208,7 +208,7 @@ fn at_once(scene: &Scene, file: &Built) -> [f64; 2] {
 }
 
 /// How far from the axis the bar stands at the least within `by` degrees of a direction.
-fn least_about(stock: &Around, degrees: f64, by: f64) -> f64 {
+pub(super) fn least_about(stock: &Around, degrees: f64, by: f64) -> f64 {
     let map = stock.map();
     let rows = (0..map.ny).filter(|row| ((stock.direction(*row) - degrees + 540.0).rem_euclid(360.0) - 180.0).abs() <= by);
     rows.flat_map(|row| (0..map.nx).map(move |column| (column, row))).map(|(column, row)| stock.at(column, row)).fold(f64::INFINITY, f64::min)
@@ -216,8 +216,8 @@ fn least_about(stock: &Around, degrees: f64, by: f64) -> f64 {
 
 /// The ridge of the row, and how far the flats of a rounding of 0.5 in steps of 10 degrees lie
 /// inside the curve they stand for: the ridge is over the curve.
-const RIDGE: f64 = 0.02 + ROUND;
-const ROUND: f64 = 0.0019;
+pub(super) const RIDGE: f64 = 0.02 + ROUND;
+pub(super) const ROUND: f64 = 0.0019;
 
 /// One flat of the hexagon: the bar is held still for all of it, the rest of the bar stands,
 /// and no cut takes more than the row's depth, nor plunges into the bar.
@@ -372,7 +372,7 @@ fn a_bar_with_nothing_over_the_faces() {
 }
 
 /// The list `scene` is as the page runs it, with the part's own lines at hand.
-fn listed(scene: &Scene) -> crate::timeline::Timeline {
+pub(super) fn listed(scene: &Scene) -> crate::timeline::Timeline {
     let p = &scene.p;
     let placed = p.design.as_ref().unwrap().models[0].clone();
     let own: Vec<Triangle> = scene.parts.of(&placed).unwrap().triangles().to_vec();

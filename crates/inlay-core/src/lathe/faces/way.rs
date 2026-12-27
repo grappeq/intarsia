@@ -10,6 +10,7 @@
 //!   where nothing or something far under it holds the mill, it goes straight on from edge to
 //!   edge and not into the hole.
 
+use super::groups::Member;
 use super::look::{turned_by, Piece};
 use super::reached::{places, OFF, STAYS};
 use super::tip::{Stand, Tip};
@@ -21,9 +22,9 @@ use crate::toolpath::P3;
 const GRID: f64 = 0.001;
 /// How much higher than the faces under it the mill may stand and still cut them, mm: a place
 /// counts as reached with [`STAYS`] left on it.
-const HIGHER: f64 = STAYS + 0.01;
+pub(super) const HIGHER: f64 = STAYS + 0.01;
 /// How far from straight up a face may look and still be cut from above, degrees.
-const UP: f64 = 85.0;
+pub(super) const UP: f64 = 85.0;
 /// How often a line is asked at least, as a share of the mill's radius.
 const ASKED: f64 = 1.0 / 8.0;
 
@@ -47,7 +48,7 @@ pub struct Cut {
 }
 
 /// To the thousandth, and never less: a height already on it stays.
-fn up(value: f64) -> f64 {
+pub(super) fn up(value: f64) -> f64 {
     (value / GRID - 1e-3).ceil() * GRID
 }
 
@@ -84,6 +85,11 @@ struct Asked<'a> {
 impl<'a> Over<'a> {
     pub fn new(tip: &'a Tip, faces: &'a [Face]) -> Over<'a> {
         Over { tip, faces }
+    }
+
+    /// Places all over some of the faces.
+    pub fn places_of(&self, members: &[Member]) -> Vec<P3> {
+        members.iter().flat_map(|member| places(&self.faces[member.face])).map(|(_, p)| p).collect()
     }
 
     /// Places all over the faces, for [`Cut::leaves`].

@@ -122,6 +122,11 @@ impl<'a> Turned<'a> {
         let frames = on.frames(&program.moves);
         let name = part_name(Part::Pocket, &step.task);
         let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, &project.machine, name, &frames, false, places.as_ref())?;
+        // One that turns the bar to angles of its own is held against its own moves.
+        let wrong = made.bar_turns.first().and_then(|_| crate::axis::otherwise_turned(&program.moves, &interpreted, &interpreted.segments));
+        if let Some(why) = wrong {
+            return Err(vec![why]);
+        }
         let mut before = side.before(false);
         before.extend(made.before);
         before.extend(stick_out.iter().filter_map(|s| s.said.clone()));

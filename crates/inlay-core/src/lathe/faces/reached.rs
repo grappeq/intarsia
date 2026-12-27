@@ -82,6 +82,19 @@ impl Search<'_> {
         beside.hypot(height.map_or(0.0, |height| (height - p[2]).max(0.0)))
     }
 
+    /// The same where it is no more than `enough`, and else anything over that.
+    pub(super) fn leaves_up_to(&self, angle: f64, middle: [f64; 2], p: P3, enough: f64) -> f64 {
+        if !(self.along[0] <= middle[0] && middle[0] <= self.along[1]) {
+            return f64::INFINITY;
+        }
+        let beside = ((p[0] - middle[0]).hypot(p[1] - middle[1]) - self.radius).max(0.0);
+        if beside > enough {
+            return beside;
+        }
+        let height = self.tip.height_up_to(angle, Stand::at(middle[0], middle[1], self.radius), p[2] + enough + 1e-9);
+        beside.hypot(height.map_or(0.0, |height| (height - p[2]).max(0.0)))
+    }
+
     /// The best way found to a place `p` of `piece` of `face`. None of a face up at no angle.
     pub(super) fn best(&self, face: &Face, piece: &Piece, p: P3) -> Option<Found> {
         let mut best: Option<Found> = None;

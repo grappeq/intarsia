@@ -3,7 +3,10 @@
 //! how a line is entered and how deep its passes go. That the part is not cut is no matter of
 //! it: the ways themselves keep off that.
 
+use super::round::turning;
 use crate::around::{Around, Stroke};
+use crate::lathe::faces::Sweep;
+use crate::project::Project;
 use crate::sim::ToolProfile;
 use crate::tools::Tool;
 use crate::views::Shape;
@@ -33,6 +36,14 @@ impl Standing {
         Standing { bar, rows }
     }
 
+    /// The bar of a project as it is put in, for the `mills` of a step.
+    pub(super) fn of<T>(project: &Project, mills: &[(&Tool, T)]) -> Result<Standing, Vec<String>> {
+        let shape = Shape::of(project).ok_or_else(|| vec!["Internal error: the shape of the bar is not known.".to_string()])?;
+        let [long, ..] = crate::views::size_of(project);
+        let narrowest = mills.iter().map(|(tool, _)| tool.diameter / 2.0).fold(f64::INFINITY, f64::min);
+        Ok(Standing::uncut(shape, long, narrowest))
+    }
+
     pub(super) fn cell(&self) -> f64 {
         self.bar.map().cell
     }
@@ -44,6 +55,18 @@ impl Standing {
         for [from, to] in pieces {
             let [from, to] = [from, to].map(|p| [p[0], at.across, p[1]]);
             cutting.cut(&profile, &Stroke { from, to, turned: [at.angle; 2] });
+        }
+    }
+
+    /// Cuts it with straight pieces of a sweep, each from an angle and a height to the next.
+    pub(super) fn sweep(&mut self, tool: &Tool, sweep: &Sweep, pieces: &[[[f64; 2]; 2]]) {
+        let profile = ToolProfile::of(tool);
+        let mut cutting = self.bar.cutting();
+        for [from, to] in pieces {
+            for [a, b] in turning(sweep, *from, *to) {
+                let at = |p: [f64; 3]| [sweep.along, p[1], p[2]];
+                cutting.cut(&profile, &Stroke { from: at(a), to: at(b), turned: [a[0], b[0]] });
+            }
         }
     }
 

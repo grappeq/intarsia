@@ -71,6 +71,8 @@ impl Pass<'_> {
 fn at_its_angle(project: &Project, index: usize, stretch: Option<Stretch>, file: Option<&Built>, went: &mut StepRun) -> Option<Stretch> {
     let (segments, ..) = stretch.as_ref()?;
     let wrong = file.and_then(|file| crate::axis::misturned_at(project, index, &file.gcode, &file.interpreted, segments));
+    let own = went.part.as_deref().and_then(|own| own.as_ref().ok());
+    let wrong = wrong.or_else(|| file.zip(own).and_then(|(file, own)| crate::axis::turned_otherwise(project, index, own, &file.interpreted, segments)));
     let Some(wrong) = wrong else { return stretch };
     went.errors.push(wrong);
     None

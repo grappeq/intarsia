@@ -16,6 +16,8 @@
 //! - **Or it stands still in every cut**, and turns with the mill at the height of travel
 //!   ([`TurnedPath::face`]): then the mill is wherever across the bar it is put
 //!   ([`TurnedPath::across`]), and cuts straight ([`TurnedPath::cut`]).
+//! - **Or it rocks to and fro** within one turn, the mill going across it meanwhile
+//!   ([`TurnedPath::sweep`]).
 
 use crate::axis::{against_material, module_of, Angle, InFile};
 use crate::project::{Project, Setup};
@@ -155,6 +157,11 @@ impl TurnedPath {
         self.at = to;
     }
 
+    /// The angle the bar is turned to, as [`TurnedPath::face`] counts it.
+    pub(super) fn turned(&self) -> f64 {
+        thousandth(self.path.angle().unwrap_or(self.start) / (-self.turn / 360.0))
+    }
+
     /// Where the tip is along the bar.
     pub(super) fn along(&self) -> f64 {
         self.at[0]
@@ -219,11 +226,23 @@ impl TurnedPath {
         self.path.feed_to(self.place(self.at), feed);
     }
 
+    /// To a place while the bar turns to `degrees`, as [`TurnedPath::face`] counts them, and the
+    /// mill's middle goes to `across` the bar, plus to the back. `furthest` is as for
+    /// [`TurnedPath::turn`].
+    pub(super) fn sweep(&mut self, x: f64, height: f64, across: f64, degrees: f64, furthest: Option<f64>) {
+        self.turn_to(x, height, thousandth(across), self.said(degrees), furthest);
+    }
+
     /// As [`TurnedPath::turn`], the mill's middle going to `beside` the axis.
     fn turn_across(&mut self, x: f64, height: f64, beside: f64, turns: f64, furthest: Option<f64>) {
+        let Some(from) = self.path.angle() else { return };
+        self.turn_to(x, height, beside, thousandth(from + self.turn * turns), furthest);
+    }
+
+    /// The same, the bar turning to where the file says `a`.
+    fn turn_to(&mut self, x: f64, height: f64, beside: f64, a: f64, furthest: Option<f64>) {
         let to = [thousandth(x), thousandth_up(height)];
         let Some(from) = self.path.angle() else { return };
-        let a = thousandth(from + self.turn * turns);
         let degrees = (a - from).abs();
         let (feed, plunge) = (self.mill().feed, self.mill().plunge);
         let round = furthest.unwrap_or(to[1].max(self.at[1])).max(1e-3) * std::f64::consts::TAU;

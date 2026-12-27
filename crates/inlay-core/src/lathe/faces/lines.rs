@@ -264,24 +264,32 @@ fn some_of<T: Copy>(all: &[T], most: usize) -> Vec<T> {
 
 /// Whether a line leaves no more of a place than counts as reached.
 pub(super) fn comes_to(search: &Search, line: &Line, p: P3) -> bool {
-    left_by(search, line, p, STAYS) <= STAYS
+    let at = Turned::to(line.angle).of(p);
+    stands(search, line, at).into_iter().flatten().any(|middle| search.leaves_up_to(line.angle, middle, at, STAYS) <= STAYS)
 }
 
 /// What a line leaves at a place, the least of a few places of the mill along it; no longer
-/// asked once it is `enough`.
+/// asked once it is `enough`. For the tests, which are after how much.
+#[cfg(test)]
 pub(super) fn left_by(search: &Search, line: &Line, p: P3, enough: f64) -> f64 {
     let at = Turned::to(line.angle).of(p);
-    let aside = (at[1] - line.across).abs();
-    if aside > search.radius + STAYS {
-        return f64::INFINITY;
-    }
-    let half = (search.radius * search.radius - aside * aside).max(0.0).sqrt();
     let mut least = f64::INFINITY;
-    for by in [0.0, half, -half, half + OFF, -half - OFF, half / 2.0, -half / 2.0] {
-        least = least.min(search.leaves(line.angle, [at[0] + by, line.across], at));
+    for middle in stands(search, line, at).into_iter().flatten() {
+        least = least.min(search.leaves(line.angle, middle, at));
         if least <= enough {
             break;
         }
     }
     least
+}
+
+/// The few places of the mill's middle along a line at which it is asked what it leaves of a
+/// place `at` it. None where the line goes by too far beside it.
+fn stands(search: &Search, line: &Line, at: P3) -> Option<[[f64; 2]; 7]> {
+    let aside = (at[1] - line.across).abs();
+    if aside > search.radius + STAYS {
+        return None;
+    }
+    let half = (search.radius * search.radius - aside * aside).max(0.0).sqrt();
+    Some([0.0, half, -half, half + OFF, -half - OFF, half / 2.0, -half / 2.0].map(|by| [at[0] + by, line.across]))
 }

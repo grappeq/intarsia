@@ -13,7 +13,6 @@ mod rough;
 pub(crate) mod sides;
 mod standing;
 
-pub use self::faces::NOT_BUILT as FACES_NOT_BUILT;
 pub use self::standing::LeftStanding;
 pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
 pub(super) use self::limits::told_apart;
