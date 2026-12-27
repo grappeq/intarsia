@@ -2945,14 +2945,15 @@ meanwhile.
 
 ## To decide
 
-1. **The approach**, a turn as a step. Recommended.
+1. **The approach**, a turn as a step. Recommended. Decided by the owner on 2026-12-27: as built.
 2. **A drawn shape after a turn** keeps its place in the material and is cut from the side
    now up. Recommended: it makes slice 1 of use before slice 3, and suits locator holes.
-   The other way is to refuse drawn steps after a turn until slice 7.
+   The other way is to refuse drawn steps after a turn until slice 7. Decided by the owner on 2026-12-27: as built.
 3. **By hand, quarter turns only.** Recommended. Any angle is for the 4th axis.
+   Decided by the owner on 2026-12-27: as built.
 4. **About X and about Y both**, from slice 1. Recommended, since the owner turns either
    way; MeshCAM allows one only, to leave less to get wrong. The header and the heading say
-   the turn in words.
+   the turn in words. Decided by the owner on 2026-12-27: as built.
 5. **The names of the files after a turn.** Decided 2026-12-19: once the list has a turn
    that counts, every file says its side in its name, the first side's too
    (`Plate-01-side-1-stock.cnc`), and in its header.
@@ -2964,7 +2965,8 @@ meanwhile.
    depths rest on the thickness. Recommended: told, in the header, the heading and at the
    export. A reviewer of this plan held a line in a header to be a weak guard where a
    wrong cut is costly; a warning that stays until the owner has typed the thickness as
-   measured would be the stronger one.
+   measured would be the stronger one. Decided by the owner on 2026-12-27: told, as built,
+   with no warning.
 
 ## To learn on the machine
 
