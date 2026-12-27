@@ -1314,7 +1314,7 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `allowance` | What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2. |
 | `ridge` | The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02. |
 | `neck` | How thick the bar is left at the part's far end where something holds it there (`base.farEnd`), mm across, 0.5 to 50. Default 2. |
-| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from`, `to` and `neck` are kept and not used. With `moves` at `round` the step is read, checked and refused as not built yet. |
+| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from`, `to` and `neck` are kept and not used. |
 
 `faces` of a lathe profile:
 
@@ -1744,6 +1744,9 @@ nor the tool library.
 - **`G93`** stands alone on its line before the first cut of a stretch that holds such a cut,
   and `G94` after its last. A stretch ends where the bar is turned alone, where its angle is
   called back, and where the tool is changed or stops.
+- **A lathe profile on picked faces** with the mill along the bar (`faces.moves` `along`) has no
+  such cut: the bar is turned alone, at the height of travel, between lines. With `round` it
+  does, over curved faces.
 - **Under `G93` every `G1` has an F**, with an A or without: one over the minutes the line
   takes, to four digits that count and at least three places. The minutes are the way of the
   middle of the tool's tip against the material, along and round the axis together, over the

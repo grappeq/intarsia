@@ -2129,6 +2129,8 @@ part's end by the chuck, or all of it), **Left for the finish** (0.2 mm), **Ridg
 orange. In a part off: the part, one tool and the neck. Speeds and depths come from each tool's
 cutting row.
 
+This is the profile **All round**. It can instead cut [picked faces](#picked-faces) alone.
+
 **How it cuts.** The mill stands beside the axis, its rim over it, so that its side cuts and not
 its middle. It moves onto the axis only to square a corner or to finish a tip. It works from the
 free end towards the chuck. The bar turns so that the material furthest out passes at the row's
@@ -2196,6 +2198,35 @@ minutes: a bar says which step is being cut, and **Cancel** ends it.
 
 **Firmware.** Such a file needs the community firmware 2.2.0c or later, and says so among the
 lines before a run.
+
+#### Picked faces
+
+For a few faces of a part, such as the flats of a hexagon, there is no need to turn the bar all
+round. In a lathe profile set **Cut** to **Picked faces**. The bar then turns only as far as those
+faces need.
+
+- **Faces.** **Pick faces in 3D** and click them; a second click takes one out. **Add all alike**
+  adds those of the same kind, size and distance from the axis as the one picked last. A face that
+  looks along the bar cannot be picked. A part from an STL file has no faces.
+- **Ridge on curves** starts at 0.005 mm. **Left for the finish** and the tools are as above.
+  The stretch and the neck are not used.
+- **Bar turns** and the time are said once the file is made.
+
+**How the mill moves** is your choice:
+
+| Mill moves | What happens | When |
+|---|---|---|
+| **Along the bar** | The bar is held still in each cut, and turned between lines with the mill lifted. No cut turns the bar. | The usual choice, and the one to try first: it leans on less that is untried. |
+| **Round the bar** | The bar rocks from one side of the faces to the other as it cuts, the mill going a little along at each end. A flat face is still cut along, the bar held still. | Curved faces, where you want the marks to run round the part. |
+
+Whichever faces you pick, the mill never goes into the rest of the part. The step is refused, with
+the reason, where a face is not as it was when picked (the part has changed: pick it again), where
+the mill cannot come down to all of a face, such as a hollow narrower than the mill, and where a
+line would come too near what holds the bar. A profile on picked faces leaves no neck or stem, and
+does not count as turning the part all round.
+
+**Neither way has been tried on the machine.** Run the file in air first, with nothing in the
+chuck and a hand on the stop, then on scrap material, and measure it.
 
 ### The stock, step by step
 

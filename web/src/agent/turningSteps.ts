@@ -13,13 +13,16 @@ export { isTurningType };
 export const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
 
 /** The settings a default of theirs does not have. */
-export const TURNING_KEYS = { lathe: ["from", "to"], part_off: [] as string[] };
+export const TURNING_KEYS = { lathe: ["from", "to", "faces"], part_off: [] as string[] };
 
 /** What of a step's setup they take. */
 const TURNING_USES = "safeHeight and plungeClearance. The rest of a setup does not touch a cut made while the bar turns.";
 export const TURNING_SETUP = { lathe: TURNING_USES, part_off: TURNING_USES };
 
 const MODEL_NOTE = "The id of the part it turns, as project_get's models list gives it. step_add without it takes the only part of the drawing; with more than one, name it.";
+
+const FACES_NOTE =
+  'Cut these faces of the part alone, the bar turned only as far as they need; null turns the part all round again. An object: picked, the ids of faces as model_faces lists them, in place of those picked (never first, count, area or middle); addAllAlike true, which then adds every face alike the one picked last (same kind, size and distance from the axis); moves, "along" (default: the bar held still in every cut) or "round" (the bar rocks as it cuts). What is left out stays. With faces, from, to and neck are not used, and ridge starts at 0.005 unless you set one.';
 
 const NOTES: Record<TurningType, Record<string, string>> = {
   lathe: {
@@ -28,8 +31,9 @@ const NOTES: Record<TurningType, Record<string, string>> = {
     to: "Where the stretch ends, mm from the part's low end, 0 to 100000, more than from. Absent, or null: the part's far end.",
     clearingToolIds: "Flat end mills (tool ids) in the order they are used, each cutting only what those before it left. Default: the only flat end mill of the tool list, else none.",
     allowance: "What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2.",
-    ridge: "The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02.",
+    ridge: "The most the finish leaves standing on a cone or a dome, or on a picked curved face, mm, 0.005 to 0.5. Default 0.02, and 0.005 with picked faces.",
     neck: "How thick the bar is left at the part's far end where something holds it there, mm across, 0.5 to 50. Default 2.",
+    faces: FACES_NOTE,
   },
   part_off: {
     model: MODEL_NOTE,
@@ -55,10 +59,10 @@ const fields = (type: TurningType) => Object.entries(NOTES[type]).map(([key, not
 export const TURNING_ADD_SAID = ` Two more types turn the bar as they cut, only where the stock is a bar on the 4th axis (stock_set held: "axis"), with no shapes (shapeIds is refused) but a part of the drawing, task.model. lathe ${WHAT.lathe}: ${fields("lathe")} part_off ${WHAT.part_off}: ${fields("part_off")} A lathe profile goes to the end of the list, or after \`after\`; a parting off goes last unless \`after\` names a place, and nothing can cut a part after its parting off. So where the list ends in a parting off, a new step of any other type goes just above it, unless \`after\` names a place; the answer's \`placed\` then says so. A cut while the bar turns has not been tried on the machine: tell the user so with the file, and to run it in air first, then on scrap.`;
 
 /** What step_update says of them. */
-export const TURNING_UPDATE_SAID = " A lathe profile or a parting off takes the task fields step_settings names (model, from, to, clearingToolIds, allowance, ridge, neck; toolId and neck of a parting off), from and to null for the part's own end; it takes no shapes. Another task.model on a lathe profile takes all of that part: from and to are the part's own ends again, unless the call names them.";
+export const TURNING_UPDATE_SAID = " A lathe profile or a parting off takes the task fields step_settings names (model, from, to, clearingToolIds, allowance, ridge, neck; faces; toolId and neck of a parting off), from and to null for the part's own end; it takes no shapes. Another task.model on a lathe profile takes all of that part: from and to are the part's own ends again, unless the call names them.";
 
 /** What step_build says of a turned step's result. */
-export const TURNING_BUILD_SAID = " A file of a lathe profile or a parting off also says what it came to: leftStanding, the places of the part's outline where the mills leave more than the part (from and to, mm from the part's low end; deep, the most out from the axis, mm; groove true where it lies between two walls too close for the mills; neck true where the neck covers the part); parted, how the part hangs after a parting off (model, neck in mm across, 0 where it is free, and at, mm along the bar from the first jaws' tips); slowest, how fast the material furthest out goes in the slowest cut, as a share of the row's feed.";
+export const TURNING_BUILD_SAID = " A file of a lathe profile or a parting off also says what it came to: leftStanding, the places of the part's outline where the mills leave more than the part (from and to, mm from the part's low end; deep, the most out from the axis, mm; groove true where it lies between two walls too close for the mills; neck true where the neck covers the part); parted, how the part hangs after a parting off (model, neck in mm across, 0 where it is free, and at, mm along the bar from the first jaws' tips); slowest, how fast the material furthest out goes in the slowest cut, as a share of the row's feed; barTurns, of picked faces, how far the bar turns at each place (faces that touch and are cut in one go), in degrees (360 or more: all the way round; 0: held still, as for a flat face, though it is turned between places). Its time is minutes.";
 
 /**
  * Where step_add puts a step that would go to `index` (undefined: the end, or after the step named): with no step named and a
@@ -123,5 +127,6 @@ export function turningBuiltSaid(built: Built) {
     ...(built.leftStanding && built.leftStanding.length > 0 ? { leftStanding: built.leftStanding.map(standing) } : {}),
     ...(built.parted && built.parted.length > 0 ? { parted: built.parted.map((p) => ({ model: p.model, neck: r3(p.neck), at: r3(p.at) })) } : {}),
     ...(typeof built.slowest === "number" ? { slowest: r3(built.slowest) } : {}),
+    ...(built.barTurns && built.barTurns.length > 0 ? { barTurns: built.barTurns.map(r3) } : {}),
   };
 }

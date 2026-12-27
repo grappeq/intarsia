@@ -1,9 +1,9 @@
 // The picked faces of a lathe profile (`LatheFaces`): what each face of a placed part comes to for picking, the entry kept of a picked
 // one, and the switch of the step between all round and picked faces. A face that is alike another: `alikeFaces.ts`. Free of the window.
 
-import type { LatheStep, PickedFace } from "../core/types";
-import { faceAt } from "./pickFace";
-import type { FaceKind, PartFace } from "./reader";
+import type { LatheStep, PickedFace, PlacedModel, Project } from "../core/types";
+import { faceAt, facesOfMesh } from "./pickFace";
+import type { FaceKind, PartFace, ReadPart } from "./reader";
 
 /** The ridge a step on picked faces starts with, and the one a step all round does (`defaultInlay`), mm. */
 export const RIDGE_FACES = 0.005;
@@ -94,6 +94,36 @@ export function barFaces({ faces, file, mesh, at, axis }: BarFacesInput): BarFac
       pick: { first, count, area: own.area, middle: own.middle },
     };
   });
+}
+
+export const NO_FACES_STL = "A part from an STL file has no faces to pick.";
+export const NO_FACES_READ = "This part's faces could not be read, so none can be picked.";
+
+export interface BarFacesOfPart {
+  /** Null while the part or its mesh is not at hand, and where it has no faces. */
+  faces: BarFace[] | null;
+  /** Why it has none, in a short line, or null. */
+  why: string | null;
+}
+
+/** The faces of a placed model, from the part as read and the core's mesh of it as set in the stock: what the panel and an agent's commands both go by. */
+export function barFacesOfPart(
+  project: Pick<Project, "design" | "base">,
+  model: Pick<PlacedModel, "name" | "body">,
+  part: Pick<ReadPart, "triangles" | "starts" | "faces" | "facesSetAside">,
+  mesh: { triangles: Float32Array; at: readonly [number, number, number] } | undefined,
+): BarFacesOfPart {
+  if (!part.faces) return { faces: null, why: /\.stl$/i.test(model.name) || !part.facesSetAside ? NO_FACES_STL : NO_FACES_READ };
+  if (!mesh) return { faces: null, why: null };
+  let of: ReturnType<typeof facesOfMesh>;
+  try {
+    of = facesOfMesh(part, model.body);
+  } catch {
+    return { faces: null, why: null };
+  }
+  const design = project.design;
+  const deep = design ? design.height * design.scale : 0;
+  return { faces: barFaces({ faces: of.faces!, file: of.file, mesh: mesh.triangles, at: mesh.at, axis: [deep / 2, project.base.thickness / 2] }), why: null };
 }
 
 /** The face a picked entry is of, by its place in `faces`, as the core would take it; -1 where the part was read otherwise since. */
