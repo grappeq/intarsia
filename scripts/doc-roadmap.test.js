@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { docFaults, headFaults, headsReport, numberIds, planRows, rewriteDocs } from "./doc-heads.mjs";
+import { docFaults, headFaults, headsReport, numberIds, numberReport, planRows, rewriteDocs, writeReport } from "./doc-heads.mjs";
 
 const ROADMAP = "docs/roadmap.md";
 const DONE = "docs/done.md";
@@ -158,7 +158,7 @@ test("while a head cannot be read the table is neither checked nor written", () 
 test("numbering: the plans by path, the roadmap, limits.md, done.md; a W? in words stays", () => {
   const files = {
     "docs/design/b.md": plan(["- [ ] W? Second, like W? · to build"]),
-    "docs/design/a.md": plan(["- [x] W? First · dropped", "- [ ] W9 Kept · later"]),
+    "docs/design/a.md": plan(["- [x] W? First · dropped", "- [ ] W5 Kept · later"]),
     [DONE]: "- [x] W? Sixth · dropped\n",
     [LIMITS]: "- W? Fifth\n",
     [ROADMAP]: roadmap({ next: "`W7`", waits: ["- W? Third, see W?"], build: ["- W? Fourth", "  - W? a condition", "```", "- W? an example", "```"] }).replaceAll("\n", "\r\n"),
@@ -167,19 +167,19 @@ test("numbering: the plans by path, the roadmap, limits.md, done.md; a W? in wor
   assert.deepEqual(numbered.given.map((g) => [g.path, g.id]), [
     ["docs/design/a.md", "W007"],
     ["docs/design/b.md", "W008"],
+    [ROADMAP, "W009"],
     [ROADMAP, "W010"],
-    [ROADMAP, "W011"],
-    [LIMITS, "W012"],
-    [DONE, "W013"],
+    [LIMITS, "W011"],
+    [DONE, "W012"],
   ]);
   const after = applied(files, numbered.changed);
   assert.match(after["docs/design/a.md"], /- \[x\] W007 First · dropped/);
   assert.match(after["docs/design/b.md"], /- \[ \] W008 Second, like W\? · to build/);
-  assert.equal(after[LIMITS], "- W012 Fifth\n");
-  assert.equal(after[DONE], "- [x] W013 Sixth · dropped\n");
+  assert.equal(after[LIMITS], "- W011 Fifth\n");
+  assert.equal(after[DONE], "- [x] W012 Sixth · dropped\n");
   assert.equal(
     after[ROADMAP],
-    files[ROADMAP].replace("`W7`", "`W014`").replace("- W? Third", "- W010 Third").replace("- W? Fourth", "- W011 Fourth"),
+    files[ROADMAP].replace("`W7`", "`W013`").replace("- W? Third", "- W009 Third").replace("- W? Fourth", "- W010 Fourth"),
   );
   assert.deepEqual(headFaults(Object.keys(after), read(after)), [], headsReport(faults(after)));
   const again = numberIds(Object.keys(after), read(after));
@@ -189,4 +189,70 @@ test("numbering: the plans by path, the roadmap, limits.md, done.md; a W? in wor
 test("numbering with no Next id changes nothing and says so by null", () => {
   const files = { [PLAN]: plan(["- [ ] W? New · later"]), [ROADMAP]: "# Roadmap\n\n- W? New\n" };
   assert.equal(numberIds(Object.keys(files), read(files)), null);
+});
+
+test("a line that only starts with inline code opens no fence", () => {
+  for (const line of ["```npm test``` runs it", "~~~a~~~ is struck", "``` two words` here"]) {
+    const files = { [ROADMAP]: roadmap({ build: ["- W101 One", line, "- W101 Again"] }) };
+    assert.deepEqual(ids(files).map((f) => f.split(" ")[0]), [`${ROADMAP}:10`], line);
+  }
+  // A marker with an info word, or none, still opens one.
+  for (const open of ["```", "```js", "  ~~~ text "]) {
+    assert.deepEqual(ids({ [ROADMAP]: roadmap({ build: ["- W101 One", open, "- W101 an example", open.trim().slice(0, 3)] }) }), [], open);
+  }
+});
+
+test("a fence never closed is a fault at its line, and the lines after it are read", () => {
+  const files = { [ROADMAP]: roadmap({ build: ["- W101 One"] }), [LIMITS]: "# Limits\n\n```\n- W101 Again\n~~~\n- W101 an example\n~~~\n" };
+  const found = ids(files);
+  assert.equal(found.length, 2, found.join("\n"));
+  assert.match(found[0], /limits\.md:3 .*never closed/);
+  assert.match(found[1], /limits\.md:4 W101 is already the id/);
+});
+
+test("a link in an open line stands in the table as its text", () => {
+  const item = "- [ ] W1 See [turning-plan.md](turning-plan.md), [`a[0]`](<a b.md> \"t\") and `[x](y)` · to build";
+  const files = {
+    [PLAN]: plan([item]),
+    "docs/design/turning-plan.md": "",
+    "docs/design/a b.md": "",
+    [ROADMAP]: marked([]),
+  };
+  const after = applied(files, rewritten(files));
+  assert.ok(after[ROADMAP].includes("| W1 See turning-plan.md, `a[0]` and `[x](y)`, to build |"), after[ROADMAP]);
+  assert.deepEqual(said(after), []);
+});
+
+test("numbering starts above an id at or above Next id, and Next id ends above every id", () => {
+  const files = { [ROADMAP]: roadmap({ next: "W7", build: ["- W50 Far", "- W? New"] }) };
+  const numbered = numberIds(Object.keys(files), read(files));
+  assert.deepEqual(numbered.given.map((g) => g.id), ["W051"]);
+  const after = applied(files, numbered.changed);
+  assert.match(after[ROADMAP], /Next id: W052\./);
+  assert.deepEqual(ids(after), []);
+  assert.deepEqual(numberReport(numbered), [`W051 given: ${ROADMAP}:9`]);
+  // At "Next id" itself too.
+  const at = { [ROADMAP]: roadmap({ next: "W7", build: ["- W7 Here"] }) };
+  assert.match(applied(at, numberIds(Object.keys(at), read(at)).changed)[ROADMAP], /Next id: W008\./);
+});
+
+test("numbering says when Next id was raised and no number given", () => {
+  const report = (build) => {
+    const files = { [ROADMAP]: roadmap({ next: "W7", build }) };
+    return numberReport(numberIds(Object.keys(files), read(files)));
+  };
+  assert.deepEqual(report(["- W50 Far"]), ['No item waits for a number. "Next id" is raised to W051.']);
+  assert.deepEqual(report(["- W5 Near"]), ["No item waits for a number."]);
+});
+
+test("the script says what kept the table from being written", () => {
+  const report = (files) => writeReport(Object.keys(files), read(files), rewritten(files)).join("\n");
+  const faulty = { [PLAN]: plan(["- [ ] W1 No state"]), [ROADMAP]: marked(["old"]) };
+  assert.match(report(faulty), /^The table is not written: a plan's head cannot be read/);
+  assert.doesNotMatch(report(faulty), /as the heads have/);
+  const lone = { ...PLANS, [ROADMAP]: "# Roadmap\n\n<!-- plans:begin -->\n" };
+  assert.match(report(lone), /^The table is not written: .*one of them is missing/);
+  assert.doesNotMatch(report(lone), /as the heads have/);
+  assert.equal(report({ ...PLANS, [ROADMAP]: marked(TABLE) }), "Every count and the roadmap's table are as the heads have them.");
+  assert.match(report({ ...PLANS, [ROADMAP]: marked(["old"]) }), /^Table written: docs\/roadmap\.md$/);
 });

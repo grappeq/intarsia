@@ -21,19 +21,39 @@ const ITEM = {
 const linesOf = (text) => text.replace(/^\uFEFF/, "").split(/\r?\n/);
 const written = (number) => `W${String(number).padStart(3, "0")}`;
 
-// The text's lines, with those of its code blocks (examples) emptied.
-function proseOf(text) {
-  let fence = null;
-  return linesOf(text).map((line) => {
-    const mark = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
-    if (fence) {
-      if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = null;
-      return "";
+// The text's lines, with those of its code blocks (examples) emptied, and in `open` the
+// indexes of the fences that are never closed. A fence opens on a line that is its marker
+// and at most an info word, so that a line beginning with inline code opens none. After a
+// fence that is never closed the lines are read as prose.
+function fenced(text) {
+  const lines = linesOf(text);
+  const prose = [...lines];
+  const open = [];
+  for (let i = 0; i < lines.length; i++) {
+    const mark = lines[i].match(/^\s*(`{3,}|~{3,})[ \t]*[^`\s]*[ \t]*$/);
+    if (!mark) continue;
+    let end = i + 1;
+    for (; end < lines.length; end++) {
+      const close = lines[end].match(/^\s*(`{3,}|~{3,})\s*$/);
+      if (close && close[1].startsWith(mark[1])) break;
     }
-    if (!mark) return line;
-    fence = mark[1];
-    return "";
-  });
+    if (end === lines.length) {
+      open.push(i);
+      continue;
+    }
+    prose.fill("", i, end + 1);
+    i = end;
+  }
+  return { prose, open };
+}
+
+const proseOf = (text) => fenced(text).prose;
+
+// The fences of roadmap.md, limits.md and done.md that are never closed.
+export function fenceFaults(paths, read) {
+  return [ROADMAP, LIMITS, DONE]
+    .filter((p) => paths.includes(p))
+    .flatMap((path) => fenced(read(path)).open.map((i) => ({ path, line: i + 1, what: "the code block that opens here is never closed" })));
 }
 
 // The number of `Next id: W<number>` in the roadmap's first 10 lines, or null.
@@ -113,9 +133,16 @@ export function tableFaults(paths, read, rows) {
   const text = read(ROADMAP);
   const at = markers(text);
   if (!at) return [];
-  if ("lone" in at) return [{ path: ROADMAP, line: at.lone + 1, what: `the plans' table stands between the lines "${BEGIN}" and "${END}": one of them is missing` }];
+  if ("lone" in at) return [{ path: ROADMAP, line: at.lone + 1, what: tableKept(text, rows) }];
   if (!rows || holds(text, at, rows)) return [];
   return [{ path: ROADMAP, line: at.begin + 1, what: "the plans' table is not what the heads give: run `npm run roadmap`" }];
+}
+
+// Why the table cannot be written, or null when nothing keeps it.
+export function tableKept(text, rows) {
+  const at = markers(text);
+  if (at && "lone" in at) return `the plans' table stands between the lines "${BEGIN}" and "${END}": one of them is missing`;
+  return at && !rows ? "a plan's head cannot be read (npm run check says which)" : null;
 }
 
 // The roadmap's text with the table as the heads give it, or null when nothing is to change.
@@ -128,31 +155,26 @@ export function withTable(text, rows) {
   return lines.join("\n");
 }
 
-// Each item's `W?` gets a number, in the order of `items`, and "Next id" goes to the first
-// free number: { changed: [{ path, text }], given: [{ path, line, id }] }, or null when the
+// Each item's `W?` gets a number, in the order of `items`, above every id in use and no
+// lower than "Next id", which then ends above every id: { changed: [{ path, text }], given: [{ path, line, id }] }, or null when the
 // roadmap says no "Next id".
 export function numberItems(paths, read, items) {
   let next = nextId(paths, read);
   if (next === null) return null;
-  const used = new Set(items.filter((i) => i.id !== "?").map((i) => Number(i.id)));
-  const free = () => {
-    while (used.has(next)) next++;
-    return next;
-  };
+  const said = next;
+  for (const { id } of items) if (id !== "?") next = Math.max(next, Number(id) + 1);
   const texts = new Map();
   const textOf = (path) => texts.get(path) ?? read(path);
   const given = [];
   for (const { path, line, id } of items) {
     if (id !== "?") continue;
-    const number = free();
-    used.add(number);
+    const number = next++;
     const lines = textOf(path).split("\n");
     // The line's own id is its first "W?": one further on in its words stays.
     lines[line - 1] = lines[line - 1].replace("W?", written(number));
     texts.set(path, lines.join("\n"));
     given.push({ path, line, id: written(number) });
   }
-  const said = nextId(paths, read);
-  if (free() !== said) texts.set(ROADMAP, textOf(ROADMAP).replace(NEXT_ID, (_, before) => before + written(next).slice(1)));
+  if (next !== said) texts.set(ROADMAP, textOf(ROADMAP).replace(NEXT_ID, (_, before) => before + written(next).slice(1)));
   return { changed: [...texts].map(([path, text]) => ({ path, text })), given };
 }

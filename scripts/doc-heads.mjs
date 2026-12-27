@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitPaths } from "./check-lib.mjs";
-import { ROADMAP, docItems, idFaults, nextId, numberItems, tableFaults, withTable } from "./doc-roadmap.mjs";
+import { ROADMAP, docItems, fenceFaults, idFaults, nextId, numberItems, tableFaults, tableKept, withTable } from "./doc-roadmap.mjs";
 
 // False while the heads are put on the plans one by one: a file with no head is passed over.
 export const EVERY_PLAN_NEEDS_A_HEAD = false;
@@ -127,7 +127,9 @@ export function headFaults(paths, read, { needHeads = EVERY_PLAN_NEEDS_A_HEAD } 
       if (what) add(line, what);
     }
   }
-  return [...faults, ...idFaults(allItems(paths, read), nextId(paths, read))];
+  const next = nextId(paths, read);
+  if (next !== null) faults.push(...fenceFaults(paths, read));
+  return [...faults, ...idFaults(allItems(paths, read), next)];
 }
 
 // The day of a head's first line, or null.
@@ -136,6 +138,11 @@ const dayOf = (head) => {
   return date && isDay(date[1]) ? date[1] : null;
 };
 
+// A line's words as the table takes them: a link is its text alone, since its path is
+// from the plan's folder. What stands between backticks stays.
+const unlinked = (text) =>
+  text.replace(/((`+)[\s\S]*?\2)|!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(?:<[^>]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, code, ticks, words) => code ?? words);
+
 // What the table says comes next for a plan with this list.
 function nextOf(list) {
   const open = list
@@ -143,7 +150,7 @@ function nextOf(list) {
     .map((l) => {
       const parts = l.text.trimEnd().slice("- [ ] ".length).split(" · ");
       const state = parts.pop();
-      return { text: parts.join(" · ").replace(/\s*\(was [^()]*\)$/, ""), state };
+      return { text: unlinked(parts.join(" · ")).replace(/\s*\(was [^()]*\)$/, ""), state };
     });
   const first = open.find((l) => !l.state.startsWith("later"));
   if (first) return `${first.text}, ${first.state}`;
@@ -260,6 +267,24 @@ export function numberIds(paths, read) {
   return numberItems(paths, read, [...headItems(paths, read), ...docItems(paths, read)]);
 }
 
+// What `--number` says of what numberIds gave.
+export function numberReport({ changed, given }) {
+  if (given.length) return given.map(({ path, line, id }) => `${id} given: ${path}:${line}`);
+  // With no number given, the roadmap changes only when "Next id" was too low.
+  const raised = changed.find((c) => c.path === ROADMAP);
+  const to = raised ? ` "Next id" is raised to W${String(nextId([ROADMAP], () => raised.text)).padStart(3, "0")}.` : "";
+  return [`No item waits for a number.${to}`];
+}
+
+// What the script says of the files rewriteDocs `changed`, and of a table it could not write.
+export function writeReport(paths, read, changed) {
+  const lines = changed.map((c) => `${c.path === ROADMAP ? "Table" : "Count"} written: ${c.path}`);
+  const kept = paths.includes(ROADMAP) ? tableKept(read(ROADMAP), planRows(paths, read)) : null;
+  if (kept) lines.push(`The table is not written: ${kept}.`);
+  else if (!changed.length) lines.push("Every count and the roadmap's table are as the heads have them.");
+  return lines;
+}
+
 // `node scripts/doc-heads.mjs --write` is `npm run roadmap`, and `--number` is
 // `npm run roadmap:number`, which writes the counts and the table too.
 function main(argv) {
@@ -283,15 +308,11 @@ function main(argv) {
       return 1;
     }
     numbered.changed.forEach(write);
-    for (const { path, line, id } of numbered.given) console.log(`${id} given: ${path}:${line}`);
-    if (!numbered.given.length) console.log("No item waits for a number.");
+    for (const line of numberReport(numbered)) console.log(line);
   }
   const changed = rewriteDocs(paths, read);
-  for (const file of changed) {
-    write(file);
-    console.log(`${file.path === ROADMAP ? "Table" : "Count"} written: ${file.path}`);
-  }
-  if (!changed.length) console.log("Every count and the roadmap's table are as the heads have them.");
+  changed.forEach(write);
+  for (const line of writeReport(paths, read, changed)) console.log(line);
   return 0;
 }
 
