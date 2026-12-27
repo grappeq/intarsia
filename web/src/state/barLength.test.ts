@@ -109,20 +109,24 @@ describe("fit stock to shapes on a bar", () => {
 
   it("leaves what the widest bit needs at a jaw or a tailstock, the margin where that is more, and the margin alone at a free end", () => {
     const tools = [{ diameter: 3 } as Tool, BIT];
-    // The default 16 mm collet: 8 to the tool's middle, 2 kept off, and half the 6 mm bit.
-    expect(endRoom(bar("chuck", { tools }))).toBe(13);
+    // The default 16 mm collet: 8 to the tool's middle, 2 kept off, half the 6 mm bit, and what a contour leaves to finish, 0.1.
+    expect(endRoom(bar("chuck", { tools }))).toBe(13.1);
+    expect(endRoom(bar("chuck", { tools: [] }))).toBe(10);
+    const setup = { ...bar("chuck").setup, finishAllowance: 0 };
+    expect(endRoom(bar("chuck", { tools, setup }))).toBe(13);
     for (const far of ["chuck", "tailstock"] as const) {
-      expect(fitted(bar(far, { tools }), 5), far).toEqual([13, 13]);
+      expect(fitted(bar(far, { tools, setup }), 5), far).toEqual([13, 13]);
       expect(fitted(bar(far, { tools }), 20), far).toEqual([20, 20]);
     }
-    expect(fitted(bar("none", { tools }), 5)).toEqual([13, 5]);
+    expect(fitted(bar("none", { tools, setup }), 5)).toEqual([13, 5]);
     expect(fitted(bar("none", { tools }), 20)).toEqual([20, 20]);
     // A bit wider than the collet is what keeps the middle off.
-    expect(endRoom(bar("chuck", { tools: [{ diameter: 20 } as Tool] }))).toBe(22);
+    expect(endRoom(bar("chuck", { tools: [{ diameter: 20 } as Tool], setup }))).toBe(22);
   });
 
   it("fits a round bar's length and never its diameter", () => {
-    const round = { ...bar("chuck", { tools: [BIT] }) };
+    const chuck = bar("chuck", { tools: [BIT] });
+    const round = { ...chuck, setup: { ...chuck.setup, finishAllowance: 0 } };
     const made = fitDesign({ ...round, base: { ...round.base, bar: "round" } }, round.design!, 5);
     expect([made.width, made.height]).toEqual([66, 30]);
     expect(made.regions[0].outer).toEqual(square(13, 10, 53, 20));
@@ -161,7 +165,7 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
       const project = { ...bar("none", { tools: [] }), tools: [BIT] };
       const made = { ...project, machine: { ...project.machine, ...machine } };
       const said: MaterialHeld = JSON.parse(wasm.materialHeld(JSON.stringify({ ...made, tools: [] })));
-      expect(endRoom(made)).toBe(Math.max(said.collet!.diameter.value, 6) / 2 + said.module.clearance.value + 3);
+      expect(endRoom(made)).toBe(Math.max(said.collet!.diameter.value, 6) / 2 + said.module.clearance.value + 3 + made.setup.finishAllowance);
     }
   });
 

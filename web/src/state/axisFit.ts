@@ -10,13 +10,14 @@ import { fmt } from "./model";
 
 /**
  * How near a jaw or a tailstock a part's end can be for the project's widest bit to cut round it, mm: the tool's middle stays half the
- * wider of the collet and the bit, and what is kept off, from there, and the bit reaches half itself further. With no bit, what
- * every bit needs.
+ * wider of the collet and the bit, and what is kept off, from there, and the bit reaches half itself further. The first passes of a
+ * contour stay off the part by the finishing allowance besides. With no bit, what every bit needs.
  */
 export function endRoom(project: Project): number {
   const collet = project.machine.holderDiameter ?? COLLET_DEFAULT.holderDiameter;
   const clearance = project.machine.axis?.clearance ?? AXIS_DEFAULTS.clearance;
-  return Math.max(...[0, ...project.tools.map((tool) => tool.diameter)].map((bit) => Math.max(collet, bit) / 2 + clearance + bit / 2));
+  const cut = (bit: number) => Math.max(collet, bit) / 2 + clearance + bit / 2 + project.setup.finishAllowance;
+  return Math.max(collet / 2 + clearance, ...project.tools.map((tool) => cut(tool.diameter)));
 }
 
 /**
