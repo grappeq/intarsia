@@ -127,7 +127,7 @@ fn a_step_on_a_part_and_one_at_a_slant_are_taken_for_the_4th_axis() {
             on_the_axis(&build(&badly_named(p.clone()), id, Part::Pocket).unwrap(), &format!("{id} {degrees}"));
         }
         let mut faced = with(&p, vec![turn_to("t", degrees), super::slant::facing("f", 1.0)]);
-        faced.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
+        faced.base.held = Held::Axis(Bar::default());
         let axis = faced.machine.axis.as_mut().unwrap();
         (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
         on_the_axis(&crate::build::preview(&faced, "f", Part::Pocket).unwrap().built, &format!("faced {degrees}"));

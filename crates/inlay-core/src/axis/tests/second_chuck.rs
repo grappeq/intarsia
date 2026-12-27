@@ -3,10 +3,11 @@
 //! 44.03 deep and 16.02 thick, as in `places`, 10 mm of it in the second
 //! chuck: its jaws' tips are at 50.04. No shape is a rectangle.
 
-use super::holder::over_the_middle;
 use super::no_walls::no_walls;
-use super::places::{from_x, is_built, moves, name, pocketed, refused, up_to_x, HELD, SIDES};
+use super::places::{as_it_lies, from_x, is_built, moves, name, pocketed, pocketed_from_the_tips, refused, up_to_x, HELD, SIDES};
 use super::run::{all_round, turned_bar, BACK, DRAWN, UNDER, UP};
+use super::wall::lying_at;
+use super::was::shorten;
 use super::words::whole;
 use super::*;
 use crate::build::{build, join_at, Part};
@@ -22,14 +23,14 @@ use crate::turn::tests::edges::SIZE;
 pub(super) const FAR: f64 = 10.0;
 pub(super) const TIPS: f64 = SIZE[0] - FAR;
 
-/// `p` with the bar's far end `holds` in a second chuck, which sweeps as much
+/// `p` with `holds` more of the bar's far end in a second chuck, which sweeps as much
 /// as the first where the test says nothing of it.
 pub(super) fn in_second(mut p: Project, holds: f64) -> Project {
     let axis = p.machine.axis.as_mut().unwrap();
     axis.far_end = Some(FarEnd::Chuck);
     axis.far_chuck_diameter = axis.far_chuck_diameter.or(axis.chuck_diameter);
-    let bar = p.base.held.bar_mut().unwrap();
-    (bar.tailstock, bar.in_far_chuck) = (true, Some(holds));
+    p.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Chuck);
+    shorten(&mut p, 0.0, holds);
     p.validate().unwrap();
     p
 }
@@ -37,10 +38,7 @@ pub(super) fn in_second(mut p: Project, holds: f64) -> Project {
 /// `p` with none of the bar in either chuck: the drawing is the stretch
 /// between their jaws.
 pub(super) fn between_the_jaws(p: Project) -> Project {
-    let mut p = in_second(p, 0.0);
-    p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
-    p.validate().unwrap();
-    p
+    in_second(p, 0.0)
 }
 
 /// The bar turned to `degrees`, a pocket there that ends at `x`, in two
@@ -93,11 +91,11 @@ fn a_sweep_not_typed_is_no_smaller_than_the_first_chucks() {
         let mut p = up_to(90.0, BACK, TIPS - 3.0);
         let axis = p.machine.axis.as_mut().unwrap();
         (axis.chuck_diameter, axis.far_chuck_diameter) = (first, second);
-        let size = crate::turn::lies(&p)[1].size(SIZE);
+        let size = as_it_lies(&p);
         let places = Places::of(&p, size).unwrap().unwrap();
         assert!(places.tailstock.is_none());
         let second = places.second_chuck.unwrap();
-        assert!((second.from - TIPS).abs() < 1e-9 && second.to == f64::INFINITY && second.middle == places.chuck.middle);
+        assert!((second.from - (TIPS - HELD)).abs() < 1e-9 && second.to == f64::INFINITY && second.middle == places.chuck.middle);
         (2.0 * places.chuck.radius, 2.0 * second.radius)
     };
     assert_eq!(wide(None, None), (50.0, 50.0));
@@ -107,20 +105,22 @@ fn a_sweep_not_typed_is_no_smaller_than_the_first_chucks() {
     assert_eq!(wide(None, Some(64.0)), (50.0, 64.0));
 }
 
-/// The pocket's floor is 4.01 over the axis and its tool passes over a chuck
-/// that reaches no higher than 2.
+/// A move past its jaws' tips goes 10.01 over the axis, 2 over the bar they hold, and
+/// passes over a chuck that reaches no higher than 8.
 #[test]
-fn a_cut_over_a_second_chuck_as_wide_as_typed_is_held_to_that() {
+fn a_move_over_a_second_chuck_as_wide_as_typed_is_held_to_that() {
     let _open = no_walls();
-    // 1 past the bar's end, which holds none: only the chuck is in the way.
-    let at = |wide: Option<f64>| {
-        let mut p = in_second(pocketed(180.0, UNDER, over_the_middle(180.0, up_to_x(SIZE[0] + 1.0)), false), 0.0);
-        p.machine.axis.as_mut().unwrap().far_chuck_diameter = wide;
-        p
+    let at = |wide: f64| {
+        let mut p = up_to(180.0, UNDER, TIPS - 3.0);
+        p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(wide);
+        let (places, tools, [long, deep, _]) = lying_at(&p, 180.0);
+        let over = moves(&[[long + 3.0, deep / 2.0, 60.0], [long + 3.0, deep / 2.0, 2.0], [long + 5.0, deep / 2.0 - 1.0, 2.0]], true);
+        (places.too_near(&over, &tools), name(&p))
     };
-    is_built(&at(Some(4.0)));
-    assert_eq!(refused(&at(Some(5.0))), [format!("{} passes 1.5 mm from the second chuck's jaws, and 2 mm are kept off them.", name(&at(None)))]);
-    assert_eq!(refused(&at(Some(50.0))), [format!("{} would hit the second chuck's jaws: 2 mm are kept off them.", name(&at(None)))]);
+    assert_eq!(at(16.0).0, Vec::<String>::new());
+    let (said, name) = at(17.0);
+    assert_eq!(said, [format!("{name} passes 1.5 mm from the second chuck's jaws, and 2 mm are kept off them.")]);
+    assert_eq!(at(50.0).0, [format!("{name} would hit the second chuck's jaws: 2 mm are kept off them.")]);
 }
 
 /// The tool travels over the bar's circle alone, 23.43, however wide what
@@ -140,7 +140,7 @@ fn the_height_of_travel_is_not_raised_by_the_second_chuck() {
     // where: no step is cut.
     let mut p = up_to(90.0, BACK, TIPS - 3.0);
     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
-    p.base.held.bar_mut().unwrap().tailstock = false;
+    p.base.held.bar_mut().unwrap().far_end = None;
     assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [NOT_IN_SECOND_CHUCK]);
 }
 
@@ -165,10 +165,10 @@ fn a_rapid_low_over_the_second_chuck_is_too_near() {
     let _open = no_walls();
     for degrees in [0.0, 90.0, 180.0, 270.0] {
         let p = in_second(pocketed(degrees, DRAWN, from_x(25.0), false), FAR);
-        let size = crate::turn::lies(&p)[1].size(SIZE);
+        let size = as_it_lies(&p);
         let places = Places::of(&p, size).unwrap().unwrap();
         let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-        // Off the bar's end, where none of it is held.
+        // Past the jaws' tips and over the bar they hold.
         let over = |over: f64| {
             let (y, z) = (size[1] / 2.0, over - size[2] / 2.0);
             places.too_near(&moves(&[[70.0, y, 60.0], [70.0, y, z], [69.0, y + 1.0, z]], true), &tools)
@@ -213,7 +213,7 @@ fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
     for (degrees, region) in SIDES {
         let at = |from: f64, to: f64| {
             let outer = vec![[from, 3.0], [to, 3.0], [to, 12.0], [from + 1.0, 13.0], [from, 11.0]];
-            between_the_jaws(pocketed(degrees, region, outer, false))
+            between_the_jaws(pocketed_from_the_tips(degrees, region, outer, false))
         };
         let p = at(2.0, SIZE[0] - 2.0);
         is_built(&p);
@@ -223,7 +223,7 @@ fn a_bar_said_to_be_only_what_is_between_the_jaws_is_cut_clear_of_both() {
         let (low, high) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
         let r = p.tools[0].diameter / 2.0;
         assert!((low - (46.0 + r)).abs() < 0.01 && (high - (44.0 + SIZE[0] - 2.0 - r)).abs() < 0.01, "{degrees}: {low} {high}");
-        assert!(gcode.contains("(0 mm of it in the chuck, 0 mm of it in the second chuck, 60.04 mm between the jaws)"), "{gcode}");
+        assert!(gcode.contains("(Bar: rectangular, 60.04 mm between the jaws, 44.03 wide, 16.02 thick)"), "{gcode}");
 
         // Nearer is said by what stands behind the walls.
         let _open = no_walls();
@@ -254,20 +254,27 @@ fn a_joined_file_is_held_off_the_second_chuck_part_by_part() {
     assert!(why.len() == 1 && why[0].starts_with("under: \"") && why[0].ends_with("mm from the second chuck's jaws, and 2 mm are kept off them."), "{why:?}");
 }
 
-/// A machine with nothing at the far end and a bar said to be held there, and
-/// a second chuck that holds none knows how much of it, are each refused of
-/// every step that cuts, in a line of their own, and of no turn.
+/// A bar set up on what the machine no longer has at its far end, either way
+/// round, is refused of every step that cuts, in a line of its own, and of no
+/// turn.
 #[test]
-fn a_step_is_refused_while_what_holds_the_far_end_is_not_said() {
+fn a_step_is_refused_while_the_far_end_is_not_what_the_machine_has() {
     let p = in_second(turned_bar(all_round()), FAR);
-    let mut nothing = p.clone();
-    nothing.machine.axis.as_mut().unwrap().far_end = Some(FarEnd::Nothing);
-    nothing.base.held.bar_mut().unwrap().in_far_chuck = None;
-    let mut unsaid = p.clone();
-    unsaid.base.held.bar_mut().unwrap().in_far_chuck = None;
-    assert!(!NO_FAR_END.contains('\n') && !IN_FAR_CHUCK.contains('\n'));
-    let file = build(&turned_bar(all_round()), "top", Part::Pocket).unwrap();
-    for (p, line) in [(nothing, NO_FAR_END), (unsaid, IN_FAR_CHUCK)] {
+    let of = |has: FarEnd, on: Option<SetUpOn>| {
+        let mut p = p.clone();
+        p.machine.axis.as_mut().unwrap().far_end = Some(has);
+        p.base.held.bar_mut().unwrap().far_end = on;
+        p
+    };
+    let file = build(&p, "top", Part::Pocket).unwrap();
+    for (has, on, line) in [
+        (FarEnd::Nothing, SetUpOn::Tailstock, NO_FAR_END),
+        (FarEnd::Chuck, SetUpOn::Tailstock, ON_A_TAILSTOCK),
+        (FarEnd::Tailstock, SetUpOn::Chuck, "The bar was set up in a second chuck, and the machine's settings have a tailstock at the far end of the 4th axis: pick again what holds the bar's far end, or put the machine's settings right. No step is cut on the axis until then."),
+        (FarEnd::Nothing, SetUpOn::Chuck, "The bar was set up in a second chuck, and the machine's settings have nothing at the far end of the 4th axis: pick again what holds the bar's far end, or put the machine's settings right. No step is cut on the axis until then."),
+    ] {
+        assert!(!line.contains('\n'));
+        let p = of(has, Some(on));
         p.validate().unwrap();
         for (at, step) in p.steps.iter().enumerate() {
             let want: Vec<String> = if step.task.cuts() { vec![line.to_string()] } else { Vec::new() };
@@ -278,16 +285,36 @@ fn a_step_is_refused_while_what_holds_the_far_end_is_not_said() {
         assert_eq!(Places::of(&p, SIZE), Err(line.to_string()));
         let t = timeline(&p).unwrap();
         assert!(t.steps[0].errors == [line] && t.files[0].built.is_none());
-        // Of a bar whose far end is free neither is asked: with nothing there
-        // it is built, and beside a second chuck refused for that.
-        let mut free = p.clone();
-        free.base.held.bar_mut().unwrap().tailstock = false;
-        if line == IN_FAR_CHUCK {
+        // Of a bar whose far end is free it is not asked: it is built, but beside a
+        // second chuck, where it is refused for that.
+        let free = of(has, None);
+        if has == FarEnd::Chuck {
             assert_eq!(refusals(&free, 0), [NOT_IN_SECOND_CHUCK]);
-            continue;
+        } else {
+            assert_eq!(refusals(&free, 0), Vec::<String>::new());
+            assert_eq!(whole(&free).gcode, whole(&of(FarEnd::Tailstock, None)).gcode);
         }
-        assert_eq!(refusals(&free, 0), Vec::<String>::new());
-        assert_eq!(whole(&free).gcode, whole(&turned_bar(all_round())).gcode);
+    }
+    assert_eq!(refusals(&p, 0), Vec::<String>::new());
+}
+
+/// How long it is between the jaws is asked before all else of the bar, whatever
+/// is at its far end, of every step that cuts.
+#[test]
+fn a_step_is_refused_while_the_length_between_the_jaws_is_not_said() {
+    for has in [None, Some(FarEnd::Tailstock), Some(FarEnd::Chuck), Some(FarEnd::Nothing)] {
+        for on in [None, Some(SetUpOn::Tailstock), Some(SetUpOn::Chuck)] {
+            let mut p = turned_bar(all_round());
+            p.machine.axis.as_mut().unwrap().far_end = has;
+            *p.base.held.bar_mut().unwrap() = Bar { far_end: on, length_not_said: true, ..Bar::default() };
+            p.validate().unwrap();
+            for (at, step) in p.steps.iter().enumerate() {
+                let want: Vec<String> = if step.task.cuts() { vec![LENGTH_NOT_SAID.to_string()] } else { Vec::new() };
+                assert_eq!(refusals(&p, at), want, "{}", step.id);
+            }
+            let t = timeline(&p).unwrap();
+            assert!(t.steps[0].errors == [LENGTH_NOT_SAID] && t.files[0].built.is_none());
+        }
     }
 }
 
@@ -297,7 +324,7 @@ fn a_step_is_refused_while_what_holds_the_far_end_is_not_said() {
 fn a_tailstock_said_and_left_out_give_the_same_file() {
     for tailstock in [false, true] {
         let mut p = turned_bar(all_round());
-        p.base.held.bar_mut().unwrap().tailstock = tailstock;
+        p.base.held.bar_mut().unwrap().far_end = tailstock.then_some(SetUpOn::Tailstock);
         let left_out = whole(&p);
         let axis = p.machine.axis.as_mut().unwrap();
         // How wide a second chuck sweeps says nothing beside a tailstock.

@@ -23,7 +23,7 @@ fn a_cut_further_from_the_axis_s_zero_than_the_machine_travels_is_refused() {
     p.machine.travel = [300.0, 200.0];
     whole(&p);
     // The back's pocket ends at 39 along the bar, less the tool's radius.
-    let end = 39.0 - 2.0 - p.tools[0].diameter / 2.0;
+    let end = 39.0 - p.tools[0].diameter / 2.0;
     at(&mut p, 299.0 - end);
     build(&p, "back", Part::Pocket).unwrap();
     at(&mut p, 302.0 - end);

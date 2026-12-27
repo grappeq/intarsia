@@ -40,7 +40,12 @@ fn cylinder(long: f64) -> Vec<Triangle> {
 
 /// A part of 30 set straight by `turn`, on a bar whose far end is free.
 fn one(turn: f64, steps: Vec<Step>) -> Scene {
-    with_mills(with_askew(Scene::bar_of(BarShape::Round, Far::Free, BAR), &cylinder(30.0), turn, LOW)).steps(steps)
+    one_at(LOW, turn, steps)
+}
+
+/// The same with the part from `low` on.
+fn one_at(low: f64, turn: f64, steps: Vec<Step>) -> Scene {
+    with_mills(with_askew(Scene::bar_of(BarShape::Round, Far::Free, BAR), &cylinder(30.0), turn, low)).steps(steps)
 }
 
 #[track_caller]
@@ -64,15 +69,15 @@ fn the_bar_past_a_part_whose_profile_has_no_file_still_stands() {
         assert_eq!(sticks(&scene, "x"), all_of_it());
         // The profile goes past the bar's end, the parting off does not.
         let mut scene = one(turn, steps("t-endmill"));
-        scene.p.machine.travel[0] = 50.0;
+        scene.p.machine.travel[0] = 60.0;
         refused(&scene, "turned", "further than the");
         assert_eq!(sticks(&scene, "x"), all_of_it());
         // The housing over a bit of 20 comes too near the jaws; that over the other does not.
-        let mut scene = one(turn, steps("stub"));
+        let mut scene = one_at(LOW - 10.0, turn, steps("stub"));
         crate::axis::tests::over_the_bit(&mut scene.p, 3.0, 1.0, 60.0);
         scene.p.tools.push(Tool { id: "stub".into(), length: Some(20.0), flute_length: Some(12.0), ..mill_of("", 3.175) });
         refused(&scene, "turned", "The housing over");
-        assert_eq!(sticks(&scene, "x"), all_of_it());
+        assert_eq!(sticks(&scene, "x"), [out("The bar", "83.97", "2")]);
         // One above it that does give a file turned it away, and one below it.
         for tools in [["short", "t-endmill"], ["t-endmill", "short"]] {
             let [a, b] = tools;

@@ -8,6 +8,7 @@
 //! [`goes_back`] asks it of any file; every file of `rapids` is put to it too.
 
 use super::places::HELD;
+use super::was::holding;
 use super::rapids_drawn::{drawn, of_kind, KINDS, NARROW, ROUND};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN};
 use super::second_chuck::in_second;
@@ -48,9 +49,9 @@ pub(in crate::axis::tests) fn goes_back(p: &Project, built: &Built) -> Result<us
     // Where the walls stand, an X of the file.
     let bar = p.base.held.bar().unwrap();
     let axis = p.machine.axis.unwrap();
-    let from = axis.jaws_face.unwrap_or(44.0) - bar.in_chuck.unwrap();
-    let to = from + p.design.as_ref().unwrap().placed_size().0 - bar.in_far_chuck.unwrap_or(0.0);
-    let (low, high) = (from + bar.in_chuck.unwrap(), if bar.tailstock { to } else { f64::INFINITY });
+    let from = axis.jaws_face.unwrap_or(44.0);
+    let to = from + p.design.as_ref().unwrap().placed_size().0;
+    let (low, high) = (from, if bar.far_end.is_some() { to } else { f64::INFINITY });
     let beside = |x: f64, number: u32| {
         let tool = &built.program.tools.iter().find(|t| t.number == number).unwrap().tool;
         let wide = tool.diameter.max(tool.shank_diameter).max(tool.neck_diameter.unwrap_or(0.0)).max(p.machine.holder_diameter.unwrap());
@@ -199,7 +200,7 @@ fn a_file_that_does_not_go_to_the_back_is_found() {
     };
     assert_eq!(goes_back(&p, &built), Ok(3));
     let (first, both) = (format!("{UP}\n{STRAIGHT}\n"), format!("{STRAIGHT}\n{UP}\n"));
-    let x = built.interpreted.crossings[0].x + 42.0;
+    let x = built.interpreted.crossings[0].x + 44.0;
     for (from, to) in [
         (first.as_str(), String::new()),
         (first.as_str(), both.clone()),
@@ -252,7 +253,7 @@ fn the_back_is_written_as_it_is_typed() {
 /// over the bar from within the chuck's wall.
 fn built_past_a_wall(p: &Project, places: Places) -> Vec<String> {
     let tools = [crate::toolpath::ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let crossings = vec![crate::gcode::Crossing { x: HELD - 5.0, z: 20.0, tool: 1, line: 9 }];
+    let crossings = vec![crate::gcode::Crossing { x: -5.0, z: 20.0, tool: 1, line: 9 }];
     let read = crate::gcode::Interpreted { crossings, ..Default::default() };
     crate::build::kept_off(&mut String::new(), &read, &tools, &p.machine, false, Some(&places)).unwrap_err()
 }
@@ -263,27 +264,21 @@ fn built_past_a_wall(p: &Project, places: Places) -> Vec<String> {
 /// already, so the refusal is asked here of moves made up.
 #[test]
 fn a_move_back_from_over_what_holds_the_bar_is_refused() {
-    let p = {
-        let mut p = in_second(with_two_tools(), 10.0);
-        p.base.held.bar_mut().unwrap().in_chuck = Some(HELD);
-        p
-    };
-    let size = crate::turn::tests::edges::SIZE;
+    let p = holding(in_second(with_two_tools(), 10.0), HELD);
+    let size = [crate::turn::tests::edges::SIZE[0] - 10.0 - HELD, crate::turn::tests::edges::SIZE[1], crate::turn::tests::edges::SIZE[2]];
     let places = Places::of(&p, size).unwrap().unwrap();
     let tools = [crate::toolpath::ProgramTool { number: 1, tool: p.tools[0].clone() }];
     let z = super::run::UP - size[2] / 2.0;
     let at = |x: f64| places.too_near(&places.crossed(&[crate::gcode::Crossing { x, z, tool: 1, line: 9 }]), &tools);
     assert_eq!(at(size[0] / 2.0), Vec::<String>::new());
     let name = &p.tools[0].name;
-    assert_eq!(at(HELD - 5.0), [super::wall::line("", name, "the chuck's jaws", "3.59")]);
-    assert_eq!(at(HELD + 3.0), [super::wall::near("", name, "the chuck's jaws", "3.59")]);
-    assert_eq!(at(size[0] - 10.0), [super::wall::line("", name, "the second chuck's jaws", "3.59")]);
+    assert_eq!(at(-5.0), [super::wall::line("", name, "the chuck's jaws", "3.59")]);
+    assert_eq!(at(3.0), [super::wall::near("", name, "the chuck's jaws", "3.59")]);
+    assert_eq!(at(size[0]), [super::wall::line("", name, "the second chuck's jaws", "3.59")]);
     // Every one of a file is where one of its segments ends or begins.
     let past = built_past_a_wall(&p, places);
     assert_eq!(past, [super::wall::line("", name, "the chuck's jaws", "3.59")]);
-    let mut p = p;
-    p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
-    p.base.held.bar_mut().unwrap().in_far_chuck = Some(0.0);
+    let p = in_second(with_two_tools(), 0.0);
     let built = timeline(&p).unwrap().files[0].built.clone().unwrap();
     assert_eq!(built.interpreted.crossings.len(), 2 * built.interpreted.tool_changes.len());
     for at in &built.interpreted.crossings {

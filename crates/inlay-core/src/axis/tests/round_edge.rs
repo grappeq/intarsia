@@ -25,7 +25,7 @@ const OFF: Way = Way { degrees: 90.0, lift: 14.0, ..PLAIN };
 #[test]
 fn a_hole_of_the_back_edge_is_drilled_at_its_place_on_a_round_bar_at_90() {
     let got = OFF.in_the_file(FLOOR, ROUND);
-    for (got, want) in got.into_iter().zip([67.0, -3.0, -9.5]) {
+    for (got, want) in got.into_iter().zip([77.0, -3.0, -9.5]) {
         assert!((got - want).abs() < 1e-9, "{got} {want}");
     }
     let ways = [OFF, Way { lift: 5.5, at: [16.0, 21.0], ..OFF }, Way { up: Up::PlusX, turn: 90.0, ..OFF }];
@@ -65,10 +65,11 @@ fn the_stock_of_a_round_bar_has_the_back_edges_hole() {
     }
 }
 
-/// The hole of the back edge drilled at `x` along the bar, its end mill
+/// The hole of the back edge drilled at `x` from the bar's end, 10 of it in the
+/// jaws, its end mill
 /// `length` long.
 fn drilled_at(x: f64, length: f64) -> Project {
-    let p = held_from(Way { at: [x - 13.0, 9.0], ..OFF }, ROUND, &[Face::Back], &[]);
+    let p = held_from(Way { at: [x - 23.0, 9.0], ..OFF }, ROUND, &[Face::Back], &[]);
     let mut p = with(&p, vec![turn_to("t", 90.0), drilling(&p)]);
     bit(&mut p, length);
     p

@@ -45,7 +45,7 @@ pub(crate) fn turned_bar(steps: Vec<Step>) -> Project {
         DesignRegion { id: BACK, outer: vec![[26.0, 2.0], [39.0, 3.0], [37.0, 9.0], [27.0, 10.0]], ..back },
         DesignRegion { id: FRONT, outer: vec![[6.0, 6.5], [15.0, 5.0], [17.5, 13.0], [7.0, 12.0]], ..front },
     ];
-    p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     let p = sized(p);
     p.validate().unwrap();
     p

@@ -4,7 +4,7 @@
 //! `run`'s bar, as in `wall`.
 
 use super::no_walls::no_walls;
-use super::places::{from_x, is_built, moves, pocketed, up_to_x, SIDES};
+use super::places::{from_x, is_built, moves, pocketed, pocketed_from_the_tips, up_to_x, SIDES};
 use super::round::round_bar;
 use super::run::{all_round, turned_bar, DRAWN};
 use super::second_chuck::{between_the_jaws, in_second};
@@ -47,7 +47,7 @@ fn every_cut_is_given_at_the_bound_of_the_second_chuck_and_refused_inside_it() {
         let (name, off) = bound(&p);
         let [_, most] = reaches(&p);
         let long = p.design.as_ref().unwrap().width;
-        let holds = |mm: f64| in_second(holding(p.clone(), 0.0), mm);
+        let holds = |mm: f64| in_second(p.clone(), mm);
         given_still(&holds(long - most - off));
         let inside = holds(long - most - off + 0.01);
         assert_eq!(build(&inside, &inside.steps[1].id, Part::Pocket).unwrap_err(), [near("", &name, SECOND, &up(off))], "{what}");
@@ -64,8 +64,8 @@ fn the_walls_at_both_ends_are_alike() {
     for p in bars {
         for degrees in [0.0, 90.0, 180.0, 270.0, 41.0] {
             let (places, tools, [long, wide, _]) = lying_at(&p, degrees);
-            for from in [-9.0, 8.0, 11.0 + 3.5775, 11.0 + 3.5875, 30.0] {
-                for to in [20.0, 31.0, long - 11.0 - 3.5875, long - 11.0 - 3.5775, long + 40.0] {
+            for from in [-20.0, -3.0, 3.5775, 3.5875, 19.0] {
+                for to in [9.0, 20.0, long - 3.5875, long - 3.5775, long + 51.0] {
                     let [a, b] = [from, to].map(|x| [x, wide / 2.0, 70.0]);
                     let over = |a: [f64; 3], b: [f64; 3]| places.too_near(&moves(&[a, b], true), &tools);
                     let mirrored = |[x, y, z]: [f64; 3]| [long - x, y, z];
@@ -73,7 +73,7 @@ fn the_walls_at_both_ends_are_alike() {
                     other.reverse();
                     let one = over(a, b);
                     assert_eq!(one, other, "{degrees} {from} {to}");
-                    let want = usize::from(from < 11.0 + 3.58) + usize::from(to > long - 11.0 - 3.58);
+                    let want = usize::from(from < 3.58) + usize::from(to > long - 3.58);
                     assert_eq!(one.len(), want, "{degrees} {from} {to}: {one:?}");
                     said[usize::from(want > 0)] += 1;
                 }
@@ -94,7 +94,7 @@ fn a_free_end_has_no_wall_and_a_tailstocks_stands_at_the_bars_end() {
             places.too_near(&moves(&[[30.0, wide / 2.0, 80.0], [x, wide / 2.0, 80.0]], true), &tools)
         };
         assert!(over(&p, 900.0).is_empty());
-        p.base.held.bar_mut().unwrap().tailstock = true;
+        p.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Tailstock);
         assert!(over(&p, SIZE[0] - 3.5875).is_empty());
         assert_eq!(over(&p, SIZE[0] - 3.5775), [near("", &p.tools[0].name, TAILSTOCK, "3.59")], "{degrees}");
     }
@@ -109,7 +109,7 @@ fn of_a_bar_said_to_be_what_is_between_the_jaws_a_cut_past_either_end_is_refused
     for (degrees, region) in SIDES {
         let at = |from: f64, to: f64| {
             let outer = vec![[from, 3.0], [to, 3.0], [to, 12.0], [from + 1.0, 13.0], [from, 11.0]];
-            between_the_jaws(low_ends(pocketed(degrees, region, outer, false)))
+            between_the_jaws(low_ends(pocketed_from_the_tips(degrees, region, outer, false)))
         };
         let long = SIZE[0];
         let p = at(2.0, long - 2.0);
@@ -126,15 +126,20 @@ fn of_a_bar_said_to_be_what_is_between_the_jaws_a_cut_past_either_end_is_refused
 
 /// The list of every side joined, one of whose parts is over a wall: refused
 /// by the name of its step, at either end, and so is what is exported of it.
-/// The same parts were joined before.
+/// The same parts are joined with no walls.
 #[test]
 fn a_joined_file_with_a_part_over_a_wall_is_refused_by_the_step() {
     let p = between_the_jaws(low_ends(turned_bar(all_round())));
     assert_eq!(whole(&p).gcode, whole(&p).gcode);
     let ids = ["top", "back", "under", "front"];
-    let built: Vec<_> = ids.map(|id| build(&p, id, Part::Pocket).unwrap()).into();
-    let parts: Vec<_> = ids.into_iter().zip(&built).collect();
-    let join = |p: &Project| join_at(p, &parts, &[0, 2, 4, 6], 0, "stock").map(|joined| joined.built.gcode);
+    let join = |p: &Project| {
+        let built = {
+            let _open = no_walls();
+            ids.map(|id| build(p, id, Part::Pocket).unwrap())
+        };
+        let parts: Vec<_> = ids.into_iter().zip(&built).collect();
+        join_at(p, &parts, &[0, 2, 4, 6], 0, "stock").map(|joined| joined.built.gcode)
+    };
     let name = &p.tools[0].name;
     // The front's shape begins at 6 along the bar, the next nearest at 8; the
     // round one cut from under ends at 49, and the next at 39.
@@ -160,9 +165,9 @@ fn a_joined_file_with_a_part_over_a_wall_is_refused_by_the_step() {
 #[test]
 fn a_cut_over_both_walls_says_each_once() {
     let across = vec![[1.0, 3.0], [SIZE[0], 4.5], [SIZE[0], 12.0], [1.0, 13.0]];
-    let p = holding(low_ends(pocketed(0.0, DRAWN, across, true)), 0.0);
+    let p = low_ends(pocketed_from_the_tips(0.0, DRAWN, across, true));
     refused_now(&p, &[CHUCK, TAILSTOCK].map(|what| near("", &p.tools[0].name, what, "3.59")));
     // Where it begins beside the one alone, that one is said.
-    let p = holding(low_ends(pocketed(0.0, DRAWN, from_x(1.0), true)), 0.0);
+    let p = low_ends(pocketed_from_the_tips(0.0, DRAWN, from_x(1.0), true));
     refused_now(&p, &[near("", &p.tools[0].name, CHUCK, "3.59")]);
 }

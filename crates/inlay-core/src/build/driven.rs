@@ -157,9 +157,9 @@ fn of_the_necks(&At { cuts, sweeps, own }: &At, necks: &[FarNeck]) -> Option<Str
     }
     let (across, from) = (num(thin.across), hundredth(thin.from));
     if !own && cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
-        Some(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar past it. Move this step above it."))
+        Some(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar past it. Move this step above it."))
     } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
-        Some(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it."))
+        Some(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar there. Move this step above it."))
     } else {
         None
     }

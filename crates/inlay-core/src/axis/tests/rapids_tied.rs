@@ -31,9 +31,8 @@ fn way(degrees: f64, [_, deep, thick]: [f64; 3]) -> Way {
 
 /// `p` with `in_chuck` of its bar in the jaws, on the tailstock or not.
 fn held_by(p: &Project, in_chuck: f64, tailstock: bool) -> Project {
-    let mut p = p.clone();
-    let bar = p.base.held.bar_mut().unwrap();
-    (bar.in_chuck, bar.tailstock) = (Some(in_chuck), tailstock);
+    let mut p = super::was::holding(p.clone(), in_chuck);
+    p.base.held.bar_mut().unwrap().far_end = tailstock.then_some(SetUpOn::Tailstock);
     over_the_bit(&mut p, 3.0, 2.0, 20.0);
     p.validate().unwrap();
     p
@@ -48,11 +47,12 @@ fn at_hand(p: &Project, way: Way) -> Parts {
 
 /// `step` turned to `degrees` is refused for the chuck or keeps the rule, with
 /// the jaws further and further along the bar up to the part and into it, and
-/// the tailstock on and off; once at least the one and the other.
-fn near_and_far(p: &Project, parts: &Parts, degrees: f64, step: &Step, what: &str) {
+/// the tailstock on and off, the part placed `way` at hand; once at least the one and the other.
+fn near_and_far(p: &Project, way: Option<Way>, degrees: f64, step: &Step, what: &str) {
     let (mut built, mut refused) = (0, 0);
     for (in_chuck, tailstock) in [(0.0, false), (10.0, true), (14.0, false), (16.0, true), (17.9, false), (27.0, true), (32.0, false), (50.0, true)] {
         let p = with(&held_by(p, in_chuck, tailstock), vec![turn_to("t", degrees), step.clone()]);
+        let parts = &way.map_or(Parts::none(), |way| at_hand(&p, way));
         let what = format!("{what} {} {degrees} {in_chuck} {tailstock}", step.id);
         match build_given(&p, &step.id, Part::Pocket, None, None, parts) {
             Ok(file) => {
@@ -100,7 +100,6 @@ fn at_the_quarters(size: [f64; 3], quarters: [(f64, Face); 2]) {
         let thread = |id: &str, hand: &str| {
             tied(step(id, vec![hole], task(serde_json::json!({ "type": "thread", "diameter": 6.0, "pitch": 1.0, "hand": hand, "holesThere": true, "toolId": "t-m4" }))))
         };
-        let parts = at_hand(&p, way);
         for step in [
             clearing(&p),
             tied(pocket("pocket", hole, 1.0)),
@@ -111,7 +110,7 @@ fn at_the_quarters(size: [f64; 3], quarters: [(f64, Face); 2]) {
             thread("left", "left"),
             down,
         ] {
-            near_and_far(&p, &parts, degrees, &step, &format!("{size:?}"));
+            near_and_far(&p, Some(way), degrees, &step, &format!("{size:?}"));
         }
     }
 }
@@ -159,7 +158,7 @@ fn down_to_a_leaning_part(leans: f64, size: [f64; 3]) {
     let p = reaching(held_from(way, size, &[Face::Top], &[]));
     let mut down = tied(pocket("down to the part", shape(&p, FeatureKind::Outline), 1.0));
     down.from_model.as_mut().unwrap().to_model = Some(ToModel { allowance: 0.0, start: 0.0, deepest: None });
-    near_and_far(&p, &at_hand(&p, way), 0.0, &down, &format!("{leans} {size:?}"));
+    near_and_far(&p, Some(way), 0.0, &down, &format!("{leans} {size:?}"));
 }
 
 #[test]
@@ -181,7 +180,7 @@ fn a_pocket_down_to_a_steep_part_keeps_its_rapids_up_in_a_wide_round_bar() {
 fn at_a_slant(way: Way, size: [f64; 3]) {
     let p = reaching(held(way, size));
     for step in [clearing(&p), tied(pocket("pocket", hole(&p), 1.0)), drilling(&p)] {
-        near_and_far(&p, &Parts::none(), way.degrees, &step, &format!("{way:?} {size:?}"));
+        near_and_far(&p, None, way.degrees, &step, &format!("{way:?} {size:?}"));
     }
 }
 

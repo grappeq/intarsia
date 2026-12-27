@@ -34,7 +34,7 @@ enum Outward {
 /// One wall.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Wall {
-    /// Where it stands along the bar, mm from the bar's end in the chuck.
+    /// Where it stands along the bar, mm from the first chuck's jaws' tips.
     at: f64,
     outward: Outward,
     /// What it is, and what a distance from it is measured from, in words.

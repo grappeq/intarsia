@@ -7,7 +7,7 @@
 
 use super::holder::over_the_middle;
 use super::housing_sides::{back_from, on_from, typed};
-use super::places::pocketed;
+use super::places::pocketed_from_the_tips;
 use super::second_chuck::in_second;
 use super::*;
 use crate::turn::tests::edges::SIZE;
@@ -72,8 +72,7 @@ impl End {
 pub(super) fn beside(end: End, (degrees, region): (f64, u32), off: f64, out: f64, on: HeldOn) -> Project {
     let r = 3.175 / 2.0;
     let outer = if end == End::First { on_from(off - r) } else { back_from(SIZE[0] - off + r) };
-    let mut p = pocketed(degrees, region, over_the_middle(degrees, outer), false);
-    p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
+    let mut p = pocketed_from_the_tips(degrees, region, over_the_middle(degrees, outer), false);
     p.machine.axis.as_mut().unwrap().chuck_diameter = None;
     if end == End::Second {
         p = in_second(p, 0.0);

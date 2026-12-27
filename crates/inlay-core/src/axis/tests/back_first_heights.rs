@@ -14,7 +14,6 @@ use crate::build::{build, Part};
 use crate::gcode::interpret_on_axis;
 use crate::stick_out::OnAxis;
 use crate::toolpath::ProgramTool;
-use crate::turn::lies;
 use crate::turn::tests::edges::SIZE;
 
 /// Half of what each chuck sweeps here: far wider than the bar.
@@ -63,11 +62,11 @@ fn the_housing_over_a_wide_chuck_is_still_asked() {
     // The pocket is refused for how low the housing comes with it.
     let why = refused(&p);
     assert!(why.len() == 1 && why[0].starts_with(&format!("The housing over {} would hit the chuck's jaws: the bit must stick out at least", name(&p))), "{why:?}");
-    let size = lies(&p)[1].size(SIZE);
+    let size = super::places::as_it_lies(&p);
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
     let places = |p: &Project| Places::of(p, size).unwrap().unwrap();
     // A rapid at the height of travel, clear of the wall.
-    let rapid = super::places::moves(&[[25.0, 20.0, UP - size[2] / 2.0], [30.0, 21.0, UP - size[2] / 2.0]], true);
+    let rapid = super::places::moves(&[[25.0 - HELD, 20.0, UP - size[2] / 2.0], [30.0 - HELD, 21.0, UP - size[2] / 2.0]], true);
     let asked = |p: &Project| {
         let places = places(p);
         assert!(places.too_near(&rapid, &tools).is_empty());
@@ -79,16 +78,16 @@ fn the_housing_over_a_wide_chuck_is_still_asked() {
     // Beside what holds it alone, with no other move: 77 - 9 - 28.427 is 39.573.
     let at = |p: &Project, x: f64| crossed_at(p, size, x, UP);
     let near = |what: &str| format!("The housing over {} would hit {what}: the bit must stick out at least 47.6 mm, but it is 45 mm long.", name(&p));
-    assert_eq!(at(&p, 25.0).unwrap(), (Some(39.58), Some(45.0)));
-    assert_eq!(at(&p, 46.4).unwrap(), (Some(39.58), Some(45.0)));
+    assert_eq!(at(&p, 25.0 - HELD).unwrap(), (Some(39.58), Some(45.0)));
+    assert_eq!(at(&p, 46.4 - HELD).unwrap(), (Some(39.58), Some(45.0)));
     // 8 lower no bit is long enough, over either chuck.
     let mut low = p.clone();
     over_the_bit(&mut low, 3.0, 1.0, 64.0);
-    assert_eq!(at(&low, 25.0).unwrap_err(), [near("the chuck's jaws")]);
-    assert_eq!(at(&low, 46.4).unwrap_err(), [near("the second chuck's jaws")]);
+    assert_eq!(at(&low, 25.0 - HELD).unwrap_err(), [near("the chuck's jaws")]);
+    assert_eq!(at(&low, 46.4 - HELD).unwrap_err(), [near("the second chuck's jaws")]);
     // No wider than the bit it is over none.
     over_the_bit(&mut p, 3.0, 1.0, 3.0);
     // What is left is its cutting edges, 22 long.
-    assert_eq!(at(&p, 25.0).unwrap(), (Some(22.0), Some(45.0)));
+    assert_eq!(at(&p, 25.0 - HELD).unwrap(), (Some(22.0), Some(45.0)));
     assert!(!asked(&p));
 }

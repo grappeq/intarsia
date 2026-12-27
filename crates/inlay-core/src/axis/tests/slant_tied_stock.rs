@@ -36,7 +36,7 @@ fn the_stock_seen_at_the_slant_has_the_hole_where_the_part_has_it() {
         let [_, wide, high] = Lying::at(Angle::of(30.0).unwrap()).size_in(&p);
         let floor = way.in_the_file([HOLE[0], HOLE[1], BOX[2] - HOLE[3]], size);
         let flat = way.in_the_file([30.0, 5.0, BOX[2]], size);
-        let onto = |at: [f64; 3]| [at[0] - 34.0, at[1] + wide / 2.0, at[2] - high / 2.0];
+        let onto = |at: [f64; 3]| [at[0] - 44.0, at[1] + wide / 2.0, at[2] - high / 2.0];
         let (floor, flat) = (onto(floor), onto(flat));
         for after in [2, 3] {
             let seen = stock_after(&cache, &p, after).unwrap().seen_at(Angle::of(30.0).unwrap()).unwrap();
@@ -83,7 +83,6 @@ fn a_drilling_at_a_slant_counts_as_a_direction() {
     let faced = with(&p, vec![turn_to("t", 40.0), facing("f", 0.5)]);
     let mut other = faced.clone();
     other.machine.axis.as_mut().unwrap().chuck_diameter = Some(4.0);
-    other.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
     let went = timeline(&other).unwrap();
     assert!(went.steps[1].errors.is_empty(), "{:?}", went.steps[1].errors);
     long.steps.clear();

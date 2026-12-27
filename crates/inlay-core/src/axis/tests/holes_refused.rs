@@ -16,9 +16,9 @@ use crate::turn::tests::flat::{bar_with, flat_of, flat_placed, turn_to, BAR, BOX
 use crate::turn::Face;
 
 /// The hole of [`apart`] in the open and the one past the wall by the jaws,
-/// which is 18 along the bar.
+/// which is 6 along the bar.
 const OPEN: [f64; 2] = [64.0, 14.0];
-const PAST: [f64; 2] = [16.5, 21.0];
+const PAST: [f64; 2] = [4.5, 21.0];
 
 /// A drilling of two triangles whose centres of area are [`OPEN`] and [`PAST`].
 fn apart(task: serde_json::Value, tool: Tool) -> Project {
@@ -118,7 +118,7 @@ fn holes_a_tool_is_too_short_for_are_where_they_are() {
 fn what_keeps_every_step_off_the_bar_is_before_the_depth() {
     let p = not_said_held(&apart(serde_json::json!({ "depth": 20.0 }), bit(62.0)));
     let want = lines(&p, "cut");
-    assert_eq!(want, [IN_CHUCK]);
+    assert_eq!(want, [LENGTH_NOT_SAID]);
     for (hole, at) in each(&p, "cut") {
         assert_eq!((at.refused, hole.refused.len()), (want.clone(), 1));
     }
@@ -235,8 +235,8 @@ fn a_refused_shape_hides_no_other() {
     let from_the_surface = |f: &mut Feature| f.top = Some(BAR[2]);
     let past_the_surface = |f: &mut Feature| f.top = Some(BAR[2] + 3.0);
     let more: [(f64, &dyn Fn(&mut Feature)); 9] = [
-        // 33 less 20.5: 0 from the jaws' tips, which end at 10.
-        (-20.5, &same),
+        // 33 less 30.5: 0 from the jaws' tips.
+        (-30.5, &same),
         (-20.0, &on_the_bottom),
         (12.0, &on_the_bottom),
         (20.0, &no_hole),
@@ -380,7 +380,7 @@ fn a_scaled_and_a_mirrored_drawings_holes_are_where_the_file_has_them() {
         assert_eq!(all.len(), 2);
         for (hole, [x, y]) in all.iter().zip([[64.0, 14.0], [90.0, 30.0]]) {
             assert!(hole.refused.is_empty() && in_the_file(hole, &ends), "{scale} {mirror}: {hole:?} {ends:?}");
-            near(hole.spot.from, if mirror { super::reach_scene::LONG - scale * x } else { scale * x });
+            near(hole.spot.from, if mirror { super::reach_scene::free(&base) - scale * x } else { scale * x });
             near(hole.spot.across.unwrap()[0], scale * y);
         }
     }

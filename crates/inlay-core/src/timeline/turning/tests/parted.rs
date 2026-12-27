@@ -29,7 +29,7 @@ fn groove(x: f64, beside: f64, height: f64, degrees: f64) -> impl Fn(&mut Path) 
 #[test]
 fn a_cut_with_the_rim_over_the_axis_is_seen_by_the_stock() {
     let p = bar(faced_then_turned());
-    assert_eq!(said(&p, &groove(35.0, RIM, 0.0, 400.0)), ["the bar is cut through 35.0 mm from its end in the chuck, with material on both sides of it"]);
+    assert_eq!(said(&p, &groove(35.0, RIM, 0.0, 400.0)), ["the bar is cut through 35.0 mm from the jaws' tips, with material on both sides of it"]);
     // A tenth and more is left, or a part of the way round.
     assert_eq!(said(&p, &groove(35.0, RIM, 0.06, 400.0)), [""; 0]);
     assert_eq!(said(&p, &groove(35.0, RIM, 0.0, 150.0)), [""; 0]);

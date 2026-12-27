@@ -8,6 +8,7 @@ use super::in_the_jaws_shank::{may_reach, would_reach};
 use super::no_walls::{no_walls, walls_refuse};
 use super::places::{from_x, moves, name, up_to_x};
 use super::round::round_bar;
+use super::was::{from_the_tips, holding};
 use super::*;
 use crate::build::{build, Part};
 use crate::toolpath::ProgramTool;
@@ -16,15 +17,14 @@ use crate::toolpath::ProgramTool;
 /// `depth` deep below its crown.
 fn round(across: f64, held: f64, depth: f64, outer: Vec<[f64; 2]>) -> Project {
     let mut p = round_bar(across, vec![outer], vec![pocket("cut", 0, depth)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(held), tailstock: false, ..Bar::default() });
-    p.validate().unwrap();
-    p
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, ..Bar::default() });
+    holding(p, held)
 }
 
 /// The same of a rectangular bar 80 deep and 60 thick.
 fn flat(held: f64, depth: f64, outer: Vec<[f64; 2]>) -> Project {
     let mut p = round(80.0, held, depth, outer);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(held), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     p.base.thickness = 60.0;
     p.validate().unwrap();
     p
@@ -39,8 +39,8 @@ fn is_built(p: &Project) {
     assert_eq!(text(), text());
 }
 
-fn is_refused(p: &Project, held: u32) {
-    let want = [format!("{} would cut the {held} mm of the bar that the chuck's jaws hold, and no step may cut there.", name(p))];
+fn is_refused(p: &Project) {
+    let want = [format!("{} would cut the bar that the chuck's jaws hold, and no step may cut there.", name(p))];
     assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), want);
     // Nor does the wall let through what they refused.
     walls_refuse(p, "cut", &want);
@@ -59,7 +59,7 @@ fn a_cut_in_the_air_beside_a_round_bar_is_not_a_cut_in_the_jaws() {
     for outer in [low, high] {
         for (depth, cuts) in [(2.0, false), (18.6, false), (18.8, true)] {
             let p = round(92.0, 10.0, depth, outer.clone());
-            if cuts { is_refused(&p, 10) } else { is_built(&p) }
+            if cuts { is_refused(&p) } else { is_built(&p) }
         }
     }
 }
@@ -69,32 +69,23 @@ fn a_cut_in_the_air_beside_a_round_bar_is_not_a_cut_in_the_jaws() {
 fn a_cut_at_the_crown_in_the_jaws_is_refused() {
     let _open = no_walls();
     let at = |x: f64| round(92.0, 10.0, 0.5, across_the_page(from_x(x), 38.0));
-    is_refused(&at(9.0), 10);
+    is_refused(&at(9.0));
     is_built(&at(10.0));
 }
 
-/// Off the end of the bar, over the chuck, there is none of the bar.
+/// How far the bar goes on in the jaws is not said: a cut past their tips is one in
+/// the bar they hold, however far past.
 #[test]
-fn a_cut_past_the_bars_low_end_is_not_a_cut_in_the_jaws() {
+fn a_cut_wholly_past_the_jaws_tips_is_a_cut_in_the_jaws() {
     let _open = no_walls();
-    for (end, cuts) in [(-2.0, false), (1.0, true)] {
+    for end in [-2.0, 1.0] {
         for p in [flat(10.0, 2.0, across_the_page(up_to_x(end), 32.0)), round(80.0, 10.0, 2.0, across_the_page(up_to_x(end), 32.0))] {
-            if cuts { is_refused(&p, 10) } else { is_built(&p) }
+            is_refused(&p);
         }
     }
-}
-
-/// With nothing in the jaws they hold none of the bar. The chuck is still in
-/// the way of what comes down to it: 2 deep is 28 over the axis on the bar 60
-/// thick, 3 over the chuck, and 6 deep is 24.
-#[test]
-fn with_nothing_in_the_jaws_only_the_chuck_is_kept_off() {
-    let _open = no_walls();
     let outer = |by: f64| across_the_page(from_x(-3.0), by);
-    for at in [|p: f64, o| flat(0.0, p, o), |p: f64, o| round(60.0, 0.0, p, o)] {
-        is_built(&at(2.0, outer(22.0)));
-        let p = at(6.0, outer(22.0));
-        assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [format!("{} would hit the chuck's jaws: 2 mm are kept off them.", name(&p))]);
+    for p in [flat(0.0, 2.0, outer(22.0)), round(60.0, 0.0, 2.0, outer(22.0))] {
+        is_refused(&p);
     }
 }
 
@@ -124,7 +115,7 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_refused() {
     let high = low.iter().map(|[x, y]| [*x, 92.0 - y]).collect::<Vec<_>>();
     for outer in [low, high] {
         let at = |tip: f64| with_a_wide_shank(round(92.0, 10.0, 46.0 - tip, outer.clone()));
-        let is_reached = |p: &Project| assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), [would_reach(p, 10.0)]);
+        let is_reached = |p: &Project| assert_eq!(build(p, "cut", Part::Pocket).unwrap_err(), [would_reach(p)]);
         is_reached(&at(26.8));
         is_built(&at(26.9));
         // The edges alone pass as deep.
@@ -138,7 +129,7 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_refused() {
         // Where it begins is not known: as low as the tip.
         let mut p = at(26.9);
         p.tools[0].shoulder_length = None;
-        assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [may_reach(&p, 10.0)]);
+        assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [may_reach(&p)]);
         // With no shoulder said it begins where the edges end. The moves are
         // given to the check: the bit comes down 38 off the bar's middle and
         // goes along it.
@@ -147,13 +138,13 @@ fn a_shank_that_meets_a_round_bar_beside_the_edges_is_refused() {
             let mut p = at(tip);
             (p.tools[0].flute_length, p.tools[0].shoulder_length) = (Some(edges), None);
             let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-            let along = moves(&[[3.0, y, 5.0], [3.0, y, tip - 46.0], [8.0, y, tip - 46.0]], false);
+            let along = moves(&from_the_tips(&[[3.0, y, 5.0], [3.0, y, tip - 46.0], [8.0, y, tip - 46.0]], 10.0), false);
             Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap().too_near(&along, &tools)
         };
         assert_eq!((hits(26.9, 3.0), hits(26.8, 3.1)), (Vec::new(), Vec::new()));
         let mut named = at(26.8);
         (named.tools[0].flute_length, named.tools[0].shoulder_length) = (Some(3.0), None);
-        assert_eq!(hits(26.8, 3.0), [would_reach(&named, 10.0)]);
+        assert_eq!(hits(26.8, 3.0), [would_reach(&named)]);
     }
 }
 
@@ -166,7 +157,7 @@ fn a_shank_that_reaches_back_over_the_jaws_is_refused_below_the_crown() {
     let at = |x: f64, depth: f64| with_a_wide_shank(round(92.0, 10.0, depth, across_the_page(from_x(x), 38.0)));
     is_built(&at(10.0, 2.9));
     let p = at(10.0, 3.1);
-    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [would_reach(&p, 10.0)]);
+    assert_eq!(build(&p, "cut", Part::Pocket).unwrap_err(), [would_reach(&p)]);
     is_built(&at(12.51, 3.1));
 }
 
@@ -189,9 +180,9 @@ fn the_shank_of_a_v_bit_begins_where_its_cone_ends() {
     p.tools[0] = tool.clone();
     let places = Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool }];
-    let along = |deep: f64| places.too_near(&moves(&[[14.0, 40.0, -deep], [30.0, 47.0, -deep]], false), &tools);
+    let along = |deep: f64| places.too_near(&moves(&from_the_tips(&[[14.0, 40.0, -deep], [30.0, 47.0, -deep]], 10.0), false), &tools);
     assert_eq!(along(2.99), Vec::<String>::new());
-    assert_eq!(along(3.01), [may_reach(&p, 10.0)]);
+    assert_eq!(along(3.01), [may_reach(&p)]);
 }
 
 /// A neck on a round bar, of a bit 1 across with its middle 38 off the bar's:
@@ -209,8 +200,8 @@ fn a_neck_that_reaches_into_a_round_bar_in_the_jaws_is_said_as_the_neck() {
     let places = Places::of(&p, [60.0, 92.0, 92.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool }];
     for y in [8.0, 84.0] {
-        let at = |tip: f64| places.too_near(&moves(&[[3.0, y, tip - 46.0], [8.0, y, tip - 46.0]], false), &tools);
+        let at = |tip: f64| places.too_near(&moves(&from_the_tips(&[[3.0, y, tip - 46.0], [8.0, y, tip - 46.0]], 10.0), false), &tools);
         assert_eq!(at(28.7), Vec::<String>::new());
-        assert_eq!(at(28.6), [format!("The neck of {} would reach into the 10 mm of the bar that the chuck's jaws hold.", name(&p))]);
+        assert_eq!(at(28.6), [format!("The neck of {} would reach into the bar that the chuck's jaws hold.", name(&p))]);
     }
 }

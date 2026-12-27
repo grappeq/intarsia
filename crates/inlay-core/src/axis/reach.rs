@@ -91,7 +91,7 @@ pub struct Reach {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReachStretch {
-    /// Of the tool's middle, mm from the bar's end in the chuck.
+    /// Of the tool's middle, mm from the jaws' tips.
     pub from: f64,
     pub to: f64,
     /// How far below the top of the bar as it lies the collet and the housing let

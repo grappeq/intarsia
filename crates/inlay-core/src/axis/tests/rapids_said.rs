@@ -9,6 +9,7 @@ use super::no_walls::no_walls;
 use super::places::{from_x, moves, name};
 use super::rapids::broken;
 use super::round::round_bar;
+use super::was::from_the_tips;
 use super::*;
 use crate::build::{build, join_at, Part};
 use crate::toolpath::{Move, ProgramTool, P3};
@@ -18,22 +19,22 @@ fn wide(shape: BarShape, steps: Vec<Step>) -> Project {
     let (deep, thick) = if shape == BarShape::Round { (92.0, 92.0) } else { (80.0, 60.0) };
     let outer = from_x(20.0).into_iter().map(|[x, y]| [x, y + deep / 2.0 - 8.0]).collect();
     let mut p = round_bar(deep, vec![outer], steps);
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(10.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape, ..Bar::default() });
     p.base.thickness = thick;
     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(4.0);
-    p.validate().unwrap();
-    p
+    super::was::holding(p, 10.0)
 }
 
-/// What is said of the moves `through`, all rapids, of the first tool.
+/// What is said of the moves `through`, told from the end of the bar in the chuck,
+/// all rapids, of the first tool.
 fn said(p: &Project, through: &[P3]) -> Vec<String> {
     let [deep, thick] = [p.design.as_ref().unwrap().height, p.base.thickness];
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    Places::of(p, [60.0, deep, thick]).unwrap().unwrap().too_near(&moves(through, true), &tools)
+    Places::of(p, [60.0, deep, thick]).unwrap().unwrap().too_near(&moves(&from_the_tips(through, 10.0), true), &tools)
 }
 
 fn reaches_in(p: &Project) -> String {
-    format!("{} would reach into the 10 mm of the bar that the chuck's jaws hold.", name(p))
+    format!("{} would reach into the bar that the chuck's jaws hold.", name(p))
 }
 
 /// Straight down, across and aslant: into it, and no lower than its surface.
@@ -77,7 +78,7 @@ fn a_rapid_over_a_bar_at_a_slant_is_asked_of_the_bar_as_it_stands() {
     let [_, across, _] = lying.size_in(&p);
     let places = Places::lying(&p, lying).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let at = |off: f64, deep: f64| places.too_near(&moves(&[[5.0, across / 2.0 + off, 30.0], [5.0, across / 2.0 + off, -deep]], true), &tools);
+    let at = |off: f64, deep: f64| places.too_near(&moves(&from_the_tips(&[[5.0, across / 2.0 + off, 30.0], [5.0, across / 2.0 + off, -deep]], 10.0), true), &tools);
     assert_eq!(at(19.64, 0.1), [reaches_in(&p)]);
     // With its middle 10 before the axis the bit reaches in to 8.41 before it,
     // where the face first up is (30 - 8.41 sin 30) / cos 30 over the axis.
@@ -96,14 +97,14 @@ fn a_shank_or_a_neck_on_a_rapid_is_refused_in_the_words_it_has() {
     let tool = &mut p.tools[0];
     (tool.diameter, tool.shank_diameter, tool.flute_length, tool.shoulder_length) = (1.0, 6.0, None, Some(3.0));
     let down = |p: &Project, x: f64, deep: f64| said(p, &[[x, 40.0, 30.0], [x, 40.0, -deep]]);
-    assert_eq!((down(&p, 12.0, 2.99), down(&p, 12.0, 3.01)), (Vec::new(), vec![would_reach(&p, 10.0)]));
+    assert_eq!((down(&p, 12.0, 2.99), down(&p, 12.0, 3.01)), (Vec::new(), vec![would_reach(&p)]));
     assert_eq!(down(&p, 13.1, 9.0), Vec::<String>::new());
     assert_eq!(down(&p, 5.0, 9.0), [reaches_in(&p)]);
     p.tools[0].shoulder_length = None;
-    assert_eq!(down(&p, 12.0, 0.1), [may_reach(&p, 10.0)]);
+    assert_eq!(down(&p, 12.0, 0.1), [may_reach(&p)]);
     let mut p = wide(BarShape::Rectangular, vec![pocket("cut", 0, 2.0)]);
     p.tools[0].neck_diameter = Some(5.0);
-    assert_eq!(down(&p, 12.0, 1.0), [format!("The neck of {} would reach into the 10 mm of the bar that the chuck's jaws hold.", name(&p))]);
+    assert_eq!(down(&p, 12.0, 1.0), [format!("The neck of {} would reach into the bar that the chuck's jaws hold.", name(&p))]);
     // A V-bit's edges are as wide as they are at the top of the bar.
     let mut p = wide(BarShape::Rectangular, vec![pocket("cut", 0, 2.0)]);
     p.tools[0] = Tool { tip_angle: Some(90.0), shank_diameter: 6.0, ..Tool::new("V", ToolKind::VBit, 6.0) };
@@ -116,10 +117,10 @@ fn a_cut_in_the_jaws_is_still_said_as_a_cut() {
     let _open = no_walls();
     let p = wide(BarShape::Rectangular, vec![pocket("cut", 0, 2.0)]);
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let mut there = moves(&[[5.0, 40.0, 30.0], [5.0, 40.0, -1.0]], true);
-    there.extend(moves(&[[5.0, 40.0, -1.0], [6.0, 40.0, -1.0]], false));
+    let mut there = moves(&from_the_tips(&[[5.0, 40.0, 30.0], [5.0, 40.0, -1.0]], 10.0), true);
+    there.extend(moves(&from_the_tips(&[[5.0, 40.0, -1.0], [6.0, 40.0, -1.0]], 10.0), false));
     let places = Places::of(&p, [60.0, 80.0, 60.0]).unwrap().unwrap();
-    assert_eq!(places.too_near(&there, &tools), [format!("{} would cut the 10 mm of the bar that the chuck's jaws hold, and no step may cut there.", name(&p))]);
+    assert_eq!(places.too_near(&there, &tools), [format!("{} would cut the bar that the chuck's jaws hold, and no step may cut there.", name(&p))]);
 }
 
 /// A joined file one of whose parts has such a rapid is not given, and says
@@ -136,8 +137,8 @@ fn a_joined_file_with_such_a_rapid_is_refused_by_the_step() {
         let travel = parts[1].program.safe_z;
         let moves = &mut parts[1].program.moves;
         let last = moves.iter().rposition(|m| matches!(m, Move::SpindleOff)).unwrap();
-        let there = |z: f64| Move::Rapid { to: [4.0, 41.0, z] };
-        moves.splice(last..last, [there(travel), there(low), there(travel), Move::Rapid { to: [40.0, 41.0, travel] }]);
+        let there = |z: f64| Move::Rapid { to: [-6.0, 41.0, z] };
+        moves.splice(last..last, [there(travel), there(low), there(travel), Move::Rapid { to: [30.0, 41.0, travel] }]);
         let parts: Vec<_> = ["first", "cut"].into_iter().zip(&parts).collect();
         join_at(&p, &parts, &[0, 2], 0, "stock")
     };

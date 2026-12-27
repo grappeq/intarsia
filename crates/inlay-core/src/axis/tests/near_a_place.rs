@@ -24,7 +24,7 @@ fn a_curve_that_comes_near_in_its_middle_is_too_near() {
         let near = |x: f64| {
             let text = format!(
                 "G90\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nM3 S12000\nG0 X{:.3}\nG0 Z60\nG0 Y{from:.3}\nG1 Z5 F300\n{code} X{:.3} Y{to:.3} I7.5 J{:.3} F600\nM5\nM30\n",
-                x - 7.5, x - 7.5, -from
+                x - 7.5 - HELD, x - 7.5 - HELD, -from
             );
             let read = interpret_on_axis(&text, [0.0, 22.015, -high / 2.0], 60.0).unwrap();
             assert!(read.segments.len() > 10, "{text}");
@@ -73,7 +73,7 @@ fn a_pocket_with_a_round_end_near_the_chuck_is_held_by_the_middle_of_the_curve()
 #[test]
 fn only_a_move_between_two_sides_asks_for_the_housing_to_be_over_the_tailstock() {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t90", 90.0), pocket("back", BACK, 4.0)]);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), tailstock: true, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { far_end: Some(SetUpOn::Tailstock), ..Bar::default() });
     // Its middle, 13 mm and more from either end, out of the housing's reach.
     for region in &mut p.design.as_mut().unwrap().regions {
         region.outer = vec![[22.0, 3.0], [36.0, 4.5], [34.0, 12.0], [23.0, 13.0]];

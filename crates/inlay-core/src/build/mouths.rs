@@ -56,6 +56,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
+use crate::axis::WholeStock;
 use crate::heights::AreaCut;
 use crate::pieces::{whole_of, WALL};
 
@@ -87,7 +88,7 @@ pub(super) fn through_mouths(
     if !joined.iter().any(alone) {
         return joined;
     }
-    let Some(design) = &project.design else {
+    let (Some(design), Some(stock)) = (&project.design, WholeStock::of(project)) else {
         return joined;
     };
     let reach = widest_tool(project, step);
@@ -95,8 +96,6 @@ pub(super) fn through_mouths(
         return joined;
     }
     let reach = reach + MOUTH_ROOM;
-    let (width, height) = design.placed_size();
-    let stock = Region::new(vec![[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]]);
     let others = super::tied::other_outlines(design, shape);
     let _remembered = Remembered::here();
     // What each pocket on the outline before it cuts, and the shapes of the
@@ -109,9 +108,9 @@ pub(super) fn through_mouths(
         })
         .collect();
     let list = super::other_sides::the_list(step);
-    let mut shapes = cleared_shapes(project, step, feature.model, &stock);
+    let mut shapes = cleared_shapes(project, step, feature.model, stock.region());
     if let Some((list, index)) = &list {
-        shapes.extend(super::other_sides::cleared_on_other_sides(list, *index, feature.model, (width, height)));
+        shapes.extend(super::other_sides::cleared_on_other_sides(list, *index, feature.model, design.placed_size()));
     }
     for entry in joined.iter_mut() {
         if !alone(entry) {
@@ -142,7 +141,8 @@ pub(super) fn through_mouths(
                     if !made(project, s) {
                         return None;
                     }
-                    let lies: Vec<Region> = intersection(&cut.region, std::slice::from_ref(&stock))
+                    let lies: Vec<Region> = stock
+                        .keeps(&cut.region)
                         .iter()
                         .flat_map(|r| difference(r, &others))
                         .collect();
@@ -150,7 +150,7 @@ pub(super) fn through_mouths(
                 })
             };
             if let Some(left) = as_level {
-                taken.extend(beyond_the_mouth(&area.region, &region, reach, &stock, &left));
+                taken.extend(beyond_the_mouth(&area.region, &region, reach, stock.region(), &left));
                 continue;
             }
             // Or the part's shapes cleared through the piece's heights, by
@@ -164,7 +164,7 @@ pub(super) fn through_mouths(
                 .collect();
             let regions: Vec<Region> = through.iter().map(|s| s.region.clone()).collect();
             let left: Vec<Region> = through.iter().flat_map(|s| s.left.iter().cloned()).collect();
-            taken.extend(beyond_into_shapes(&area.region, &region, &regions, &left, reach, &stock));
+            taken.extend(beyond_into_shapes(&area.region, &region, &regions, &left, reach, stock.region()));
         }
         if taken.is_empty() {
             continue;

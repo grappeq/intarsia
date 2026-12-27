@@ -1,6 +1,10 @@
 //! How the material is held, as `base` of the project file says it: `held`,
-//! `bar`, `inChuck`, `tailstock`, `inFarChuck` and `heldOn`, all left out on the
-//! bed.
+//! `bar`, `farEnd`, `lengthNotSaid` and `heldOn`, all left out on the bed.
+//!
+//! Nothing is said of what the jaws hold: the stock is the material between them.
+//! A file from before version 32 said it (`inChuck`, `inFarChuck`), and counted the
+//! bar's length and all that lies on it from its end in the chuck: it is made one of
+//! these in [`super::between_the_jaws`].
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,21 +22,18 @@ pub enum Held {
 }
 
 /// A bar on the 4th axis. It lies along X, the axis through the middle of
-/// its section, its low end in the chuck. Its length is the page's width.
+/// its section, its low end in the chuck. The page's width is what of it is free:
+/// from the chuck's jaws' tips, at X 0, to those of a second chuck, to the
+/// tailstock or to its free end ([`super::Tips`]).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Bar {
     pub shape: BarShape,
-    /// How much of the bar is in the chuck's jaws, mm, from its low end in
-    /// X. None where the file does not say it: it has no default, since
-    /// where a file's X lies on the bar is worked out from it.
-    pub in_chuck: Option<f64>,
-    /// The bar's far end is held by what the machine has there: its tailstock,
-    /// or a second chuck ([`super::FarEnd`]).
-    pub tailstock: bool,
-    /// How much of the bar is in the second chuck's jaws, mm, from its high
-    /// end in X. None where the file does not say it: it has no default. Said
-    /// where the far end is not in a second chuck, it refuses the steps.
-    pub in_far_chuck: Option<f64>,
+    /// What its far end was set up on; None where that is free. Where the
+    /// machine has something else there now ([`super::FarEnd`]) no step is cut.
+    pub far_end: Option<SetUpOn>,
+    /// How long it is between the jaws is still to be said, whatever the page's
+    /// width is: as of a board just put on the axis. No step is cut until then.
+    pub length_not_said: bool,
     /// Which face of the chucks' jaws holds it, at both alike. Of no account
     /// where the machine says no jaws.
     pub held_on: HeldOn,
@@ -40,6 +41,32 @@ pub struct Bar {
     /// alone: the bar's own section, whose page and thickness are then those
     /// of the box round it. Never read from a file nor written.
     pub slanted: Option<Slanted>,
+}
+
+/// What a bar's far end is set up on, of what a machine may have there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetUpOn {
+    Tailstock,
+    /// In a second chuck like the first.
+    Chuck,
+}
+
+impl SetUpOn {
+    /// As a project's file says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            SetUpOn::Tailstock => "tailstock",
+            SetUpOn::Chuck => "chuck",
+        }
+    }
+
+    fn read(value: &Value) -> Result<SetUpOn, String> {
+        match value.as_str() {
+            Some("tailstock") => Ok(SetUpOn::Tailstock),
+            Some("chuck") => Ok(SetUpOn::Chuck),
+            _ => Err("what the bar's far end is set up on is \"tailstock\" or \"chuck\", and is left out where it is free".into()),
+        }
+    }
 }
 
 /// The section of a bar on the 4th axis.
@@ -83,13 +110,20 @@ struct HeldInFile {
     #[serde(default)]
     bar: Option<Value>,
     #[serde(default)]
-    in_chuck: Option<Value>,
+    far_end: Option<Value>,
     #[serde(default)]
-    tailstock: Option<Value>,
+    length_not_said: Option<Value>,
+    #[serde(default)]
+    held_on: Option<Value>,
+    /// What a bar said before version 32, when its length counted what the jaws
+    /// hold. None of it is read past: the same number would be another length, and
+    /// all that lies on the bar in another place.
+    #[serde(default)]
+    in_chuck: Option<Value>,
     #[serde(default)]
     in_far_chuck: Option<Value>,
     #[serde(default)]
-    held_on: Option<Value>,
+    tailstock: Option<Value>,
 }
 
 /// The fields as they are written.
@@ -101,11 +135,9 @@ struct HeldOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     bar: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    in_chuck: Option<f64>,
+    far_end: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tailstock: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    in_far_chuck: Option<f64>,
+    length_not_said: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     held_on: Option<&'static str>,
 }
@@ -114,6 +146,11 @@ impl TryFrom<HeldInFile> for Held {
     type Error = String;
 
     fn try_from(file: HeldInFile) -> Result<Held, String> {
+        for (given, name) in [(&file.in_chuck, "inChuck"), (&file.in_far_chuck, "inFarChuck"), (&file.tailstock, "tailstock")] {
+            if given.is_some() {
+                return Err(format!("\"{name}\" is no longer said of a bar: its length is the material between the jaws, and \"farEnd\" says what its far end is set up on"));
+            }
+        }
         match &file.held {
             None => {}
             Some(Value::String(held)) if held == "bed" => {}
@@ -124,28 +161,20 @@ impl TryFrom<HeldInFile> for Held {
                     Some(Value::String(bar)) if bar == "round" => BarShape::Round,
                     Some(_) => return Err("a bar on the 4th axis is \"round\" or \"rectangular\"".into()),
                 };
-                let in_chuck = match &file.in_chuck {
-                    None => None,
-                    Some(length) => Some(length.as_f64().ok_or("how much of the bar is in the chuck is a number of mm")?),
-                };
-                let tailstock = match &file.tailstock {
+                let far_end = file.far_end.as_ref().map(SetUpOn::read).transpose()?;
+                let length_not_said = match &file.length_not_said {
                     None => false,
-                    Some(on) => on.as_bool().ok_or("whether the bar's free end is on the tailstock is true or false")?,
-                };
-                let in_far_chuck = match &file.in_far_chuck {
-                    None => None,
-                    Some(length) => Some(length.as_f64().ok_or("how much of the bar is in the second chuck is a number of mm")?),
+                    Some(not) => not.as_bool().ok_or("whether the bar's length between the jaws is not said is true or false")?,
                 };
                 let held_on = file.held_on.as_ref().map_or(Ok(HeldOn::default()), HeldOn::read)?;
-                return Ok(Held::Axis(Bar { shape, in_chuck, tailstock, in_far_chuck, held_on, slanted: None }));
+                return Ok(Held::Axis(Bar { shape, far_end, length_not_said, held_on, slanted: None }));
             }
             Some(_) => return Err("the stock is held on the \"bed\" or on the \"axis\"".into()),
         }
         for (given, name) in [
             (&file.bar, "bar"),
-            (&file.in_chuck, "inChuck"),
-            (&file.tailstock, "tailstock"),
-            (&file.in_far_chuck, "inFarChuck"),
+            (&file.far_end, "farEnd"),
+            (&file.length_not_said, "lengthNotSaid"),
             (&file.held_on, "heldOn"),
         ] {
             if given.is_some() {
@@ -159,13 +188,12 @@ impl TryFrom<HeldInFile> for Held {
 impl From<Held> for HeldOut {
     fn from(held: Held) -> HeldOut {
         match held {
-            Held::Bed => HeldOut { held: None, bar: None, in_chuck: None, tailstock: None, in_far_chuck: None, held_on: None },
+            Held::Bed => HeldOut { held: None, bar: None, far_end: None, length_not_said: None, held_on: None },
             Held::Axis(bar) => HeldOut {
                 held: Some("axis"),
                 bar: (bar.shape == BarShape::Round).then_some("round"),
-                in_chuck: bar.in_chuck,
-                tailstock: bar.tailstock.then_some(true),
-                in_far_chuck: bar.in_far_chuck,
+                far_end: bar.far_end.map(SetUpOn::name),
+                length_not_said: bar.length_not_said.then_some(true),
                 held_on: (bar.held_on != HeldOn::Tip).then(|| bar.held_on.name()),
             },
         }

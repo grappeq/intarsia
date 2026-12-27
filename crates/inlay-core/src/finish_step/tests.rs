@@ -124,7 +124,7 @@ fn what_no_such_step_can_be_is_refused_as_the_file_is_read() {
 }
 
 /// A file of version 29 opens as it was, and is written back the same but
-/// for the version and the height nothing reads, one with sizes of the 4th axis
+/// for the version, the height nothing reads and the bar told from the jaws' tips, one with sizes of the 4th axis
 /// and one with a pocket down to the part among them.
 #[test]
 fn a_file_of_version_29_changes_in_its_number_alone() {
@@ -135,6 +135,7 @@ fn a_file_of_version_29_changes_in_its_number_alone() {
         let mut now: Value = serde_json::from_str(&project_to_file_json(&project_from_file_json(v29).unwrap())).unwrap();
         assert_eq!(now["formatVersion"], json!(PROJECT_FORMAT_VERSION));
         assert_eq!(migrate(then.clone()).unwrap()["formatVersion"], json!(30));
+        then = serde_json::from_str(&crate::axis::tests::was::said_from_the_tips(v29)).unwrap();
         (then["formatVersion"], now["formatVersion"]) = (Value::Null, Value::Null);
         if let Some(axis) = then.pointer_mut("/project/machine/axis").and_then(Value::as_object_mut) {
             axis.remove("axisBelowTop");

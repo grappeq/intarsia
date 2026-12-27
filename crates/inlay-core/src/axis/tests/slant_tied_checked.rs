@@ -55,7 +55,7 @@ fn run(p: &Project, way: Way) -> Timeline {
 fn on_the_page(p: &Project, way: Way, size: [f64; 3], point: [f64; 3]) -> [f64; 3] {
     let [_, wide, high] = Lying::at(Angle::of(way.degrees).unwrap()).size_in(p);
     let [x, y, z] = way.in_the_file(point, size);
-    [x - 34.0, y + wide / 2.0, high / 2.0 - z]
+    [x - 44.0, y + wide / 2.0, high / 2.0 - z]
 }
 
 /// The outline's level at the flat.

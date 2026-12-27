@@ -101,7 +101,7 @@ fn a_cut_right_through_the_bar_at_a_slant_is_said() {
     let ask = ReachAsk { tool: base.tools.iter().find(|t| t.id == "t-5").unwrap().clone(), stick_out: None, angle: Angle::of(30.0).unwrap(), safe_height: None, pass: None };
     let mut ask = ask;
     (ask.tool.flute_length, ask.tool.length) = (Some(60.0), Some(70.0));
-    let (x, y) = (at[0] - 34.0, at[1] + wide / 2.0);
+    let (x, y) = (at[0] - 44.0, at[1] + wide / 2.0);
     let said = |z: f64, across: Option<[f64; 2]>| {
         let depth = FromModel::to_thousandths(half - z);
         let mut step = drilling(&base);

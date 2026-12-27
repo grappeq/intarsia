@@ -374,7 +374,7 @@ fn a_step_on_two_parts_is_held_against_each() {
         let p = list(&p, 30.0, cut);
         assert_eq!(refused(&p), None);
         let xs: Vec<f64> = cut_at(&made(&p, "drill").gcode, 30.0).iter().map(|s| s.to[0]).collect();
-        assert!(xs.iter().any(|x| *x < 100.0) && xs.iter().any(|x| *x > 130.0));
+        assert!(xs.iter().any(|x| *x < 110.0) && xs.iter().any(|x| *x > 140.0));
         // One over the other, and the other way about: named is the upper one.
         for (up, name) in [(12.0, "other.step"), (-12.0, "flat.step")] {
             let p = both(way, from(way, [0.0, 0.0, up]), DEEP);

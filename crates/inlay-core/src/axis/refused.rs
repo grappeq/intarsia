@@ -1,7 +1,7 @@
 //! What is refused of the 4th axis, in words: of a project as it is read
 //! ([`validate`]), and of a step where it stands ([`refusal`]).
 
-use super::{far_end, jaws_words, module_of, said, BarShape, Tips};
+use super::{far_end, jaws_words, module_of, said, BarShape, FarEnd, JawsGrip, Tips};
 use crate::project::{Project, Task};
 use crate::turn::Turn;
 
@@ -33,16 +33,17 @@ pub const FINISH: &str = "Waits: a bar on the 4th axis is not finished with a ba
 /// What refuses a file measured from a locator hole on the axis.
 pub const MEASURED: &str = "This side's files are measured from a locator hole, and the stock is a bar on the 4th axis: files there are measured from the axis alone.";
 
-/// What refuses a step that cuts on the axis where how much of the bar is in
-/// the chuck is not said: where a cut lies along the machine hangs on it.
-pub const IN_CHUCK: &str = "How much of the bar is in the chuck is not said, and it has no default: say how far the bar sticks out of the jaws. No step is cut on the axis without it.";
+/// What refuses a step that cuts on the axis where how long the bar is between
+/// the jaws is not said: where its far end is, and what is kept off there, hangs
+/// on it.
+pub const LENGTH_NOT_SAID: &str = "How long the bar is between the jaws is not said, and it has no default: type the length between the jaws, or out of them where nothing holds the far end. No step is cut on the axis without it.";
 
 /// What keeps step `index` from being done as the stock is held, in words:
 /// a turn of the kind the stock does not take, a step under one, and on the
 /// axis a glue-up, a sawing off, an inlay's step, locating holes, finishing to
-/// the model, and any step that cuts while how much of the bar is in the chuck
-/// is not said, or where what holds its far end is not said, contradicts itself
-/// or is a second chuck the bar is not in ([`far_end::unsaid`]), or where how
+/// the model, and any step that cuts while how long the bar is between the jaws
+/// is not said, or where what its far end was set up on is not what the machine
+/// has there ([`far_end::unsaid`]), or where how
 /// its chucks' jaws reach is not said ([`jaws_words::unsaid`]): the first of
 /// these alone, in this order. After them, what refuses a step that turns the
 /// bar in its cuts, on the bed that alone, and one that cuts a part after its
@@ -89,8 +90,8 @@ pub fn refusal(project: &Project, index: usize) -> Option<String> {
 /// the axis, in words, whatever it cuts: the first alone of what [`refusal`]
 /// says of the module, the machine and how the bar is held.
 pub(super) fn of_the_bar(project: &Project) -> Option<String> {
-    let unsaid = Tips::of(project).is_some_and(|tips| tips.first().is_none());
-    let why = unsaid.then(|| IN_CHUCK.to_string());
+    let unsaid = Tips::of(project).is_some_and(|tips| tips.length_not_said());
+    let why = unsaid.then(|| LENGTH_NOT_SAID.to_string());
     why.or_else(|| far_end::unsaid(project)).or_else(|| jaws_words::unsaid(project))
 }
 
@@ -114,23 +115,8 @@ pub fn validate(project: &Project) -> Result<(), String> {
     let Some(bar) = project.base.held.bar() else {
         return Ok(());
     };
-    let far_end = module_of(project).far_end;
-    let in_chuck = Tips::on(bar, far_end).in_first();
-    if in_chuck.is_some_and(|length| !(length.is_finite() && length >= 0.0)) {
-        return Err("how much of the bar is in the chuck must be 0 mm or more".into());
-    }
     if let Some((long, deep)) = project.design.as_ref().map(|d| d.placed_size()) {
-        if let Some(held) = in_chuck.filter(|held| *held >= long) {
-            return Err(format!(
-                "{} mm of the bar are in the chuck and the bar is {} mm long: nothing of it sticks out to be cut",
-                said(held),
-                said(long)
-            ));
-        }
-        let longest = module_of(project).longest_bar;
-        if long > longest + SAME {
-            return Err(format!("the bar is {} mm long, and the 4th axis takes one of {} mm at most", said(long), said(longest)));
-        }
+        too_long(project, long)?;
         let across = project.base.thickness;
         if bar.shape == BarShape::Round && (deep - across).abs() > SAME {
             return Err(format!(
@@ -140,5 +126,30 @@ pub fn validate(project: &Project) -> Result<(), String> {
             ));
         }
     }
-    far_end::validate(bar, far_end, project.design.as_ref().map(|d| d.placed_size().0))
+    Ok(())
+}
+
+/// Refuses a bar `long` between the jaws of `project` that is longer than the
+/// module takes, what the jaws take in counted with it where that is known.
+fn too_long(project: &Project, long: f64) -> Result<(), String> {
+    let longest = module_of(project).longest_bar;
+    // A length still to be said is that of the page alone.
+    let not_said = Tips::of(project).is_some_and(|tips| tips.length_not_said());
+    let jaws = if not_said { 0.0 } else { JawsGrip::of(project).both() };
+    if long + jaws <= longest + SAME {
+        return Ok(());
+    }
+    let bar = format!("the bar is {} mm {}", said(long), free(project));
+    let most = format!("the 4th axis takes one of {} mm at most", said(longest));
+    Err(if jaws > 0.0 { format!("{bar} and {} mm with what the jaws take in, and {most}", said(long + jaws)) } else { format!("{bar}, and {most}") })
+}
+
+/// Between what a bar's length is counted, in words, as the bar of `project` is
+/// held.
+pub(super) fn free(project: &Project) -> &'static str {
+    match Tips::of(project).map_or(FarEnd::Nothing, |tips| tips.far_end()) {
+        FarEnd::Chuck => "between the jaws",
+        FarEnd::Tailstock => "from the jaws to the tailstock",
+        FarEnd::Nothing => "out of the jaws",
+    }
 }

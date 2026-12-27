@@ -240,7 +240,7 @@ pub(super) fn out_of_the_bar(project: &Project, placed: &PlacedModel, triangles:
     let most = out.iter().map(|[by, _]| *by).reduce(f64::max)?;
     // The first place it is that far out, whatever the numbers are rounded by.
     let at = out.iter().filter(|[by, _]| *by > most - 1e-6).map(|[_, x]| *x).fold(f64::INFINITY, f64::min);
-    Some(format!("\"{}\" reaches {} mm out of the bar, {} mm from the bar's end in the chuck. Place the part inside the bar, or take a thicker one.", placed.name, up(most), hundredth(at)))
+    Some(format!("\"{}\" reaches {} mm out of the bar, {} mm from the jaws' tips. Place the part inside the bar, or take a thicker one.", placed.name, up(most), hundredth(at)))
 }
 
 /// The corners of what of a triangle lies from `from` to `to` along the bar.

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use super::jaws_scene::jawed;
 use super::reach_scene::{bar_of, cut, Far, Lies};
+use super::was::said_from_the_tips;
 use super::*;
 use crate::build::{build, Part};
 use crate::project::{project_from_file_json, project_to_file_json, PROJECT_FORMAT_VERSION};
@@ -21,6 +22,7 @@ fn on_the_axis() -> Project {
 /// sizes.
 fn at_28(p: &Project, change: impl Fn(&mut Value)) -> String {
     let mut file: Value = serde_json::from_str(&project_to_file_json(p)).unwrap();
+    super::was::as_older_files_say_it(&mut file, 0.0, 0.0);
     file["formatVersion"] = json!(28);
     change(&mut file["project"]["machine"]["axis"]);
     file.to_string()
@@ -37,7 +39,7 @@ fn axis_of(p: &Project) -> Value {
 }
 
 /// A file of version 29 as the app writes it now: no later version changed
-/// anything of these but the number.
+/// anything of these but the number, and how a bar is said ([`said_from_the_tips`]).
 fn as_now(v29: &str) -> String {
     v29.replace("\"formatVersion\": 29", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"))
 }
@@ -54,6 +56,7 @@ fn version_28_fixtures_become_the_same_but_for_the_version() {
         for version in [29, PROJECT_FORMAT_VERSION] {
             let later = v28.replace("\"formatVersion\": 28", &format!("\"formatVersion\": {version}"));
             assert_ne!(v28, later);
+            let later = if version == PROJECT_FORMAT_VERSION { said_from_the_tips(&later) } else { later };
             assert_eq!(project_from_file_json(&later).unwrap(), project);
             if version == PROJECT_FORMAT_VERSION {
                 assert_eq!(project_to_file_json(&project).trim(), without_the_height(&later).trim());
@@ -69,7 +72,7 @@ fn the_fixture_of_a_chucks_sweep_is_kept_to_its_numbers() {
     let v28 = include_str!("../../../tests/fixtures/project-v28-swept.json");
     let v29 = include_str!("../../../tests/fixtures/project-v29-swept.json");
     let project = project_from_file_json(v28).unwrap();
-    assert_eq!(project_to_file_json(&project).trim(), without_the_height(&as_now(v29)).trim());
+    assert_eq!(project_to_file_json(&project).trim(), without_the_height(&said_from_the_tips(&as_now(v29))).trim());
     assert_eq!(project_from_file_json(v29).unwrap(), project);
     let axis: Value = serde_json::from_str::<Value>(v28).unwrap()["project"]["machine"]["axis"].clone();
     assert_eq!(axis, json!({ "axisBelowTop": 81.0, "backY": -20.0, "chuckDiameter": 66.0 }));

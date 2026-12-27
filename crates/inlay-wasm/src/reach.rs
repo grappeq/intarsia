@@ -39,7 +39,7 @@ struct AskedSpot {
 /// How deep a bit reaches along the project's bar, as `BarReach` JSON, null on
 /// the bed and with no drawing: `{ refused, axisDepth, stickOut, least, most,
 /// toTheAxis, cuttingLength, stretches, spots }`. All lengths are mm, `X` is along the bar from
-/// its end in the chuck and of the tool's middle, and depths are below the top of
+/// the first chuck's jaws' tips and of the tool's middle, and depths are below the top of
 /// the bar as it lies.
 ///
 /// `ask_json` is `{ tool, stickOut?, angle?, safeHeight?, pass?, spots?, holesOf? }`: `tool` the

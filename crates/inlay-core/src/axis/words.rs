@@ -12,7 +12,7 @@
 //! characters [`crate::post::carvera::comment_line`] keeps, so that it is
 //! read in the file as it stands here.
 
-use super::{module_of, said, step_angles, Bar, BarShape, Module, Tips};
+use super::{module_of, refused, said, step_angles, BarShape, Module};
 use crate::project::Project;
 
 /// Before a run: the Controller's Z probe, which is off until it is ticked.
@@ -151,25 +151,16 @@ pub(crate) fn header(project: &Project, places: &[usize]) -> Vec<String> {
         }
         .to_string(),
     ];
-    lines.extend(of_the_bar(bar, crate::views::size_of(project), Tips::on(bar, module_of(project).far_end)));
+    // Of the material between the jaws alone: nothing says what they hold.
+    let [long, wide, thick] = crate::views::size_of(project).map(said);
+    let free = refused::free(project);
+    lines.push(match bar.shape {
+        BarShape::Rectangular => format!("Bar: rectangular, {long} mm {free}, {wide} wide, {thick} thick"),
+        BarShape::Round => format!("Bar: round, {long} mm {free}, {thick} across"),
+    });
     lines.extend(of_the_sides(project, places));
     lines.push(IN_THIS_ORDER.to_string());
     lines.extend(before_run(project, places));
-    lines
-}
-
-/// The bar `long` by `wide` by `thick` as it first lay, and how it is held.
-fn of_the_bar(bar: &Bar, [long, wide, thick]: [f64; 3], tips: Tips) -> Vec<String> {
-    let mut lines = vec![match bar.shape {
-        BarShape::Rectangular => format!("Bar: rectangular, {} mm long, {} wide, {} thick", said(long), said(wide), said(thick)),
-        BarShape::Round => format!("Bar: round, {} mm long, {} across", said(long), said(thick)),
-    }];
-    // A step is refused, and gives no file, while either is not said.
-    if let (Some(held), Some(far), Some(out)) = (tips.in_first(), tips.in_second(), tips.out(long)) {
-        lines.push(format!("{} mm of it in the chuck, {} mm of it in the second chuck, {} mm between the jaws", said(held), said(far), said(out)));
-    } else if let (Some(held), Some(out)) = (tips.in_first(), tips.sticks_out(long)) {
-        lines.push(format!("{} mm of it in the chuck, {} mm out of the jaws", said(held), said(out)));
-    }
     lines
 }
 

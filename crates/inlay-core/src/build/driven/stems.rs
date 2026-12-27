@@ -41,7 +41,7 @@ pub(super) fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_ha
     models.retain(|model| !is_parted_off(counted, index, *model));
     let line = |model: u32| {
         let (stem, across) = cut_into.iter().find(|(stem, _)| stem.model == model)?;
-        Some(format!("This step cuts into the stem that \"{}\" above leaves, {} mm thick at {} mm from the bar's end in the chuck: only that stem drives the part. Keep this step clear of it.", stem.name, hundredth(*across), hundredth(stem.to)))
+        Some(format!("This step cuts into the stem that \"{}\" above leaves, {} mm thick at {} mm from the jaws' tips: only that stem drives the part. Keep this step clear of it.", stem.name, hundredth(*across), hundredth(stem.to)))
     };
     models.into_iter().filter_map(line).collect()
 }

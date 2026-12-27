@@ -36,7 +36,6 @@ const OFF: f64 = 0.002;
 
 /// The bar in the numbers of a file: X from X0, Y and Z from the axis.
 struct There {
-    held: f64,
     long: f64,
     deep: f64,
     thick: f64,
@@ -55,13 +54,12 @@ impl There {
         let axis = p.machine.axis.unwrap();
         let (long, deep) = p.design.as_ref().unwrap().placed_size();
         There {
-            held: bar.in_chuck.unwrap(),
             long,
             deep,
             thick: p.base.thickness,
             round: bar.shape == BarShape::Round,
             chuck: axis.chuck_diameter.unwrap_or(50.0) / 2.0,
-            tailstock: bar.tailstock.then(|| axis.tailstock_diameter.unwrap_or(70.0) / 2.0),
+            tailstock: bar.far_end.is_some().then(|| axis.tailstock_diameter.unwrap_or(70.0) / 2.0),
             keep: axis.clearance.unwrap_or(2.0),
             over: [(p.machine.holder_diameter.unwrap() / 2.0, 0.0), (p.machine.spindle_diameter.unwrap() / 2.0, p.machine.holder_height.unwrap())],
         }
@@ -103,13 +101,13 @@ impl There {
     fn near(&self, [x, y, z]: P3) -> f64 {
         let to = |past: f64, radius: f64| past.max(0.0).hypot((y.hypot(z.max(0.0)) - radius).max(0.0));
         let chuck = to(x - JAWS, self.chuck);
-        self.tailstock.map_or(chuck, |radius| chuck.min(to(JAWS - self.held + self.long - x, radius)))
+        self.tailstock.map_or(chuck, |radius| chuck.min(to(JAWS + self.long - x, radius)))
     }
 
     /// Whether what stands over `[x, y]` from `z` up is in the bar where the
     /// jaws hold it.
     fn in_the_held(&self, degrees: f64, [x, y, z]: P3) -> bool {
-        x > JAWS - self.held + OFF && x < JAWS - OFF && self.top(degrees, y).is_some_and(|top| z < top - OFF)
+        x < JAWS - OFF && self.top(degrees, y).is_some_and(|top| z < top - OFF)
     }
 }
 
@@ -245,7 +243,7 @@ pub(super) fn of_a_place(why: &[String]) -> bool {
 /// 30 = 11.553 across.
 #[test]
 fn the_bar_as_it_is_worked_out_here() {
-    let there = |round| There { held: 10.0, long: 120.0, deep: 44.0, thick: 30.0, round, chuck: 25.0, tailstock: Some(35.0), keep: 2.0, over: [(1.5, 0.0), (10.0, 2.0)] };
+    let there = |round| There { long: 110.0, deep: 44.0, thick: 30.0, round, chuck: 25.0, tailstock: Some(35.0), keep: 2.0, over: [(1.5, 0.0), (10.0, 2.0)] };
     let bar = there(false);
     let near = |got: Option<f64>, want: f64| assert!((got.unwrap() - want).abs() < 1e-3, "{got:?} {want}");
     near(bar.top(0.0, 21.9), 15.0);

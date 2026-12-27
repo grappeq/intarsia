@@ -5,6 +5,7 @@
 
 use super::no_walls::{left_out, no_walls, walls_refuse};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN, FRONT, UNDER};
+use super::was::{from_the_tips, holding};
 use super::*;
 use crate::build::{build, join_at, Part};
 use crate::gcode::Segment;
@@ -21,10 +22,15 @@ pub(super) const HELD: f64 = 12.0;
 pub(super) const SIDES: [(f64, u32); 4] = [(0.0, DRAWN), (90.0, BACK), (180.0, UNDER), (270.0, FRONT)];
 
 /// The bar turned to `degrees` and the shape `region` pocketed there, the
-/// shape with the outline `outer`.
+/// shape with the outline `outer`, drawn from the bar's end `HELD` in the chuck.
 pub(super) fn pocketed(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
+    holding(pocketed_from_the_tips(degrees, region, outer, tailstock), HELD)
+}
+
+/// As [`pocketed`], drawn from the jaws' tips.
+pub(super) fn pocketed_from_the_tips(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = turned_bar(vec![to("t", degrees), pocket("cut", region, 4.0)]);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(HELD), tailstock, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { far_end: tailstock.then_some(SetUpOn::Tailstock), ..Bar::default() });
     p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == region).unwrap().outer = outer;
     p.validate().unwrap();
     p
@@ -110,8 +116,7 @@ fn a_cut_before_the_bars_low_end_is_in_the_chuck() {
     let _open = no_walls();
     for (degrees, region) in SIDES {
         for (end, held) in [(-1.0, HELD), (-25.0, HELD), (-1.0, 0.0)] {
-            let mut p = pocketed(degrees, region, up_to_x(end), false);
-            p.base.held = Held::Axis(Bar { in_chuck: Some(held), ..Bar::default() });
+            let p = holding(pocketed_from_the_tips(degrees, region, up_to_x(end), false), held);
             assert_eq!(refused(&p), [format!("{} would hit the chuck's jaws: 2 mm are kept off them.", name(&p))], "{degrees} {end} {held}");
         }
     }
@@ -162,18 +167,27 @@ fn the_stretch_in_the_jaws_is_not_cut_where_the_tool_passes_over_them() {
         design.height = 80.0;
         design.regions.truncate(1);
         design.regions[0].outer = from_x(x).into_iter().map(|[x, y]| [x, y + 30.0]).collect();
-        p.validate().unwrap();
-        p
+        holding(p, 15.0)
     };
     let p = at(14.0);
-    assert_eq!(refused(&p), [format!("{} would cut the 15 mm of the bar that the chuck's jaws hold, and no step may cut there.", name(&p))]);
+    assert_eq!(refused(&p), [format!("{} would cut the bar that the chuck's jaws hold, and no step may cut there.", name(&p))]);
     is_built(&at(15.0));
+}
+
+/// How large the bar of `p` is as its second step has it lie.
+pub(super) fn as_it_lies(p: &Project) -> P3 {
+    crate::turn::lies(p)[1].size(bar_size(p))
+}
+
+/// And as it first lay.
+pub(super) fn bar_size(p: &Project) -> P3 {
+    [p.design.as_ref().unwrap().width, SIZE[1], SIZE[2]]
 }
 
 /// The places of the bar as it lies at `degrees`, and its bit in the holder.
 pub(super) fn places_at(degrees: f64) -> (Places, Vec<ProgramTool>, f64) {
     let p = pocketed(degrees, DRAWN, from_x(30.0), true);
-    let size = crate::turn::lies(&p)[1].size(SIZE);
+    let size = as_it_lies(&p);
     let tools = vec![ProgramTool { number: 1, tool: p.tools[0].clone() }];
     (Places::of(&p, size).unwrap().unwrap(), tools, size[2])
 }
@@ -195,7 +209,7 @@ fn a_rapid_low_over_the_chuck_or_the_tailstock_is_too_near() {
         let said = |over: f64, x: f64| {
             let z = over - high / 2.0;
             let up = 60.0 - high / 2.0;
-            places.too_near(&moves(&[[35.0, y, up], [35.0, y, z], [x, y + 1.0, z], [35.0, y, z]], true), &tools)
+            places.too_near(&moves(&from_the_tips(&[[35.0, y, up], [35.0, y, z], [x, y + 1.0, z], [35.0, y, z]], HELD), true), &tools)
         };
         let tool = &tools[0].tool.name;
         assert_eq!(said(26.5, 5.0), [format!("\"{tool}\" passes 1.5 mm from the chuck's jaws, and 2 mm are kept off them.")], "{degrees}");
@@ -244,10 +258,10 @@ fn a_joined_file_is_checked_part_by_part() {
     join_at(&p, &parts, &places, 0, "stock").unwrap();
     let _open = no_walls();
     // The front's shape begins at 6 along the bar, the next nearest at 8.
-    let mut deeper = p.clone();
-    deeper.base.held = Held::Axis(Bar { in_chuck: Some(5.0), ..Bar::default() });
-    let why = join_at(&deeper, &parts, &places, 0, "stock").unwrap_err();
-    assert!(why.len() == 1 && why[0].starts_with("front: \"") && why[0].ends_with("mm from the chuck's jaws, and 2 mm are kept off them."), "{why:?}");
+    let mut wider = p.clone();
+    wider.machine.axis.as_mut().unwrap().clearance = Some(6.5);
+    let why = join_at(&wider, &parts, &places, 0, "stock").unwrap_err();
+    assert!(why.len() == 1 && why[0].starts_with("front: \"") && why[0].ends_with("mm from the chuck's jaws, and 6.5 mm are kept off them."), "{why:?}");
 }
 
 /// On the bed there are none.

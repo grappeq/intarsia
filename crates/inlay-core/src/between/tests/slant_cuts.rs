@@ -242,7 +242,6 @@ fn a_part_in_a_round_bar_is_checked_at_the_quarter_angles_of_a_list_with_a_slant
             (90.0, facing("cut", r - 5.0 + past), [30.0, r - 1.0]),
         ] {
             let mut p = round_bar(across, vec![corners([22.0, r - 3.0, 38.0, r + 7.0])], vec![to("t30", 30.0), facing("f", 1.0), to("t", degrees), cut]);
-            p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
             let axis = p.machine.axis.as_mut().unwrap();
             (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
             let (p, maps) = block_at(p, size, 0.0, middle, lift);

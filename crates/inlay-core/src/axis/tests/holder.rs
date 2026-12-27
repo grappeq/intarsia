@@ -177,8 +177,8 @@ fn the_simulations_least_never_lowers_what_the_tailstock_asks() {
 #[test]
 fn a_joined_file_asks_the_most_of_its_steps() {
     let mut p = turned_bar(all_round());
-    p.base.held = Held::Axis(Bar { in_chuck: Some(3.0), tailstock: true, ..Bar::default() });
-    let p = bit(p, 60.0);
+    p.base.held = Held::Axis(Bar { far_end: Some(SetUpOn::Tailstock), ..Bar::default() });
+    let p = bit(super::was::holding(p, 3.0), 60.0);
     let alone: Vec<Preview> = ["top", "back", "under", "front"].map(|id| preview(&p, id, Part::Pocket).unwrap()).into();
     let leasts: Vec<f64> = alone.iter().map(|a| one(&a.built.stick_out).0.unwrap()).collect();
     let most = leasts.iter().copied().fold(0.0, f64::max);

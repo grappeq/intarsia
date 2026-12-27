@@ -57,6 +57,6 @@ fn a_second_chucks_sweep_is_asked_for_itself() {
     is_cut(&swept(true, Some(50.0), Some(50.0)));
     is_cut(&jawed(swept(true, None, None), HeldOn::Tip));
     let mut tailstock = swept(false, Some(50.0), None);
-    tailstock.base.held.bar_mut().unwrap().tailstock = true;
+    tailstock.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Tailstock);
     is_cut(&tailstock);
 }

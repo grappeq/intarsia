@@ -66,7 +66,7 @@ fn what_ends_a_cut_is_named() {
     assert_eq!(at(&with(&p, |tool| tool.flute_length = Some(5.0)), Lies::Flat, 100.0), (5.0, 5.0, BoundBy::Collet));
     // The housing over the jaws.
     let p = bar_of(Lies::Flat, Far::Free, TIP, 37.0);
-    let (deep, cuts, by) = at(&p, Lies::Flat, 20.0);
+    let (deep, cuts, by) = at(&p, Lies::Flat, 8.0);
     assert!(deep == cuts && deep < 8.0 && by == BoundBy::Housing, "{deep} {by:?}");
     assert_eq!(at(&p, Lies::Flat, 100.0), (8.01, 8.01, BoundBy::Axis));
     // A collet no taller than the bar is deep: the housing over the bar itself.

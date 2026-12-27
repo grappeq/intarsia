@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::axis::tests::{over_the_bit, typed};
-use crate::axis::{Bar, BarShape, FarEnd, Held};
+use crate::axis::{Bar, BarShape, FarEnd, Held, SetUpOn};
 use crate::build::{build_listed, Lathe, PartOff};
 use crate::lathe::tests::shapes::{test_part, turned};
 use crate::model::Triangle;
@@ -16,11 +16,12 @@ use crate::timeline::{timeline, timeline_given, timeline_with, Cache};
 use crate::turn::tests::{board, pocket, step};
 use crate::turn::Turn;
 
-/// How long the bar is and how thick, and where the part's low end is in it.
+/// How long the bar is out of the chuck and how thick, and where the part's low end
+/// is in it.
 pub(super) const BAR: [f64; 2] = [100.0, 30.0];
 pub(super) const LOW: f64 = 30.0;
 
-/// Where a bar is held: its first 10 mm in the chuck, and its far end so.
+/// How a bar's far end is held, so much of it in a second chuck.
 #[derive(Clone, Copy)]
 pub(super) enum Far {
     Free,
@@ -45,20 +46,21 @@ impl Scene {
         let mut p = board(Vec::new());
         p.base.thickness = thick;
         p.machine.axis = Some(typed());
-        let mut bar = Bar { shape, in_chuck: Some(10.0), ..Bar::default() };
+        let mut bar = Bar { shape, ..Bar::default() };
+        let mut free = long;
         match far {
             Far::Free => {}
-            Far::Tailstock => bar.tailstock = true,
+            Far::Tailstock => bar.far_end = Some(SetUpOn::Tailstock),
             Far::Chuck(holds) => {
                 let axis = p.machine.axis.as_mut().unwrap();
                 (axis.far_end, axis.far_chuck_diameter) = (Some(FarEnd::Chuck), axis.chuck_diameter);
-                (bar.tailstock, bar.in_far_chuck) = (true, Some(holds));
+                (bar.far_end, free) = (Some(SetUpOn::Chuck), long - holds);
             }
         }
         p.base.held = Held::Axis(bar);
         over_the_bit(&mut p, 3.0, 40.0, 3.0);
         let design = p.design.as_mut().unwrap();
-        (design.width, design.height) = (long, thick);
+        (design.width, design.height) = (free, thick);
         design.layers = vec![Layer { id: 0, name: "Drawing".into(), hidden: false, locked: false, color: None, model: None }];
         p.validate().unwrap();
         Scene { p, parts: Parts::none() }
@@ -145,24 +147,22 @@ fn both() -> Scene {
     ])
 }
 
-/// Made by [`both`] when version 31 came, and never written again.
+/// Made by [`both`] when version 31 came, 10 mm of the bar in the chuck, and never
+/// written again.
 #[test]
 fn a_file_of_version_31_with_both_steps_goes_round() {
     let v31 = include_str!("../../../tests/fixtures/project-v31-turning.json");
     let project = project_from_file_json(v31).unwrap();
-    assert_eq!(project, both().p);
-    assert_eq!(project_to_file_json(&project).trim(), v31.replace("\"formatVersion\": 31", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim());
+    let mut want = both().p;
+    crate::axis::tests::was::shorten(&mut want, 10.0, 0.0);
+    assert_eq!(project, want);
+    let v31_now = crate::axis::tests::was::said_from_the_tips(v31);
+    assert_eq!(project_to_file_json(&project).trim(), v31_now.replace("\"formatVersion\": 31", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim());
     let file: serde_json::Value = serde_json::from_str(v31).unwrap();
     let task = |i: usize| file["project"]["steps"][i]["task"].clone();
     assert_eq!(task(0), serde_json::json!({ "type": "lathe", "model": 1, "clearingToolIds": ["t-endmill"], "allowance": 0.2, "ridge": 0.02, "neck": 2.0 }));
     assert_eq!(task(1), serde_json::json!({ "type": "lathe", "model": 1, "from": 8.0, "to": 31.5, "clearingToolIds": ["t-endmill", "t-endmill"], "allowance": 0.3, "ridge": 0.05, "neck": 4.0 }));
     assert_eq!(task(2), serde_json::json!({ "type": "part_off", "model": 1, "toolId": "t-endmill", "neck": 0.0 }));
-}
-
-#[test]
-#[ignore]
-fn write_the_fixture_of_version_31() {
-    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project-v31-turning.json"), project_to_file_json(&both().p)).unwrap();
 }
 
 /// What a step leaves out is its default.
@@ -179,8 +179,10 @@ fn a_file_of_an_earlier_version_reads_as_it_did() {
     let p = scene(vec![pocket("a", 0, 3.0)]).p;
     let now = project_to_file_json(&p);
     for version in [29, 30] {
-        let before = now.replace(&format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"), &format!("\"formatVersion\": {version}"));
-        assert_ne!(now, before);
+        let mut before: serde_json::Value = serde_json::from_str(&now).unwrap();
+        crate::axis::tests::was::as_older_files_say_it(&mut before, 0.0, 0.0);
+        before["formatVersion"] = version.into();
+        let before = before.to_string();
         assert_eq!(project_from_file_json(&before).unwrap(), p);
         assert_eq!(project_to_file_json(&project_from_file_json(&before).unwrap()), now);
     }
@@ -188,7 +190,7 @@ fn a_file_of_an_earlier_version_reads_as_it_did() {
 
 /// Version 30 brought the step that finishes to the model and no step that turns the
 /// bar: its sample is read with the one and none of the other. With one that turns the
-/// bar put to it the file says 31.
+/// bar put to it the file says the version of now.
 #[test]
 fn a_file_of_version_30_holds_a_finishing_step_and_none_that_turns_the_bar() {
     let v30 = include_str!("../../../tests/fixtures/project-v30-finish.json");
@@ -199,7 +201,7 @@ fn a_file_of_version_30_holds_a_finishing_step_and_none_that_turns_the_bar() {
     let part = p.design.as_ref().unwrap().models[0].id;
     p.steps.push(lathe("round", |task| task.model = part));
     let now = project_to_file_json(&p);
-    assert!(now.contains("\"formatVersion\": 31"));
+    assert!(now.contains("\"formatVersion\": 32"));
     assert_eq!(project_from_file_json(&now).unwrap(), p);
 }
 

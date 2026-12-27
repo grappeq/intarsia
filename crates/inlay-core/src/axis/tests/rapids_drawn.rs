@@ -12,6 +12,7 @@
 use super::rapids::{keeps, of_a_place};
 use super::round::round_bar;
 use super::*;
+use super::was::holding;
 use crate::build::{build, preview, Part};
 use crate::geom::fixtures::circle;
 use crate::project::Setup;
@@ -97,15 +98,14 @@ pub(super) fn drawn(section: Section, tailstock: bool, x: f64, steps: Vec<Step>)
     p.base.thickness = thick;
     // The housing over the jaws and the tailstock where a cut is beside them.
     over_the_bit(&mut p, 3.0, 2.0, 20.0);
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape, far_end: tailstock.then_some(SetUpOn::Tailstock), ..Bar::default() });
     let small = Tool { id: "t-small".into(), name: "2 mm end mill".into(), diameter: 2.0, ..p.tools[0].clone() };
     let drill = crate::build::tests::drill_project(None, 0.0).tools.pop().unwrap();
     let mut mill = crate::build::tests::thread_project(None, Default::default()).tools.pop().unwrap();
     mill.cutting = vec![CuttingSettings::new(Material::HARDWOOD, 12000, 96.0, 96.0, 0.315, 0.7)];
     with_a_row_for_the_v_bit(&mut p);
     p.tools.extend([small, drill, mill]);
-    p.validate().unwrap();
-    p
+    holding(p, HELD)
 }
 
 /// The `kinds` on the bar of `section`, turned to 0 and to 180, their shapes
@@ -169,8 +169,7 @@ fn every_kind_of_step_keeps_its_rapids_up_on_a_round_bar_wider_than_the_chuck() 
 fn a_facing_of_all_of_the_bar_keeps_its_rapids_up() {
     for section in [WIDE, WIDE_ROUND] {
         for degrees in [0.0, 90.0, 180.0, 270.0] {
-            let mut p = drawn(section, false, 40.0, vec![to("t", degrees), super::slant::facing("f", 2.0)]);
-            p.base.held = Held::Axis(Bar { shape: section.0, in_chuck: Some(0.0), ..Bar::default() });
+            let p = holding(drawn(section, false, 40.0, vec![to("t", degrees), super::slant::facing("f", 2.0)]), -HELD);
             keeps(&p, &preview(&p, "f", Part::Pocket).unwrap().built, true, &format!("{section:?} {degrees}"));
         }
     }

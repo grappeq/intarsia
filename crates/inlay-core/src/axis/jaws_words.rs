@@ -26,9 +26,7 @@ fn way(on: HeldOn) -> &'static str {
 }
 
 /// Why no step is cut on the bar of `project` for how its chucks' jaws reach,
-/// in words: how far is not typed, the jaw has no such face, or more of the bar
-/// is said to be in them than they let in. The first of these alone. None on
-/// the bed.
+/// in words: how far is not typed, or the jaw has no such face. None on the bed.
 pub(super) fn unsaid(project: &Project) -> Option<String> {
     let bar = project.base.held.bar()?;
     let module = module_of(project);
@@ -43,22 +41,7 @@ pub(super) fn unsaid(project: &Project) -> Option<String> {
     }
     // With no drawing there is no step to refuse.
     gripped(project)?;
-    let Some(set) = set_on(project) else {
-        return Some(NO_SUCH_FACE.to_string());
-    };
-    if let Some(most) = set.most_in {
-        for (holds, whose) in [(tips.in_first(), super::JAWS), (tips.in_second(), super::SECOND_JAWS)] {
-            if let Some(holds) = holds.filter(|holds| *holds > most + super::refused::SAME) {
-                return Some(format!(
-                    "{} mm of the bar are said to be in {whose}, and {} those let in {} mm at most, where its end is on a step: put the one or the other right. No step is cut on the axis until then.",
-                    said(holds),
-                    way(bar.held_on),
-                    said(most)
-                ));
-            }
-        }
-    }
-    None
+    set_on(project).is_none().then(|| NO_SUCH_FACE.to_string())
 }
 
 /// What is warned of a bar the jaws' face cannot close to, or not open to, by

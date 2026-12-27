@@ -144,7 +144,7 @@ fn a_step_alone_is_measured_from_the_axis_at_every_quarter() {
         let text = text_of(&built, UP);
         assert_eq!(text.segments.len(), built.interpreted.segments.len());
         for (text, own) in text.segments.iter().zip(&built.interpreted.segments) {
-            for (k, by) in [42.0, -half, high].into_iter().enumerate() {
+            for (k, by) in [44.0, -half, high].into_iter().enumerate() {
                 assert!((text.to[k] - own.to[k] - by).abs() < 1e-6, "{id}: {text:?} {own:?}");
             }
         }
@@ -153,7 +153,7 @@ fn a_step_alone_is_measured_from_the_axis_at_every_quarter() {
 
 /// A pocket that begins 10 mm out of the jaws is cut from 10 mm past their
 /// face, on every side; the jaws' face elsewhere, or the bar held otherwise
-/// with the drawing where it was, moves the X by as much.
+/// deeper in the chuck, moves the X by as much.
 #[test]
 fn x_is_the_place_along_the_bar_from_the_jaws_face() {
     let mut p = with_squares(12.0, two_sides());
@@ -165,14 +165,10 @@ fn x_is_the_place_along_the_bar_from_the_jaws_face() {
         [span(a, 0).0 - r, span(b, 0).0 - r]
     };
     let near = |got: [f64; 2], want: f64| assert!(got.iter().all(|x| (x - want).abs() < 2e-3), "{got:?} {want}");
-    near(from(&p), 44.0 + 10.0);
+    near(from(&p), 44.0 + 12.0);
     p.machine.axis.as_mut().unwrap().jaws_face = Some(47.5);
-    near(from(&p), 47.5 + 10.0);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(9.0), ..Bar::default() });
-    near(from(&p), 47.5 + 3.0);
-    // Said to be 0, it is 0.
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
     near(from(&p), 47.5 + 12.0);
+    near(from(&super::was::holding(p, 9.0)), 47.5 + 3.0);
 }
 
 /// The stock's origin says nothing on the axis: the same file, wherever it
@@ -194,13 +190,12 @@ fn the_stocks_origin_says_nothing_on_the_axis() {
 fn sized_bar(deep: f64, thick: f64, tailstock: bool) -> Project {
     let mut p = sized(bar(vec![pocket("a", 0, 2.0), to("t180", 180.0), pocket("b", 0, 2.0)]));
     p.base.thickness = thick;
-    p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), tailstock, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { far_end: tailstock.then_some(SetUpOn::Tailstock), ..Bar::default() });
     let design = p.design.as_mut().unwrap();
     design.height = deep;
     design.regions.truncate(1);
     design.regions[0].outer = circle(35.0, deep / 2.0, 6.0, 40);
-    p.validate().unwrap();
-    p
+    super::was::holding(p, 15.0)
 }
 
 /// The safe height over the bar's circle, whatever holds it: half the diagonal
@@ -271,22 +266,22 @@ fn no_rapid_goes_across_below_the_height_of_travel() {
     }
 }
 
-/// How much is in the chuck has no default and is never taken as 0: a step
+/// How long the bar is between the jaws has no default: while it is not said a step
 /// that cuts is refused in a line that names it, a turn is not.
 #[test]
-fn a_step_is_refused_while_how_much_is_in_the_chuck_is_not_said() {
+fn a_step_is_refused_while_the_bars_length_is_not_said() {
     let mut p = turned_bar(two_sides());
     let file = file_of(&p);
-    p.base.held = Held::Axis(Bar::default());
+    p.base.held.bar_mut().unwrap().length_not_said = true;
     p.validate().unwrap();
-    assert!(IN_CHUCK.starts_with("How much of the bar is in the chuck is not said") && !IN_CHUCK.contains('\n'));
+    assert!(LENGTH_NOT_SAID.starts_with("How long the bar is between the jaws is not said") && !LENGTH_NOT_SAID.contains('\n'));
     let said: Vec<Vec<String>> = (0..3).map(|at| refusals(&p, at)).collect();
-    assert_eq!(said, [vec![IN_CHUCK.to_string()], Vec::new(), vec![IN_CHUCK.to_string()]]);
-    assert_eq!(build(&p, "back", Part::Pocket).unwrap_err(), [IN_CHUCK]);
-    assert_eq!(InFile::of(&p), Err(IN_CHUCK.to_string()));
-    assert_eq!(join_at(&p, &[("top", &file)], &[0], 0, "stock").unwrap_err(), [IN_CHUCK]);
+    assert_eq!(said, [vec![LENGTH_NOT_SAID.to_string()], Vec::new(), vec![LENGTH_NOT_SAID.to_string()]]);
+    assert_eq!(build(&p, "back", Part::Pocket).unwrap_err(), [LENGTH_NOT_SAID]);
+    assert_eq!(InFile::of(&p), Err(LENGTH_NOT_SAID.to_string()));
+    assert_eq!(join_at(&p, &[("top", &file)], &[0], 0, "stock").unwrap_err(), [LENGTH_NOT_SAID]);
     let t = timeline(&p).unwrap();
-    assert_eq!((t.steps[0].errors.clone(), t.steps[2].errors.clone()), (vec![IN_CHUCK.to_string()], vec![IN_CHUCK.to_string()]));
+    assert_eq!((t.steps[0].errors.clone(), t.steps[2].errors.clone()), (vec![LENGTH_NOT_SAID.to_string()], vec![LENGTH_NOT_SAID.to_string()]));
     assert!(t.steps[1].errors.is_empty() && t.files[0].built.is_none());
     // On the bed nothing of it is asked.
     p.base.held = Held::Bed;

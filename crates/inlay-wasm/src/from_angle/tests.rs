@@ -16,11 +16,10 @@ fn facing(id: &str, depth: f64) -> Value {
         "task": {"type": "facing", "depth": depth, "toolId": "t-endmill"}})
 }
 
-/// The bar of the gate's scene, 80 by 40 by 20 with a block in it, on a chuck
-/// that holds none of it, with the steps `steps`.
+/// The bar of the gate's scene, 80 by 40 by 20 with a block in it, on a small
+/// chuck, with the steps `steps`.
 fn bar(steps: Value) -> Value {
     let mut project = on_axis();
-    project["base"]["inChuck"] = json!(0.0);
     project["machine"]["axis"] = json!({ "backY": -20.0, "chuckDiameter": 4.0, "jaws": "none", "clearance": 0.5 });
     project["steps"] = steps;
     project

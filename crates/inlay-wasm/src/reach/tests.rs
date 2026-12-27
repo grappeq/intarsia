@@ -38,15 +38,21 @@ fn errors(project: &Value, depth: f64) -> Value {
 /// than the stretch it begins on, in the line its place has.
 #[test]
 fn the_page_has_the_reach_and_the_line_its_step_is_refused_in() {
-    let project = bar(32.0);
+    let mut project = bar(32.0);
+    // Its pocket 8 nearer the jaws, from 12 on, under the housing over them.
+    let shape = project["steps"][0]["regionIds"][0].clone();
+    let region = project["design"]["regions"].as_array_mut().unwrap().iter_mut().find(|region| region["id"] == shape).unwrap();
+    for at in region["outer"].as_array_mut().unwrap() {
+        at[0] = json!(at[0].as_f64().unwrap() - 8.0);
+    }
     let radius = 3.175 / 2.0;
-    let place = |depth: f64| json!({ "from": 20.0 + radius, "to": 37.0 - radius, "depth": depth });
+    let place = |depth: f64| json!({ "from": 12.0 + radius, "to": 29.0 - radius, "depth": depth });
     let got = asked(&project, json!({ "tool": "t-endmill" }));
     assert_eq!((&got["refused"], &got["axisDepth"], &got["stickOut"], &got["spots"]), (&Value::Null, &json!(10.0), &json!(32.0), &json!([])));
     let stretches = got["stretches"].as_array().unwrap();
-    assert_eq!((&stretches[0]["from"], &stretches[0]["deepest"], &stretches.last().unwrap()["to"]), (&json!(8.0), &Value::Null, &json!(80.0)));
+    assert_eq!((&stretches[0]["from"], &stretches[0]["deepest"], &stretches.last().unwrap()["to"]), (&json!(0.0), &Value::Null, &json!(80.0)));
     assert!(stretches[0]["why"].as_str().unwrap().contains("the chuck's jaws: no move goes"));
-    let on = stretches.iter().find(|one| one["to"].as_f64().unwrap() > 20.0 + radius).unwrap();
+    let on = stretches.iter().find(|one| one["to"].as_f64().unwrap() > 12.0 + radius).unwrap();
     let deep = on["deepest"].as_f64().unwrap();
     assert!(deep > 0.2 && deep < 9.0, "{got}");
     assert!(on["toTheAxis"].as_f64().unwrap() > 32.0);
@@ -161,11 +167,11 @@ fn the_page_has_a_drillings_holes() {
     assert!(place(json!({}))["refused"][0].as_str().unwrap().contains("but the stock is only 20 mm thick"));
 }
 
-/// By the jaws, whose tips are 8 along the bar, 6 are kept: the hole's own
+/// By the jaws, whose tips are the bar's low end, 6 are kept: the hole's own
 /// middle decides, and its line is the list's.
 #[test]
 fn a_hole_by_the_jaws_has_the_lists_line() {
-    for (corner, free) in [(10.1, true), (9.9, false)] {
+    for (corner, free) in [(2.1, true), (1.9, false)] {
         let project = drilled(json!([[corner, 16], [corner + 12.0, 16], [corner, 28]]), json!({ "depth": 6 }));
         let hole = asked(&project, json!({ "tool": "bit", "holesOf": step_id(&project) }))["holes"][0].clone();
         assert_eq!((&hole["refused"], &hole["depth"]), (&listed(&project), &json!(6.0)));
@@ -178,7 +184,7 @@ fn a_hole_by_the_jaws_has_the_lists_line() {
 /// drill's place too.
 #[test]
 fn a_hole_the_step_is_refused_for_has_its_place() {
-    for corner in [46.0, 9.9] {
+    for corner in [46.0, 1.9] {
         let project = drilled(json!([[corner, 16], [corner + 12.0, 16], [corner, 28]]), json!({ "depth": 21 }));
         let mut ball = project["tools"].as_array().unwrap().iter().find(|tool| tool["id"] == "bit").unwrap().clone();
         ball["kind"] = json!("ball_end");
@@ -189,7 +195,7 @@ fn a_hole_the_step_is_refused_for_has_its_place() {
             let hole = &got["holes"][0];
             assert_eq!((&hole["from"], &hole["across"], &hole["depth"], &hole["through"]), (&json!(corner + 4.0), &json!(20.0), &json!(21.0), &json!(false)));
             assert_eq!((hole["refused"].as_array().unwrap().len(), &hole["refused"][0], &hole["uncutBar"]), (lines, &listed(&project)[0], &json!(false)));
-            assert_eq!((hole["stickOut"].is_null(), hole.as_object().unwrap().len()), (corner < 14.0, 8), "{hole}");
+            assert_eq!((hole["stickOut"].is_null(), hole.as_object().unwrap().len()), (corner < 6.0, 8), "{hole}");
         }
     }
 }

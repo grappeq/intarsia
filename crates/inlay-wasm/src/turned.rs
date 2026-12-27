@@ -15,16 +15,18 @@ use crate::{placed_of, to_json, triangles_of, StockTimeline};
 /// `Project`. All in mm.
 ///
 /// - `error`: why there is none, in words, or null; the rest is then empty.
-/// - `low`: where the part's low end lies along the bar from the bar's end in the chuck,
+/// - `low`: where the part's low end lies along the bar from the jaws' tips,
 ///   and `length` the part's length. Every place below but the bar's counts from the low
 ///   end, as `from` and `to` of a lathe profile do.
 /// - `points`: the outline from the low end up, `[place, distance from the axis]`; a
 ///   shoulder is two points at one place.
 /// - `corners`: the places a handle catches on, in order, both ends among them.
 /// - `notRound`: where the part is not round, `[{ from, to }]`.
-/// - `bar`: `{ length, reaches, jaws, farHeld }`, along it from its end in the chuck:
-///   `reaches` from the axis as it turns, `jaws` where the jaws end (0 where how much of
-///   the bar is in them is not said), `farHeld` whether anything holds its far end.
+/// - `bar`: `{ length, reaches, jawsGrip, farHeld }`, what is free of it from the jaws'
+///   tips up, `length` long: `reaches` from the axis as it turns, `jawsGrip` how far it
+///   goes on in each chuck's jaws past its two ends, `{ chuck, secondChuck }` as
+///   `materialHeld` says it, to draw and no stock, `farHeld` whether anything holds its
+///   far end.
 ///
 /// Fails for data that is no part and no project.
 #[wasm_bindgen(js_name = turnedOutline)]

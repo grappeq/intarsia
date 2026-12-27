@@ -6,6 +6,7 @@
 use super::no_walls::no_walls;
 use super::places::{from_x, is_built as is_filed, moves, name, pocketed, refused, HELD};
 use super::run::{BACK, FRONT};
+use super::was::{from_the_tips, holding};
 use super::*;
 use crate::build::{build, Part};
 use crate::timeline::timeline;
@@ -15,7 +16,7 @@ use crate::toolpath::ProgramTool;
 /// thin one the chuck is 4 across, so that it lies clear below the bit.
 fn cut(thick: f64, on_axis: bool, x: f64, depth: f64, shoulder: Option<f64>) -> Project {
     let mut p = sized(bar(vec![pocket("cut", 0, depth)]));
-    p.base.held = if on_axis { Held::Axis(Bar { in_chuck: Some(10.0), ..Bar::default() }) } else { Held::default() };
+    p.base.held = if on_axis { Held::Axis(Bar::default()) } else { Held::default() };
     p.base.thickness = thick;
     let design = p.design.as_mut().unwrap();
     (design.width, design.height) = (80.0, 60.0);
@@ -28,8 +29,7 @@ fn cut(thick: f64, on_axis: bool, x: f64, depth: f64, shoulder: Option<f64>) -> 
     (tool.diameter, tool.shank_diameter) = (1.0, 6.0);
     (tool.flute_length, tool.shoulder_length) = (None, shoulder);
     tool.cutting.iter_mut().for_each(|row| row.stepover = 0.4);
-    p.validate().unwrap();
-    p
+    if on_axis { holding(p, 10.0) } else { p }
 }
 
 /// The step's errors, its file, and what the simulation says of it.
@@ -41,19 +41,19 @@ fn said_of(p: &Project) -> (Vec<String>, Option<String>, Vec<String>) {
 }
 
 /// What is said of a shank that begins where the tool says.
-pub(super) fn would_reach(p: &Project, held: f64) -> String {
-    format!("The shank of {} would reach into the {held} mm of the bar that the chuck's jaws hold.", name(p))
+pub(super) fn would_reach(p: &Project) -> String {
+    format!("The shank of {} would reach into the bar that the chuck's jaws hold.", name(p))
 }
 
 /// And of one of a tool that names neither length.
-pub(super) fn may_reach(p: &Project, held: f64) -> String {
-    format!("The shank of {} may reach into the {held} mm of the bar that the chuck's jaws hold: where it begins is not known. Give its flute length or shoulder length in the tool list.", name(p))
+pub(super) fn may_reach(p: &Project) -> String {
+    format!("The shank of {} may reach into the bar that the chuck's jaws hold: where it begins is not known. Give its flute length or shoulder length in the tool list.", name(p))
 }
 
 fn is_refused(p: &Project) {
     let tool = &p.tools[0];
     let known = tool.flute_length.or(tool.shoulder_length).is_some();
-    let want = if known { would_reach(p, 10.0) } else { may_reach(p, 10.0) };
+    let want = if known { would_reach(p) } else { may_reach(p) };
     assert_eq!(said_of(p), (vec![want], None, Vec::new()));
 }
 
@@ -124,11 +124,11 @@ fn a_shank_that_stays_over_the_bar_may_pass_over_the_jaws_stretch() {
 fn edges_that_cut_in_the_jaws_stretch_are_said_before_the_shank() {
     let _open = no_walls();
     let p = cut(60.0, true, 9.0, 2.9, Some(2.0));
-    let want = format!("{} would cut the 10 mm of the bar that the chuck's jaws hold, and no step may cut there.", name(&p));
+    let want = format!("{} would cut the bar that the chuck's jaws hold, and no step may cut there.", name(&p));
     assert_eq!(said_of(&p), (vec![want.clone()], None, Vec::new()));
     let places = Places::of(&p, [80.0, 60.0, 60.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let back = moves(&[[20.0, 30.0, -2.9], [11.0, 30.0, -2.9], [10.0, 31.0, -2.9]], false);
+    let back = moves(&from_the_tips(&[[20.0, 30.0, -2.9], [11.0, 30.0, -2.9], [10.0, 31.0, -2.9]], 10.0), false);
     assert_eq!(places.too_near(&back, &tools), [want]);
     let shank = places.too_near(&back[..1], &tools);
     assert!(matches!(&shank[..], [why] if why.starts_with("The shank of ")), "{shank:?}");
@@ -143,8 +143,8 @@ fn a_neck_that_reaches_into_the_jaws_stretch_is_said_as_the_neck() {
     p.tools[0].neck_diameter = Some(4.0);
     let places = Places::of(&p, [80.0, 60.0, 60.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let to = |x: f64| places.too_near(&moves(&[[20.0, 30.0, -2.9], [x, 31.0, -2.9]], false), &tools);
-    assert_eq!(to(11.9), [format!("The neck of {} would reach into the 10 mm of the bar that the chuck's jaws hold.", name(&p))]);
+    let to = |x: f64| places.too_near(&moves(&from_the_tips(&[[20.0, 30.0, -2.9], [x, 31.0, -2.9]], 10.0), false), &tools);
+    assert_eq!(to(11.9), [format!("The neck of {} would reach into the bar that the chuck's jaws hold.", name(&p))]);
     assert_eq!(to(12.0), Vec::<String>::new());
 }
 
@@ -158,8 +158,8 @@ fn a_shank_that_begins_where_the_edges_end_would_reach() {
     p.validate().unwrap();
     let places = Places::of(&p, [80.0, 60.0, 60.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let along = moves(&[[20.0, 30.0, -3.1], [10.6, 31.0, -3.1]], false);
-    assert_eq!(places.too_near(&along, &tools), [would_reach(&p, 10.0)]);
+    let along = moves(&from_the_tips(&[[20.0, 30.0, -3.1], [10.6, 31.0, -3.1]], 10.0), false);
+    assert_eq!(places.too_near(&along, &tools), [would_reach(&p)]);
 }
 
 /// Edges 3 long and a shoulder 4 up: the shank begins at the shoulder, 4 over
@@ -174,10 +174,10 @@ fn a_shank_begins_at_the_shoulder_where_both_lengths_are_said() {
     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(4.0);
     let places = Places::of(&p, [80.0, 60.0, 60.0]).unwrap().unwrap();
     let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
-    let deep = |z: f64| places.too_near(&moves(&[[20.0, 30.0, z], [10.6, 31.0, z]], false), &tools);
+    let deep = |z: f64| places.too_near(&moves(&from_the_tips(&[[20.0, 30.0, z], [10.6, 31.0, z]], 10.0), false), &tools);
     assert_eq!(deep(-3.5), Vec::<String>::new());
     assert_eq!(deep(-3.99), Vec::<String>::new());
-    assert_eq!(deep(-4.01), [would_reach(&p, 10.0)]);
+    assert_eq!(deep(-4.01), [would_reach(&p)]);
 }
 
 /// With an edge of the bar up, at 90 and 270, as with a side up: the shank
@@ -198,32 +198,14 @@ fn a_shank_is_held_off_the_jaws_stretch_with_an_edge_of_the_bar_up() {
             p
         };
         let p = at(HELD, Some(2.0));
-        assert_eq!(refused(&p), [would_reach(&p, HELD)], "{degrees}");
+        assert_eq!(refused(&p), [would_reach(&p)], "{degrees}");
         let p = at(HELD, None);
-        assert_eq!(refused(&p), [may_reach(&p, HELD)], "{degrees}");
+        assert_eq!(refused(&p), [may_reach(&p)], "{degrees}");
         // The edges alone are clear of the jaws there.
         let mut p = at(HELD, Some(2.0));
         p.tools[0].shank_diameter = 1.0;
         is_filed(&p);
         // The shank 2.5 further along is clear too.
         assert!(build(&at(HELD + 2.6, Some(2.0)), "cut", Part::Pocket).is_ok(), "{degrees}");
-    }
-}
-
-/// With nothing in the jaws there is no stretch to reach into: a pocket from
-/// the bar's end, the shank out past it over the chuck, gives a file, and only
-/// what the simulation says of the material is said.
-#[test]
-fn with_nothing_in_the_jaws_nothing_is_said_of_a_shank() {
-    let _open = no_walls();
-    for thick in [60.0, 20.0] {
-        let at = |shoulder: Option<f64>| {
-            let mut p = cut(thick, true, 0.0, 2.9, shoulder);
-            p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
-            p.validate().unwrap();
-            p
-        };
-        meets_material(&is_built(&at(Some(2.0))));
-        assert_eq!(is_built(&at(None)), Vec::<String>::new());
     }
 }

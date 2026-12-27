@@ -29,7 +29,7 @@ pub(super) fn askew(size: [f64; 3], turn: f64, lift: f64) -> PlacedModel {
 /// off: a facing of all of it leaves 0.503 mm at that end.
 pub(super) fn held_free(steps: Vec<Step>) -> Project {
     let mut p = turned_bar(steps);
-    p.base.held = crate::axis::Held::Axis(crate::axis::Bar { in_chuck: Some(0.0), ..Default::default() });
+    p.base.held = crate::axis::Held::Axis(crate::axis::Bar::default());
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     p

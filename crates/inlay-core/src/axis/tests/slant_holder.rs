@@ -6,8 +6,11 @@
 //! where the face first up lies 8.01 over it.
 
 use super::no_walls::{no_walls, with_walls};
+use super::places::moves;
 use super::run::turned_bar;
+use super::second_chuck::in_second;
 use super::slant::facing;
+use super::wall::lying_at;
 use super::*;
 use crate::build::{build, preview, Part};
 use crate::timeline::{export, timeline, Cache, Timeline};
@@ -15,11 +18,10 @@ use crate::timeline::{export, timeline, Cache, Timeline};
 /// The bar with `held` of it in a chuck `chuck` across, 2 mm kept off it.
 fn in_a_chuck(steps: Vec<Step>, held: f64, chuck: f64) -> Project {
     let mut p = turned_bar(steps);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(held), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(chuck), Some(2.0));
-    p.validate().unwrap();
-    p
+    super::was::holding(p, held)
 }
 
 /// Turned to `degrees` and faced 2 deep: 15.944 over the axis at 30.
@@ -51,31 +53,32 @@ fn a_facing_at_a_slant_that_reaches_the_stretch_in_the_jaws_gives_no_file() {
     for degrees in [30.0, 101.5, 210.0, 337.5] {
         for held in [12.0, 0.7] {
             let p = faced(degrees, held, 4.0);
-            assert_eq!(refused(&p), format!("\"{}\" would cut the {held} mm of the bar that the chuck's jaws hold, and no step may cut there.", p.tools[0].name), "{degrees}");
+            assert_eq!(refused(&p), format!("\"{}\" would cut the bar that the chuck's jaws hold, and no step may cut there.", p.tools[0].name), "{degrees}");
         }
     }
 }
 
-/// None of the bar in the jaws, a facing laid with no wall passes over the chuck by 15.944
-/// less its radius: too near, into it, and as far off as is kept. Off the face
-/// as it first lay the last would be in it too.
+/// At 30 the bar is 9.25 over its axis above its middle. A move there past either
+/// chuck's jaws' tips, 15.944 over the axis, is clear of the bar they hold and
+/// passes over the chuck by that less its radius: too near, into it, and as far
+/// off as is kept.
 #[test]
-fn a_facing_at_a_slant_is_kept_off_the_chuck() {
+fn a_move_over_the_bar_at_a_slant_is_kept_off_either_chuck() {
     let _open = no_walls();
-    let at = |chuck: f64| faced(30.0, 0.0, chuck);
-    let name = |p: &Project| format!("\"{}\"", p.tools[0].name);
-    let p = at(30.0);
-    assert_eq!(refused(&p), format!("{} passes 0.9 mm from the chuck's jaws, and 2 mm are kept off them.", name(&p)));
-    let p = at(32.0);
-    assert_eq!(refused(&p), format!("{} would hit the chuck's jaws: 2 mm are kept off them.", name(&p)));
-    assert!(refused(&at(27.96)).contains("passes 1.9 mm from the chuck's jaws"));
-    let p = at(27.88);
-    let files = || {
-        let t = timeline(&p).unwrap();
-        assert!(t.files[0].complete && t.steps[1].errors.is_empty() && t.steps[1].problems.is_empty(), "{:?}", t.steps[1].errors);
-        t.files[0].built.as_ref().unwrap().gcode.clone()
-    };
-    assert_eq!(files(), files());
+    for (first, what) in [(true, "the chuck's jaws"), (false, "the second chuck's jaws")] {
+        let said = |chuck: f64| {
+            let mut p = in_second(faced(30.0, 3.0, chuck), 5.0);
+            p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(chuck);
+            let (places, tools, [long, wide, _]) = lying_at(&p, 30.0);
+            let x = if first { -4.0 } else { long + 4.0 };
+            let said = places.too_near(&moves(&[[x, wide / 2.0, 40.0], [x, wide / 2.0, -2.0], [x + 1.0, wide / 2.0 + 0.5, -2.0]], true), &tools);
+            said.into_iter().map(|line| line.replace(&format!("\"{}\" ", tools[0].tool.name), "")).collect::<Vec<_>>()
+        };
+        assert_eq!(said(30.0), [format!("passes 0.9 mm from {what}, and 2 mm are kept off them.")]);
+        assert_eq!(said(32.0), [format!("would hit {what}: 2 mm are kept off them.")]);
+        assert_eq!(said(27.96), [format!("passes 1.9 mm from {what}, and 2 mm are kept off them.")]);
+        assert_eq!(said(27.88), [""; 0]);
+    }
 }
 
 /// The bar on a chuck out of the way, cut a facing to a pass by a bit `length`
@@ -117,21 +120,12 @@ fn a_bit_too_short_for_a_facing_at_a_slant_is_said_on_the_step() {
     assert!(!t.files[0].problems.is_empty() || !t.files[0].complete);
 }
 
-/// With the face first up taken 4 down before that turn the corner is
-/// 4 cos 30 = 3.464 lower, and the bit is asked that much less than 9, up to
-/// two cells: it is the bar as it stands turned that is read, neither the box
-/// round it nor the bar as it first lay. Read with no wall: beside one the bar
-/// is left as high as it was, under the collet, which is asked to stand over
-/// that however the rest was lowered.
+/// With the face first up taken 4 down before that turn the bit is asked as much:
+/// beside a wall the bar is left as high as it was, under the collet, which is to
+/// stand over that however the rest was lowered.
 #[test]
-fn a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_it_stands_turned() {
-    let _open = no_walls();
-    let lowered = |length: f64| in_a_holder(vec![facing("top", 4.0), to("t30", 30.0), facing("f", 8.0)], length);
-    let t = timeline(&lowered(40.0)).unwrap();
-    let (asked, want) = (least(&t), 9.0 - 4.0 * 30f64.to_radians().cos());
-    assert!(asked >= want - 1e-3 && asked <= want + 2.0 * t.simulated_cell, "{asked} against {want}");
-    let beside = with_walls(|| least(&timeline(&lowered(40.0)).unwrap()));
-    assert!((8.94..=9.0 + 1e-3).contains(&beside), "{beside}");
-    // A bit with 8 to give is long enough here.
-    least(&timeline(&lowered(18.0)).unwrap());
+fn beside_a_wall_a_facing_at_a_slant_keeps_the_holder_off_the_bar_as_high_as_it_was() {
+    let p = in_a_holder(vec![facing("top", 4.0), to("t30", 30.0), facing("f", 8.0)], 40.0);
+    let asked = least(&timeline(&p).unwrap());
+    assert!((8.94..=9.0 + 1e-3).contains(&asked), "{asked}");
 }

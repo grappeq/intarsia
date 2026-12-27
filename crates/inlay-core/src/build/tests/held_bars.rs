@@ -1,17 +1,26 @@
 //! The files of a bar held in every way there is, held as they are: a pocket, a
 //! facing of all of it, a lathe profile and a parting off, in two chucks, on a
 //! tailstock and with its far end free. How much each chuck holds is not the
-//! same, so that one taken for the other moves a cut.
+//! same, so that one taken for the other moves a cut. Each is a project as version
+//! 31 of its file held it, read as it is now: the bar's length was all of it, and
+//! what lies on it was counted from its end in the chuck.
 //!
 //! Of each file two hashes are kept in `tests/fixtures/held-bar-hashes.json`: of
 //! all it says, with what is warned of and what is to be done before a run, and
 //! of its lines that are no comment alone. A change to what a header says of the
 //! bar changes the first; the second is where the machine goes.
 //!
+//! **A turned file hangs on the last digit of where its part lies.** Which corners the
+//! finish of a slope has, and whether a micrometre goes up or down, are settled by it:
+//! the core that wrote the hashes gives other files for the same part put 0.00000000000004
+//! mm further along. Read as it is now the part lies at 16.6 and not at 30, so those files
+//! are not as they were, by 0.002 mm at the most ([`TURNED_FROM_THE_TIPS`]).
+//!
 //! The part's corners are to a ten-thousandth, so that no hash hangs on the last
 //! digit of a machine's sines.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::golden::sha256_hex;
 use super::turning_tasks::{lathe, part_off, to, Far, Scene, LOW};
@@ -19,6 +28,9 @@ use super::*;
 use crate::axis::tests::slant::facing;
 use crate::axis::BarShape;
 use crate::lathe::tests::shapes::{test_part, turned};
+use crate::model::Triangle;
+use crate::parts::Parts;
+use crate::project::{project_from_file_json, project_to_file_json};
 use crate::timeline::{timeline_given, Cache};
 use crate::turn::tests::pocket;
 
@@ -27,11 +39,11 @@ const HELD: [f64; 2] = [13.4, 4.9];
 
 const ENDS: [(&str, Far); 3] = [("two-chucks", Far::Chuck(HELD[1])), ("tailstock", Far::Tailstock), ("free", Far::Free)];
 
-/// A bar 100 long and 30 thick, `HELD` as its far end says, in the jaws the machine
-/// has by default, a slanting shape drawn on it from 19 to 28 along.
+/// A bar 100 long and 30 thick, drawn from its end in the chuck, in the jaws the
+/// machine has by default, a slanting shape drawn on it from 19 to 28 along.
 fn held(shape: BarShape, far: Far) -> Scene {
-    let mut scene = Scene::bar(shape, far);
-    scene.p.base.held.bar_mut().unwrap().in_chuck = Some(HELD[0]);
+    // The machine of `far`, and none of the bar taken off for it.
+    let mut scene = Scene::bar(shape, if let Far::Chuck(_) = far { Far::Chuck(0.0) } else { far });
     scene.p.machine.axis.as_mut().unwrap().jaws = None;
     let drawn = &mut scene.p.design.as_mut().unwrap().regions;
     drawn.truncate(1);
@@ -39,15 +51,31 @@ fn held(shape: BarShape, far: Far) -> Scene {
     scene
 }
 
+/// `scene` saved as version 31 held it, `HELD` of the bar in the chucks its far end
+/// says, and read as it is now, its part laid where the file has it.
+fn saved_and_read(scene: Scene, far: Far, part: &[Triangle]) -> Scene {
+    let mut file: serde_json::Value = serde_json::from_str(&project_to_file_json(&scene.p)).unwrap();
+    file["formatVersion"] = 31.into();
+    crate::axis::tests::was::as_older_files_say_it(&mut file, HELD[0], if let Far::Chuck(holds) = far { holds } else { 0.0 });
+    let p = project_from_file_json(&file.to_string()).unwrap();
+    let mut parts = Parts::none();
+    for model in &p.design.as_ref().unwrap().models {
+        parts.insert(model.id, Rc::new(crate::parts::placed(part, model)));
+    }
+    Scene { p, parts }
+}
+
 /// Pocketed, and faced from end to end as it lies, at a slant and on a quarter turn.
 fn faced(far: Far) -> Scene {
-    held(BarShape::Rectangular, far).steps(vec![facing("face", 0.7), pocket("pocket", 0, 2.3), to("slant", 37.0), facing("aslant", 1.1), to("quarter", 270.0), facing("aside", 0.9)])
+    let scene = held(BarShape::Rectangular, far).steps(vec![facing("face", 0.7), pocket("pocket", 0, 2.3), to("slant", 37.0), facing("aslant", 1.1), to("quarter", 270.0), facing("aside", 0.9)]);
+    saved_and_read(scene, far, &[])
 }
 
 /// Pocketed, a part turned out of it, and parted off.
 fn parted(far: Far) -> Scene {
     let part: Vec<_> = turned(&test_part(), 36).iter().map(|t| t.map(|p| p.map(|v| (v * 1e4).round() / 1e4))).collect();
-    held(BarShape::Round, far).with(&part, LOW, [0.0; 2]).steps(vec![pocket("pocket", 0, 2.3), lathe("turn", |_| ()), part_off("off", |_| ())])
+    let scene = held(BarShape::Round, far).with(&part, LOW, [0.0; 2]).steps(vec![pocket("pocket", 0, 2.3), lathe("turn", |_| ()), part_off("off", |_| ())]);
+    saved_and_read(scene, far, &part)
 }
 
 /// The two texts of a file: all it says, and its lines that are no comment.
@@ -75,6 +103,18 @@ fn hashes(name: &str, scene: &Scene) -> BTreeMap<String, [String; 2]> {
     all
 }
 
+/// The hashes of the moves of the turned files as the core of version 31 made them of the
+/// same bar said from the jaws' tips: nothing of it in the chuck, 86.6 long, its part and
+/// its shape 13.4 nearer its end. They are that core's own, and not what this one gives.
+const TURNED_FROM_THE_TIPS: [(&str, &str); 6] = [
+    ("two-chucks-parted-turn", "ac94772ed3600bd94bd23a3ca5ab6f9e4f2d6d5997892e40206fc5512cc69939"),
+    ("two-chucks-parted-file-1", "6a31d75e3a0cbff8098f2894ffea82970c7a256de08432690d81504a398a6e04"),
+    ("tailstock-parted-turn", "ac94772ed3600bd94bd23a3ca5ab6f9e4f2d6d5997892e40206fc5512cc69939"),
+    ("tailstock-parted-file-1", "6a31d75e3a0cbff8098f2894ffea82970c7a256de08432690d81504a398a6e04"),
+    ("free-parted-turn", "308331a8a047d101763f4a1196405af71a902022f131eb7e3b493b5a7d868136"),
+    ("free-parted-file-1", "4007998a06fb6047401d83c04dc5a8dbeab0d0b969e690c491fa86b76e95924d"),
+];
+
 fn kept_in() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/held-bar-hashes.json")
 }
@@ -86,7 +126,12 @@ fn kept() -> BTreeMap<String, [String; 2]> {
 /// The files of `scene`, named `name`, are as they were.
 fn as_they_were(name: &str, scene: &Scene) {
     let now = hashes(name, scene);
-    let kept: BTreeMap<_, _> = kept().into_iter().filter(|(one, _)| one.starts_with(&format!("{name}-"))).collect();
+    let mut kept: BTreeMap<_, _> = kept().into_iter().filter(|(one, _)| one.starts_with(&format!("{name}-"))).collect();
+    for (turned, moves) in TURNED_FROM_THE_TIPS {
+        if let Some(of) = kept.get_mut(turned) {
+            of[1] = moves.to_string();
+        }
+    }
     assert_eq!(now.keys().collect::<Vec<_>>(), kept.keys().collect::<Vec<_>>());
     let changed = |k: usize| now.iter().filter(|(name, hash)| hash[k] != kept[*name][k]).map(|(name, _)| name.as_str()).collect::<Vec<_>>();
     assert_eq!(changed(1), [""; 0], "where the machine goes has changed");
@@ -133,11 +178,15 @@ fn each_far_end_has_a_facing_of_its_own() {
     assert!(kept.keys().all(|name| ENDS.iter().any(|(end, _)| ["faced", "parted"].iter().any(|what| name.starts_with(&format!("{end}-{what}-"))))));
 }
 
-/// Writes the hashes from the code as it is. Run it only when a change to these
-/// files is meant, and say so in the commit.
+/// Writes what the files say from the code as it is, and leaves where the machine goes
+/// as it was kept. Run it only when a change to the words is meant, and say so in the
+/// commit.
 #[test]
 #[ignore]
 fn write_held_bar_hashes() {
-    let all: BTreeMap<_, _> = ENDS.iter().flat_map(|(end, far)| [hashes(&format!("{end}-faced"), &faced(*far)), hashes(&format!("{end}-parted"), &parted(*far))]).flatten().collect();
+    let all: BTreeMap<_, _> = ENDS.iter().flat_map(|(end, far)| [hashes(&format!("{end}-faced"), &faced(*far)), hashes(&format!("{end}-parted"), &parted(*far))]).flatten().map(|(name, [whole, _])| {
+        let moves = kept()[&name][1].clone();
+        (name, [whole, moves])
+    }).collect();
     std::fs::write(kept_in(), serde_json::to_string_pretty(&all).unwrap() + "\n").unwrap();
 }

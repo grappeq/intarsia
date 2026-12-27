@@ -1,7 +1,7 @@
 //! What is said of a shape before its step is built is what the step is then
 //! refused in, word for word.
 
-use super::reach_scene::{ask, bar_of, cut, not_said_held, spot, step_says, Far, Lies, HELD, LONG};
+use super::reach_scene::{ask, bar_of, cut, not_said_held, spot, step_says, Far, Lies, free};
 use super::*;
 
 /// Every place of a grid from end to end, at depths from shallow to past the
@@ -10,10 +10,12 @@ use super::*;
 /// counted.
 fn as_the_step_says(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> [usize; 4] {
     let p = bar_of(lies, far, on, out);
+    // Into the second chuck's jaws, and not past an end that is free or on a tailstock.
+    let end = free(&p) + if far == Far::Chuck { 8.0 } else { -1.0 };
     let mut said = [0; 4];
     for k in 0..12 {
-        let from = HELD[0] - 2.0 + 13.1 * f64::from(k);
-        let way = [from, (from + 1.7).min(LONG - 1.0)];
+        let from = -2.0 + 13.1 * f64::from(k);
+        let way = [from, (from + 1.7).min(end)];
         for share in [0.1, 0.5, 0.98, 1.3, 2.2] {
             let depth = share * lies.axis();
             let want = step_says(&cut(&p, lies, way, depth));
@@ -67,6 +69,6 @@ fn a_bar_no_step_is_cut_on_says_the_steps_line() {
     let p = not_said_held(&bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 24.0));
     let way = [50.0, 52.0];
     let got = at_a_spot(&p, &ask(&p, 0.0), spot(way, 7.0)).unwrap();
-    assert_eq!(step_says(&cut(&p, Lies::Flat, way, 7.0)), [IN_CHUCK]);
-    assert_eq!((got.refused, got.uncut_bar, got.stick_out), (vec![IN_CHUCK.to_string()], false, None));
+    assert_eq!(step_says(&cut(&p, Lies::Flat, way, 7.0)), [LENGTH_NOT_SAID]);
+    assert_eq!((got.refused, got.uncut_bar, got.stick_out), (vec![LENGTH_NOT_SAID.to_string()], false, None));
 }

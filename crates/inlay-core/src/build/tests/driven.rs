@@ -125,7 +125,7 @@ fn a_flat_past_a_neck_is_refused() {
 /// it: a step that cuts there says so, and how thick it is.
 #[test]
 fn a_step_past_the_neck_of_a_profile_is_warned_of() {
-    let says = |neck: &str| format!("This step cuts past the neck that \"turned\" above leaves, {neck} mm thick at 35 mm from the bar's end in the chuck: only that neck drives the bar there. Move this step above it.");
+    let says = |neck: &str| format!("This step cuts past the neck that \"turned\" above leaves, {neck} mm thick at 35 mm from the jaws' tips: only that neck drives the bar there. Move this step above it.");
     let first = |neck: f64| lathe("turned", move |task| task.neck = neck);
     let past = |scene: &Scene| of(scene, "x").unwrap().into_iter().filter(|line| line.contains("cuts past the neck")).collect::<Vec<_>>();
     for (neck, said) in [(2.0, "2"), (6.4, "6.4")] {
@@ -410,7 +410,7 @@ pub(super) fn of_necks(scene: &Scene) -> Vec<String> {
 
 pub(super) fn cuts(how: &str, name: &str, neck: &str) -> String {
     let there = if how == "into" { "past it" } else { "there" };
-    format!("This step cuts {how} the neck that \"{name}\" above leaves, {neck} mm thick at 35 mm from the bar's end in the chuck: only that neck drives the bar {there}. Move this step above it.")
+    format!("This step cuts {how} the neck that \"{name}\" above leaves, {neck} mm thick at 35 mm from the jaws' tips: only that neck drives the bar {there}. Move this step above it.")
 }
 
 #[test]

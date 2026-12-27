@@ -1,4 +1,5 @@
 use super::*;
+use crate::axis::WholeStock;
 
 /// The outer edges of the outlines of the parts in the drawing, of the part
 /// `model` or of every other part: a part's outline is its outer edge alone,
@@ -40,14 +41,12 @@ pub(super) fn tied_bands(
     cuts: &[crate::heights::ShapeCut],
     through_cut: f64,
 ) -> Result<(Vec<Band>, Vec<String>), Vec<String>> {
-    let Some(design) = &project.design else {
+    let (Some(design), Some(stock)) = (&project.design, WholeStock::of(project)) else {
         return Ok((Vec::new(), Vec::new()));
     };
     let thickness = project.base.thickness;
     let tie = step.from_model.clone().unwrap_or_default();
-    let (width, height) = design.placed_size();
-    let stock = Region::new(vec![[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]]);
-    let on_the_stock = |q: &Point| [q[0].clamp(0.0, width), q[1].clamp(0.0, height)];
+    let on_the_stock = |q: &Point| stock.on(q);
     let mut errors: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     // Each shape left out, and why: it has nothing to cut, or nothing of it
@@ -59,7 +58,7 @@ pub(super) fn tied_bands(
     let within_the_stock = |regions: &[Region]| -> Vec<Region> {
         regions
             .iter()
-            .flat_map(|r| intersection(r, std::slice::from_ref(&stock)))
+            .flat_map(|r| stock.keeps(r))
             .map(|r| {
                 Region::with_holes(
                     r.outer.iter().map(on_the_stock).collect(),
@@ -541,11 +540,9 @@ pub(super) fn tied_shapes(
     step: &Step,
     cuts: &[crate::heights::ShapeCut],
 ) -> Result<(Vec<TiedShape>, Vec<String>), Vec<String>> {
-    let Some(design) = &project.design else {
+    let (Some(design), Some(stock)) = (&project.design, WholeStock::of(project)) else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let (width, height) = design.placed_size();
-    let stock = Region::new(vec![[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]]);
     // A thread's hole is taken as a drilling's.
     let drilling = matches!(step.task, Task::Drill { .. } | Task::Thread { .. });
     let threading = matches!(step.task, Task::Thread { .. });
@@ -600,13 +597,13 @@ pub(super) fn tied_shapes(
         };
         let within: Vec<Region> = lies
             .iter()
-            .flat_map(|lies| intersection(lies, std::slice::from_ref(&stock)))
+            .flat_map(|lies| stock.keeps(lies))
             .filter(|r| r.area() > SLIVER_AREA)
             .collect();
         // A hole is drilled at its centre; an edge is shaped wherever it
         // runs, past the edge of the stock in air.
         let lies_in = if drilling {
-            stock.contains(Hole::of(&region).at)
+            stock.region().contains(Hole::of(&region).at)
         } else {
             !within.is_empty()
         };

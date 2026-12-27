@@ -24,6 +24,7 @@ use crate::toolpath::P3;
 use crate::tools::{CuttingSettings, Material, Tool, ToolKind};
 use crate::turn::tests::flat::{bar_with, flat_of, turn_to};
 use crate::turn::Face;
+use super::was::holding;
 
 const SIZE: [f64; 3] = [200.0, 92.0, 92.0];
 /// How much of the bar is in the jaws, and where the part begins along it.
@@ -110,13 +111,18 @@ fn bar_of(part: &(Vec<Triangle>, Vec<PartFace>), at: P3, shape: BarShape, faces:
         size: [1.0; 3],
     };
     let placed = crate::parts::sized(&part.0, &placing);
-    let at_hand = Parts::none().with(1, Rc::new(crate::parts::placed(&part.0, &placed)));
     let mut p = bar_with(part, placed, SIZE, shape, faces, angles, Vec::new());
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(HELD), tailstock: true, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape, far_end: Some(SetUpOn::Tailstock), ..Bar::default() });
     p.machine.axis = Some(typed());
     p.tools.push(mill());
-    p.validate().unwrap();
+    let p = holding(p, HELD);
+    let at_hand = at_hand(&p, part);
     (p, at_hand)
+}
+
+/// `part` as `p` lays it.
+fn at_hand(p: &Project, part: &(Vec<Triangle>, Vec<PartFace>)) -> Parts {
+    Parts::none().with(1, Rc::new(crate::parts::placed(&part.0, &p.design.as_ref().unwrap().models[0])))
 }
 
 /// The log in its bar, its axis the bar's.
@@ -350,21 +356,17 @@ fn refused_for_what_is_in_its_way(shape: BarShape) {
 /// the walls.
 fn near_what_holds_it(shape: BarShape, p: &Project, parts: &Parts) {
     let _open = no_walls();
-    let held = |mm: f64, chuck: Option<f64>| {
-        move |p: &mut Project| {
-            p.base.held.bar_mut().unwrap().in_chuck = Some(mm);
-            p.machine.axis.as_mut().unwrap().chuck_diameter = chuck;
-        }
-    };
     // It comes to 4 mm from the jaws with 8 mm held, and to 1 mm with 11, but
     // only further from the axis than jaws 50 across are: those of 90 it nears.
     assert!(made(p, "down", parts).is_ok());
-    for (change, why) in [
-        (held(13.0, Some(50.0)), "\"6 mm long end mill\" would cut the 13 mm of the bar that the chuck's jaws hold, and no step may cut there."),
-        (held(11.0, Some(90.0)), "\"6 mm long end mill\" passes 0.9 mm from the chuck's jaws, and 2 mm are kept off them."),
-        (held(13.0, Some(90.0)), "\"6 mm long end mill\" would hit the chuck's jaws: 2 mm are kept off them."),
+    for (mm, chuck, why) in [
+        (13.0, 50.0, "\"6 mm long end mill\" would cut the bar that the chuck's jaws hold, and no step may cut there."),
+        (11.0, 90.0, "\"6 mm long end mill\" passes 0.9 mm from the chuck's jaws, and 2 mm are kept off them."),
+        (13.0, 90.0, "\"6 mm long end mill\" would hit the chuck's jaws: 2 mm are kept off them."),
     ] {
-        assert_eq!(refused(p, parts, &change), why, "{shape:?}");
+        let mut p = holding(p.clone(), mm - HELD);
+        p.machine.axis.as_mut().unwrap().chuck_diameter = Some(chuck);
+        assert_eq!(refused(&p, &at_hand(&p, &log()), &|_| {}), why, "{shape:?}");
     }
     for (by, why) in [(3.0, "passes 0.9 mm from the tailstock, and 2 mm are kept off it."), (8.0, "would hit the tailstock: 2 mm are kept off it.")] {
         let (p, parts) = bar_of(&log(), [AT + by, SIZE[1] / 2.0, SIZE[2] / 2.0], shape, &[Face::Top], &[]);

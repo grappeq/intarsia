@@ -52,7 +52,7 @@ fn a_stretch_too_near_what_holds_the_bar_is_refused_with_what_is_missing() {
     // Bisected: where it is refused no longer, and there by how much less.
     let missing = |why: &str| why.split("The stretch is ").nth(1).map(|rest| rest.split(' ').next().unwrap().parse::<f64>().unwrap());
     for (far, inwards, start, what) in [
-        (Far::Free, 1.0, 10.0, "the chuck's jaws"),
+        (Far::Free, 1.0, 0.0, "the chuck's jaws"),
         (Far::Tailstock, -1.0, BAR[0] - 40.0, "the tailstock"),
         (Far::Chuck(8.0), -1.0, BAR[0] - 48.0, "the second chuck's jaws"),
     ] {
@@ -72,7 +72,7 @@ fn a_stretch_too_near_what_holds_the_bar_is_refused_with_what_is_missing() {
 /// part further off is turned all the same.
 #[test]
 fn a_wide_collet_is_what_is_named() {
-    let mut scene = scene(vec![lathe("x", |_| ())]);
+    let mut scene = Scene::bar(BarShape::Round, Far::Tailstock).with(&turned(&test_part(), 36), 20.0, [0.0; 2]).steps(vec![lathe("x", |_| ())]);
     crate::axis::tests::over_the_bit(&mut scene.p, 44.0, 40.0, 44.0);
     let why = scene.why("x").join(" ");
     assert!(why.contains("too near the chuck's jaws for the collet of \""), "{why}");
@@ -108,7 +108,7 @@ fn a_part_that_reaches_out_of_the_bar_is_refused() {
             Scene::bar(shape, Far::Tailstock).with(&part, LOW, [0.0; 2]).steps(steps).why("x")
         };
         let out = why(None, None);
-        assert!(out.len() == 1 && out[0].starts_with("\"part1.step\" reaches 0.4 mm out of the bar, 50 mm from the bar's end in the chuck."), "{out:?}");
+        assert!(out.len() == 1 && out[0].starts_with("\"part1.step\" reaches 0.4 mm out of the bar, 50 mm from the jaws' tips."), "{out:?}");
         assert_eq!(why(Some(24.5), None), NOTHING);
         assert_eq!(why(None, Some(19.5)), NOTHING);
     }

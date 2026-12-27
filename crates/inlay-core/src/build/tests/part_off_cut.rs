@@ -137,7 +137,7 @@ fn right_through_the_bar_is_through() {
         assert!(stands(&held, 0.0, BAR[0])[1] >= 0.5 - UNDER, "{:?}", stands(&held, 0.0, BAR[0]));
         assert!(moves[last..].iter().any(|m| !m.rapid));
         assert_eq!(file.parted[0], Parted { model: 1, neck: 0.0, at: LOW });
-        assert!(file.before.iter().any(|line| line == "\"part1.step\" is cut free, 16 mm from the bar's end in the chuck: only the bar's far end holds it then."), "{:?}", file.before);
+        assert!(file.before.iter().any(|line| line == "\"part1.step\" is cut free, 16 mm from the jaws' tips: only the bar's far end holds it then."), "{:?}", file.before);
     }
     assert_eq!(scene_of(&turned(&test_part(), 36), Far::Free, off(0.0)).why("x"), [NOTHING_HOLDS]);
 }

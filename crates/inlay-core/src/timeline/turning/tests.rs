@@ -38,7 +38,7 @@ pub(super) const TURNED: &str = "turned";
 /// The bar held by nothing it would come near to.
 pub(super) fn bar(steps: Vec<Step>) -> Project {
     let mut p = turned_bar(steps);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     p.validate().unwrap();

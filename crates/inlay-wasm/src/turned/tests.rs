@@ -36,9 +36,11 @@ fn the_outline_of_a_part_counts_from_its_low_end() {
     assert_eq!(seen["corners"], json!([0.0, 5.0, 9.0, 12.0]));
     assert_eq!(seen["notRound"], json!([]));
     let bar = &seen["bar"];
-    let held = &project["base"];
-    assert_eq!((&bar["length"], &bar["reaches"], &bar["jaws"]), (&json!(34.0), &json!(7.0), &held["inChuck"]));
-    assert_eq!(bar["farHeld"], json!(held["tailstock"].as_bool().unwrap_or(false)));
+    // The machine's chuck has no jaws, so that none are drawn round the bar.
+    assert_eq!(bar, &json!({ "length": 34.0, "reaches": 7.0, "jawsGrip": { "chuck": null, "secondChuck": null }, "farHeld": true }));
+    let mut jaws = project.clone();
+    jaws["machine"]["axis"].as_object_mut().unwrap().remove("jaws");
+    assert_eq!(outline(&part(), &jaws)["bar"]["jawsGrip"], json!({ "chuck": 13.4, "secondChuck": null }));
 
     // A square bar sweeps its corners.
     (project["base"]["bar"], project["base"]["thickness"]) = (json!("rectangular"), json!(10.0));
@@ -80,7 +82,7 @@ fn an_outline_that_cannot_be_says_why() {
     assert_eq!((&empty["points"], &empty["corners"], &empty["notRound"]), (&json!([]), &json!([]), &json!([])));
     let mut bed = project.clone();
     let base = bed["base"].as_object_mut().unwrap();
-    base.retain(|key, _| !["held", "bar", "inChuck", "tailstock", "inFarChuck", "heldOn"].contains(&key.as_str()));
+    base.retain(|key, _| !["held", "bar", "farEnd", "heldOn"].contains(&key.as_str()));
     bed["steps"] = json!([]);
     assert!(outline(&part(), &bed)["error"].as_str().unwrap().contains("held on the bed"));
     assert!(turned_outline_of(&[0.0; 8], &project["design"]["models"][0].to_string(), &project.to_string()).is_err());

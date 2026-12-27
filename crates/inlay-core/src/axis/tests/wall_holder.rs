@@ -6,7 +6,7 @@
 //! the end of a shape.
 
 use super::no_walls::no_walls;
-use super::places::{from_x, is_built, moves, pocketed, up_to_x, HELD, SIDES};
+use super::places::{from_x, is_built, moves, pocketed, pocketed_from_the_tips, up_to_x, HELD, SIDES};
 use super::run::turned_bar;
 use super::second_chuck::{in_second, TIPS};
 use super::wall::{given_still, line, lying_at, near, refused_now, CHUCK};
@@ -47,7 +47,7 @@ fn the_collet_and_not_the_housing_is_kept_off_the_wall_at_the_far_end() {
         for (collet, housing, off, words) in [(20.0, 20.0, 12.0, "12"), (20.0, 90.0, 12.0, "12"), (28.0, 60.0, 16.0, "16")] {
             for (end, what) in [(TIPS, "the second chuck's jaws"), (SIZE[0], "the tailstock")] {
                 let at = |inside: f64| {
-                    let p = holding_little(pocketed(degrees, region, up_to_x(end - off + 1.5875 + inside), true));
+                    let p = pocketed_from_the_tips(degrees, region, up_to_x(end - off + 1.5875 + inside), true);
                     under(if end == TIPS { in_second(p, SIZE[0] - TIPS) } else { p }, collet, housing)
                 };
                 given_still(&at(0.0));
@@ -56,11 +56,6 @@ fn the_collet_and_not_the_housing_is_kept_off_the_wall_at_the_far_end() {
             }
         }
     }
-}
-
-/// None of the bar in the first chuck, for room between the two.
-fn holding_little(p: Project) -> Project {
-    super::wall::holding(p, 0.0)
 }
 
 /// A collet no wider than the shank it grips is as wide as that, and then it
@@ -98,11 +93,11 @@ fn the_furthest_in_of_two_bits_is_said_at_any_height() {
             places.too_near(&all, &tools)
         };
         let name = &tools[0].tool.name;
-        assert!(said(HELD + 12.0, HELD + 14.5).is_empty());
-        assert_eq!(said(HELD + 11.99, HELD + 14.5), [near(COLLET_OF, name, CHUCK, "12")]);
-        assert_eq!(said(HELD + 12.0, HELD + 14.49), [near("", "Wide", CHUCK, "14.5")]);
-        assert_eq!(said(HELD + 8.0, HELD + 14.0), [line(COLLET_OF, name, CHUCK, "12")]);
-        assert_eq!(said(HELD + 11.0, HELD + 8.0), [line("", "Wide", CHUCK, "14.5")]);
+        assert!(said(12.0, 14.5).is_empty());
+        assert_eq!(said(11.99, 14.5), [near(COLLET_OF, name, CHUCK, "12")]);
+        assert_eq!(said(12.0, 14.49), [near("", "Wide", CHUCK, "14.5")]);
+        assert_eq!(said(8.0, 14.0), [line(COLLET_OF, name, CHUCK, "12")]);
+        assert_eq!(said(11.0, 8.0), [line("", "Wide", CHUCK, "14.5")]);
     }
     let _open = no_walls();
     assert!(lying_at(&p, 0.0).0.too_near(&moves(&[[0.0, 0.0, 400.0], [9.0, 0.0, 400.0]], true), &lying_at(&p, 0.0).1).is_empty());

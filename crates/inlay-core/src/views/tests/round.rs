@@ -114,7 +114,7 @@ fn a_round_bars_list_starts_with_its_underside() {
 fn a_bar_made_round_is_taken_through_anew() {
     let round = round_bar(24.0, vec![rect([20.0, 2.0, 40.0, 9.0])], vec![pocket("a", 0, 8.0), to("t", 90.0)]);
     let mut flat = round.clone();
-    flat.base.held = crate::axis::Held::Axis(crate::axis::Bar { in_chuck: Some(2.0), ..Default::default() });
+    flat.base.held = crate::axis::Held::Axis(crate::axis::Bar::default());
     let mut cache = Cache::default();
     for p in [&round, &flat, &round] {
         let warm = crate::timeline::timeline_with(p, &mut cache, None).unwrap();

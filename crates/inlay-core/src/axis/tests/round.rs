@@ -10,11 +10,11 @@ use crate::timeline::tests::stock_after;
 use crate::timeline::{timeline, timeline_with, Cache};
 use crate::views::Shape;
 
-/// A round bar 60 mm long and `across` mm across, 2 mm of it in the chuck,
-/// with outlines to cut, by their place in the list, and steps.
+/// A round bar 60 mm long and `across` mm across, all of it out of the
+/// jaws, with outlines to cut, by their place in the list, and steps.
 pub(crate) fn round_bar(across: f64, outlines: Vec<Vec<[f64; 2]>>, steps: Vec<Step>) -> Project {
     let mut p = sized(bar(steps));
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, ..Bar::default() });
     p.base.thickness = across;
     let design = p.design.as_mut().unwrap();
     design.height = across;
@@ -120,7 +120,7 @@ fn a_step_on_drawn_shapes_of_a_round_bar_says_where_its_depth_is_from() {
         tool.cutting = cutting.clone();
     }
     let mut flat = p.clone();
-    flat.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+    flat.base.held = Held::Axis(Bar::default());
     for step in &steps {
         let said = |p: &Project| build(p, &step.id, Part::Pocket).unwrap_or_else(|e| panic!("{}: {e:?}", step.id)).notes.iter().filter(|note| *note == FROM_THE_CROWN).count();
         assert_eq!((said(&p), said(&flat)), (1, 0), "{}", step.id);
@@ -163,7 +163,7 @@ fn a_bars_size_and_the_circle_it_sweeps() {
 #[test]
 fn a_parts_shape_at_90_on_a_round_bar_is_cut_from_the_crown_now_up() {
     let mut p = super::run::turned_bar(vec![to("t", 90.0), pocket("a", super::run::BACK, 9.0)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(2.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, ..Bar::default() });
     p.base.thickness = p.design.as_ref().unwrap().height;
     p.validate().unwrap();
     let mut cache = Cache::default();

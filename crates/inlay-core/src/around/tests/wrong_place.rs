@@ -20,19 +20,15 @@ fn a_cut_at_thirty_lowers_the_bar_thirty_from_its_start() {
     assert_eq!(cells.len(), 60);
 }
 
-/// The same place as a file says it, its X0 by the headstock and the jaws'
-/// stretch in it, read back into the frame the stock counts in.
+/// The same place as a file says it, its X0 by the headstock, read back into the frame the stock counts in.
 #[test]
 fn a_file_s_cut_is_taken_where_it_lies_on_the_bar() {
     let mut p = turned_bar(Vec::new());
     p.machine.axis.get_or_insert_default().jaws_face = Some(41.5);
-    if let crate::axis::Held::Axis(bar) = &mut p.base.held {
-        bar.in_chuck = Some(12.0);
-    }
     let file = InFile::of(&p).unwrap().unwrap();
     let size = crate::views::size_of(&p);
     let (zero, travel) = (file.zero(size), file.travel(5.0));
-    assert_eq!(zero[0], 12.0 - 41.5);
+    assert_eq!(zero[0], -41.5);
     let x = 30.0 - zero[0];
     let text = format!(
         "G90 G94\nG21\nG53 G0 Z-3.000\nG53 G0 Y-20.000\nM6 T1\nS12000 M3\nG0 A0.000\nG0 X{x:.3}\nG0 Z{travel:.3}\nG0 Y0.000\n\

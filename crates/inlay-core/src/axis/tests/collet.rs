@@ -8,9 +8,8 @@ use super::*;
 use crate::build::{build, preview, Part};
 use crate::timeline::timeline;
 
-/// A cut whose bit's middle begins at `from` on the bar, 12 of it in the jaws,
-/// with the collet and the housing left out.
-fn at(lies: Lies, from: f64, depth: f64, out: f64) -> Project {
+/// A cut whose bit's middle begins at `from` on the bar, with the collet and the housing left out.
+pub(super) fn at(lies: Lies, from: f64, depth: f64, out: f64) -> Project {
     let mut p = cut(&bar_of(lies, Far::Free, Some(HeldOn::Tip), out), lies, [from, from + 20.0], depth);
     let machine = &mut p.machine;
     (machine.holder_diameter, machine.holder_height, machine.spindle_diameter, machine.spindle_left, machine.spindle_right) = (None, None, None, None, None);
@@ -27,12 +26,12 @@ fn each_size_is_its_own_or_the_default() {
     assert_eq!(collet(&p.machine), [16.0, 9.0]);
 }
 
-/// 8 of the collet and the 2 kept off the tips at 12.
+/// 8 of the collet and the 2 kept off the tips.
 #[test]
 fn the_default_collet_is_kept_off_the_jaws_tips() {
     for lies in [Lies::Flat, Lies::OnEdge, Lies::Round] {
-        assert_eq!(step_says(&at(lies, 22.01, 2.0, 60.0)), Vec::<String>::new(), "{lies:?}");
-        let why = step_says(&at(lies, 21.98, 2.0, 60.0));
+        assert_eq!(step_says(&at(lies, 10.01, 2.0, 60.0)), Vec::<String>::new(), "{lies:?}");
+        let why = step_says(&at(lies, 9.98, 2.0, 60.0));
         assert!(why.len() == 1 && why[0].contains("the chuck's jaws: no move goes"), "{lies:?} {why:?}");
     }
 }

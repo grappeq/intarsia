@@ -15,9 +15,8 @@ use crate::timeline::timeline;
 /// Turned to `degrees`, `outer` pocketed `depth` deep.
 fn round(across: f64, degrees: f64, depth: f64, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = round_bar(across, vec![outer], vec![to("t", degrees), pocket("cut", 0, depth)]);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, ..Bar::default() });
-    p.validate().unwrap();
-    p
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, far_end: tailstock.then_some(SetUpOn::Tailstock), ..Bar::default() });
+    super::was::holding(p, HELD)
 }
 
 /// `outer`, drawn from 3 to 13 up the page, over the middle of a bar.
@@ -29,7 +28,7 @@ fn middle(across: f64, outer: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 /// pocketed there.
 fn on_an_edge(degrees: f64, region: u32, outer: Vec<[f64; 2]>, tailstock: bool) -> Project {
     let mut p = pocketed(degrees, region, outer, tailstock);
-    p.base.held = Held::Axis(Bar { shape: BarShape::Round, in_chuck: Some(HELD), tailstock, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, far_end: tailstock.then_some(SetUpOn::Tailstock), ..Bar::default() });
     p.base.thickness = p.design.as_ref().unwrap().height;
     p.validate().unwrap();
     p
@@ -78,7 +77,7 @@ fn a_cut_into_the_stretch_of_a_round_bar_in_the_jaws_is_refused() {
     let _open = no_walls();
     for degrees in [0.0, 180.0] {
         let at = |x: f64| round(80.0, degrees, 2.0, middle(80.0, from_x(x)), false);
-        is_refused(&at(HELD - 1.0), "would cut the 12 mm of the bar that the chuck's jaws hold, and no step may cut there.");
+        is_refused(&at(HELD - 1.0), "would cut the bar that the chuck's jaws hold, and no step may cut there.");
         is_built(&at(HELD));
     }
 }

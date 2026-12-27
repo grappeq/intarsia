@@ -41,7 +41,7 @@ fn bars() -> Vec<(Project, &'static str)> {
     let mut all = Vec::new();
     for lies in [Lies::Flat, Lies::OnEdge, Lies::Round] {
         for far in [Far::Free, Far::Tailstock, Far::Chuck] {
-            all.push((cut(&bar_of(lies, far, Some(HeldOn::Tip), 40.0), lies, [40.0, 52.0], 2.0), "cut"));
+            all.push((cut(&bar_of(lies, far, Some(HeldOn::Tip), 40.0), lies, [28.0, 40.0], 2.0), "cut"));
         }
     }
     all.push((turned_bar(vec![to("t30", 30.0), facing("face", 0.2)]), "face"));
@@ -65,14 +65,13 @@ fn a_step_is_cut_with_no_size_typed() {
     }
 }
 
-/// X is counted from 39.4 before the jaws' face: 12 of the bar in them, a wall
-/// at 40 is at 67.4, and the bit's middle its radius on.
+/// X is counted from 39.4 before the jaws' face: a wall at 40 is at 79.4, and the bit's middle its radius on.
 #[test]
 fn x_is_counted_from_the_defaults_jaws_face() {
     let p = left_out(cut(&bar_of(Lies::Round, Far::Free, Some(HeldOn::Tip), 40.0), Lies::Round, [40.0, 52.0], 2.0));
     let gcode = build(&p, "cut", Part::Pocket).unwrap().gcode;
     let xs = gcode.lines().filter(|line| line.starts_with("G1")).flat_map(str::split_whitespace).filter_map(|word| word.strip_prefix('X')?.parse::<f64>().ok());
-    assert!((xs.fold(f64::INFINITY, f64::min) - (40.0 - 12.0 + 39.4)).abs() < 0.01, "{gcode}");
+    assert!((xs.fold(f64::INFINITY, f64::min) - (40.0 + 39.4)).abs() < 0.01, "{gcode}");
 }
 
 /// What a caliper reads across them on a rod and on a rectangular bar: twice

@@ -28,6 +28,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::*;
+use crate::axis::WholeStock;
 use crate::turn::{as_it_lies, lyings, stretches, Face, Lying};
 
 use super::mouths::{clears_shapes, shapes_cleared_by, ClearedShape};
@@ -101,19 +102,18 @@ pub(super) fn cleared_on_other_sides(list: &Project, index: usize, model: u32, s
             continue;
         }
         let lying = as_it_lies(list, j);
-        let Some(design) = &lying.design else {
+        let (Some(design), Some(stock)) = (&lying.design, WholeStock::of(&lying)) else {
             continue;
         };
         let (w, h) = design.placed_size();
         if (w - size.0).abs() > 1e-6 || (h - size.1).abs() > 1e-6 {
             continue;
         }
-        let stock = Region::new(vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]);
         let turn = (flips.0 != flips_here.0, flips.1 != flips_here.1);
         let Some(step) = lying.steps.get(j) else {
             continue;
         };
-        for cut in shapes_cleared_by(&lying, step, model, &stock) {
+        for cut in shapes_cleared_by(&lying, step, model, stock.region()) {
             let (start, end) = if same {
                 (cut.start, cut.end)
             } else if cut.end >= thickness - SAME {

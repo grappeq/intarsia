@@ -10,7 +10,8 @@ use crate::project::{project_from_file_json, project_to_file_json, PROJECT_FORMA
 use crate::turn::{lies, Face, Lie};
 
 /// A bar on the axis, on the tailstock, cut at four angles, with one of the
-/// module's sizes typed: what the version 25 fixture holds.
+/// module's sizes typed: what the version 25 fixture holds, 15 mm of it in the
+/// chuck.
 pub(crate) fn sample_on_the_axis() -> Project {
     let mut p = bar(vec![
         pocket("a", 0, 1.0),
@@ -21,15 +22,15 @@ pub(crate) fn sample_on_the_axis() -> Project {
         to("t-270", 270.0),
         to("t-0", 0.0),
     ]);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), tailstock: true, ..Bar::default() });
+    super::was::was_held(&mut p, BarShape::Rectangular, 15.0, super::was::Far::Tailstock);
     p.machine.axis = Some(MachineAxis { jaws_face: Some(43.5), ..MachineAxis::default() });
     p.validate().unwrap();
     p
 }
 
 /// Version 25 holds a bar on the 4th axis. The fixtures load as the samples
-/// and are written back as they were but for the version and the height that
-/// nothing reads; a version 24 file
+/// and those on the bed are written back as they were but for the version and the
+/// height that nothing reads (a bar's: `between_the_jaws`); a version 24 file
 /// becomes the same.
 #[test]
 fn version_25_fixtures_load_and_are_what_version_24_becomes() {
@@ -65,7 +66,9 @@ fn version_25_fixtures_load_and_are_what_version_24_becomes() {
         let project = project_from_file_json(v25).unwrap();
         assert_eq!(project, sample);
         let now = v25.replace("\"formatVersion\": 25", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
-        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&now).trim());
+        if v24.is_some() {
+            assert_eq!(project_to_file_json(&project).trim(), without_the_height(&now).trim());
+        }
         if let Some(v24) = v24 {
             // A version 24 file is of a stock on the bed, and reads as it is.
             let old = project_from_file_json(v24).unwrap();
@@ -111,13 +114,20 @@ fn with_turn(task: Value) -> String {
 fn how_the_stock_is_held_is_kept_and_written_back_as_it_was() {
     for held in [
         json!({ "held": "axis" }),
-        json!({ "held": "axis", "inChuck": 15.5 }),
-        json!({ "held": "axis", "inChuck": 0.0 }),
-        json!({ "held": "axis", "inChuck": 20.0, "tailstock": true }),
+        json!({ "held": "axis", "lengthNotSaid": true }),
+        json!({ "held": "axis", "farEnd": "tailstock" }),
+        json!({ "held": "axis", "farEnd": "chuck" }),
+        json!({ "held": "axis", "bar": "round", "farEnd": "chuck", "lengthNotSaid": true }),
     ] {
         let mut base = json!({ "thickness": 6.0, "material": "hardwood" });
         base.as_object_mut().unwrap().extend(held.as_object().unwrap().clone());
-        let text = changed(&board(vec![pocket("a", 0, 1.0)]), |p| p["base"] = base.clone());
+        let text = changed(&board(vec![pocket("a", 0, 1.0)]), |p| {
+            p["base"] = base.clone();
+            // A round bar is as thick as its page is deep.
+            if held.get("bar").is_some() {
+                p["base"]["thickness"] = json!(40.0);
+            }
+        });
         let read = project_from_file_json(&text).unwrap();
         assert!(read.base.held.on_axis());
         assert_eq!(project_to_file_json(&read).trim(), text.trim(), "{held}");
@@ -126,16 +136,12 @@ fn how_the_stock_is_held_is_kept_and_written_back_as_it_was() {
     // What is said that is as if left out is read, and left out again.
     let text = changed(&bar(Vec::new()), |p| {
         p["base"]["bar"] = json!("rectangular");
-        p["base"]["tailstock"] = json!(false);
+        p["base"]["lengthNotSaid"] = json!(false);
+        p["base"]["farEnd"] = json!(null);
     });
     assert_eq!(project_from_file_json(&text).unwrap(), bar(Vec::new()));
     let text = changed(&board(Vec::new()), |p| p["base"]["held"] = json!("bed"));
     assert_eq!(project_from_file_json(&text).unwrap(), board(Vec::new()));
-    // The length in the jaws left out is not said, never 0.
-    let text = changed(&bar(Vec::new()), |p| {
-        p["base"].as_object_mut().unwrap().remove("inChuck");
-    });
-    assert_eq!(project_from_file_json(&text).unwrap().base.held.bar().unwrap().in_chuck, None);
 }
 
 #[test]
@@ -144,18 +150,23 @@ fn a_bars_fields_of_another_kind_are_refused_in_words() {
         ("held", json!("chuck"), "the stock is held on the \"bed\" or on the \"axis\""),
         ("held", json!(1), "the stock is held on the \"bed\" or on the \"axis\""),
         ("bar", json!("hexagonal"), "a bar on the 4th axis is \"round\" or \"rectangular\""),
-        ("inChuck", json!("15"), "how much of the bar is in the chuck is a number of mm"),
-        ("tailstock", json!("yes"), "whether the bar's free end is on the tailstock is true or false"),
+        ("farEnd", json!("none"), "what the bar's far end is set up on is \"tailstock\" or \"chuck\", and is left out where it is free"),
+        ("farEnd", json!(true), "what the bar's far end is set up on is \"tailstock\" or \"chuck\", and is left out where it is free"),
+        ("lengthNotSaid", json!("yes"), "whether the bar's length between the jaws is not said is true or false"),
+        // What a bar said before version 32: no number of it is read past.
+        ("inChuck", json!(15), "\"inChuck\" is no longer said of a bar: its length is the material between the jaws"),
+        ("inFarChuck", json!(0), "\"inFarChuck\" is no longer said of a bar"),
+        ("tailstock", json!(false), "\"tailstock\" is no longer said of a bar"),
     ] {
         let said = refused(&changed(&bar(Vec::new()), |p| p["base"][key] = value.clone()));
         assert!(said.contains(words), "{key}: {said}");
     }
 }
 
-/// `bar`, `inChuck` and `tailstock` are of the axis alone.
+/// `bar`, `farEnd` and `lengthNotSaid` are of the axis alone.
 #[test]
 fn a_bars_fields_on_the_bed_are_refused() {
-    for (key, value) in [("bar", json!("round")), ("bar", json!("rectangular")), ("inChuck", json!(0)), ("tailstock", json!(false))] {
+    for (key, value) in [("bar", json!("round")), ("bar", json!("rectangular")), ("farEnd", json!("chuck")), ("lengthNotSaid", json!(false))] {
         for held in [None, Some("bed")] {
             let said = refused(&changed(&board(Vec::new()), |p| {
                 p["base"][key] = value.clone();
@@ -254,21 +265,6 @@ fn a_turn_of_the_kind_the_stock_does_not_take_is_refused_on_reading() {
     assert_eq!(refused(&project_to_file_json(&bed)), format!("step \"t\": {TO_ON_BED}"));
 }
 
-/// The bar is 60 mm long.
-#[test]
-fn a_stretch_in_the_chuck_that_leaves_nothing_out_is_refused() {
-    let with = |length: f64| changed(&bar(Vec::new()), |p| p["base"]["inChuck"] = json!(length));
-    assert!(project_from_file_json(&with(59.9)).is_ok());
-    for length in [60.0, 75.5] {
-        assert!(refused(&with(length)).contains("mm of the bar are in the chuck and the bar is 60 mm long"), "{length}");
-    }
-    assert_eq!(refused(&with(-1.0)), "how much of the bar is in the chuck must be 0 mm or more");
-    // The length is the page's as it is scaled.
-    let mut p = bar(Vec::new());
-    p.design.as_mut().unwrap().scale = 0.25;
-    assert!(p.validate().unwrap_err().contains("the bar is 15 mm long"));
-}
-
 /// How wide a bar is refuses nothing, whatever the machine says it takes and
 /// though it cannot turn within it: its steps warn (`swing`).
 #[test]
@@ -282,19 +278,52 @@ fn a_bar_wider_than_the_module_takes_is_read() {
     }
 }
 
-/// A bar of 200 mm is taken and one of 201 is not, unless the machine says
-/// it takes a longer one.
+/// A bar of 200 mm out of the jaws is taken and one of 201 is not, unless the
+/// machine says it takes a longer one.
 #[test]
 fn a_bar_longer_than_the_module_takes_is_refused() {
-    let mut p = bar(Vec::new());
+    let mut p = sized(bar(Vec::new()));
     p.design.as_mut().unwrap().width = 200.0;
     assert!(project_from_file_json(&project_to_file_json(&p)).is_ok());
     p.design.as_mut().unwrap().width = 201.0;
-    assert_eq!(refused(&project_to_file_json(&p)), "the bar is 201 mm long, and the 4th axis takes one of 200 mm at most");
+    assert_eq!(refused(&project_to_file_json(&p)), "the bar is 201 mm out of the jaws, and the 4th axis takes one of 200 mm at most");
     p.machine.axis = Some(MachineAxis { longest_bar: Some(240.0), ..MachineAxis::default() });
     assert!(project_from_file_json(&project_to_file_json(&p)).is_ok());
     // On the bed a board is as long as it is.
     p.machine.axis = None;
     p.base.held = Held::Bed;
     assert!(p.validate().is_ok());
+}
+
+/// What the jaws take in counts with it, at both ends in two chucks and less
+/// where the bar is on a step of theirs.
+#[test]
+fn what_the_jaws_take_in_counts_towards_the_longest_bar() {
+    let two = |on: HeldOn, long: f64| {
+        let mut p = bar(Vec::new());
+        p.base.held = Held::Axis(Bar { far_end: Some(SetUpOn::Chuck), held_on: on, ..Bar::default() });
+        p.machine.axis = Some(MachineAxis { far_end: Some(FarEnd::Chuck), ..MachineAxis::default() });
+        p.design.as_mut().unwrap().width = long;
+        p
+    };
+    for (on, takes) in [(HeldOn::Tip, 13.4), (HeldOn::Inner, 10.1), (HeldOn::Outer, 4.9)] {
+        let most = 200.0 - 2.0 * takes;
+        assert_eq!(two(on, most).validate(), Ok(()), "{on:?}");
+        let over = format!("the bar is {} mm between the jaws and 200.01 mm with what the jaws take in, and the 4th axis takes one of 200 mm at most", said(most + 0.01));
+        assert_eq!(two(on, most + 0.01).validate(), Err(over));
+    }
+    assert_eq!(two(HeldOn::Tip, 200.0).validate().unwrap_err(), "the bar is 200 mm between the jaws and 226.8 mm with what the jaws take in, and the 4th axis takes one of 200 mm at most");
+    // In one chuck its jaws alone, on a tailstock as free.
+    for (on, free) in [(None, "out of the jaws"), (Some(SetUpOn::Tailstock), "from the jaws to the tailstock")] {
+        let mut p = two(HeldOn::Tip, 186.6);
+        p.machine.axis = None;
+        p.base.held.bar_mut().unwrap().far_end = on;
+        assert_eq!(p.validate(), Ok(()));
+        p.design.as_mut().unwrap().width = 186.7;
+        assert_eq!(p.validate().unwrap_err(), format!("the bar is 186.7 mm {free} and 200.1 mm with what the jaws take in, and the 4th axis takes one of 200 mm at most"));
+        // Of a length still to be said the page's own is all there is to ask.
+        p.base.held.bar_mut().unwrap().length_not_said = true;
+        p.design.as_mut().unwrap().width = 200.0;
+        assert_eq!(p.validate(), Ok(()));
+    }
 }

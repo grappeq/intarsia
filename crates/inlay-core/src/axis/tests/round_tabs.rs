@@ -32,7 +32,7 @@ fn said_of(across: f64, outlines: Vec<Vec<[f64; 2]>>, [width, thick]: [f64; 2], 
         (tool.flute_length, tool.length) = (Some(60.0), Some(90.0));
     }
     if !round {
-        p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+        p.base.held = Held::Axis(Bar::default());
     }
     let of = |warnings: &[String]| {
         let mut found = warnings.iter().filter(|w| w.contains("round bar")).cloned();

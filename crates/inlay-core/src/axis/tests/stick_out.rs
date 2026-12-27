@@ -14,7 +14,7 @@ use crate::timeline::{export, timeline, Cache, StockFile};
 /// Of the bit only its length is known, if any.
 fn held_so(steps: Vec<Step>, length: Option<f64>) -> Project {
     let mut p = turned_bar(steps);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     p.machine.holder_diameter = Some(10.0);
     p.machine.min_grip = Some(10.0);
     (p.tools[0].flute_length, p.tools[0].length) = (None, length);

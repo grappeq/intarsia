@@ -58,7 +58,7 @@ fn a_contour_with_tabs_on_a_side_is_where_the_list_by_hand_has_it() {
     let mut p = turned_bar(vec![to("t90", 90.0), around("back", BACK, 6.0), to("t270", 270.0), around("front", FRONT, 4.0)]);
     // Round the front's shape, from 6 along the bar, the tool comes to 2.7 of
     // its end: 2 mm off the jaws only where they hold less than that.
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.5), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     let (p, t) = held_to_hand(p);
     for id in ["back", "front"] {
         assert!(!build(&p, id, Part::Pocket).unwrap().tabs.is_empty(), "{id}");
@@ -67,8 +67,8 @@ fn a_contour_with_tabs_on_a_side_is_where_the_list_by_hand_has_it() {
 }
 
 /// The hole into the back at 31 along the bar and 6 up its page, 7 deep; the
-/// one into the front at 12.5 and 9, 9 deep. X0 is 44 before the jaws' face
-/// and 2 mm of the bar are in them, so 42 before the bar's end; the axis is
+/// one into the front at 12.5 and 9, 9 deep. X0 is 44 before the jaws' tips,
+/// from which these count; the axis is
 /// 16.02 / 2 = 8.01 up either page, and 44.03 / 2 = 22.015 under either face.
 #[test]
 fn a_hole_drilled_on_a_side_is_where_the_list_by_hand_has_it() {
@@ -81,7 +81,7 @@ fn a_hole_drilled_on_a_side_is_where_the_list_by_hand_has_it() {
     let (p, t) = held_to_hand(p);
     let whole = interpret_on_axis(&file_of(&t).gcode, [0.0; 3], super::run::UP).unwrap();
     let (at_90, at_270) = whole.segments.split_at(whole.turns[1].before);
-    for (id, joined, at) in [("back", at_90, [73.0, -2.01, 15.015]), ("front", at_270, [54.5, 0.99, 13.015])] {
+    for (id, joined, at) in [("back", at_90, [75.0, -2.01, 15.015]), ("front", at_270, [56.5, 0.99, 13.015])] {
         let own = interpret_on_axis(&build(&p, id, Part::Pocket).unwrap().gcode, [0.0; 3], super::run::UP).unwrap();
         for segments in [joined, &own.segments[..]] {
             let down: Vec<_> = segments.iter().filter(|s| !s.rapid).collect();

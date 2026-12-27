@@ -12,7 +12,7 @@ use crate::turn::{as_it_lies, FileSide, Turn};
 /// `p` with its stock a bar on the axis, 2 mm of it in the chuck, and every bit
 /// 60 long, so that how far it sticks out is always said.
 fn on_axis(mut p: Project) -> Project {
-    p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     p.machine.axis = Some(crate::axis::tests::typed());
     (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     p.machine.min_grip = Some(10.0);

@@ -13,10 +13,10 @@ use crate::project::Setup;
 use crate::timeline::timeline;
 use crate::turn::tests::flat::{turn_to, BAR};
 
-/// The part along the bar with its hole's middle at `x`, 10 of the bar in the
-/// jaws, turned to 30 and drilled.
+/// The part along the bar with its hole's middle at `x` from the bar's end, 10 of
+/// it in the jaws, turned to 30 and drilled.
 fn drilled_at(x: f64, size: [f64; 3]) -> Project {
-    let p = held(Way { at: [x - 13.0, 9.0], ..PLAIN }, size);
+    let p = held(Way { at: [x - 23.0, 9.0], ..PLAIN }, size);
     with(&p, vec![turn_to("t", 30.0), drilling(&p)])
 }
 
@@ -81,8 +81,8 @@ fn a_hole_at_a_slant_near_the_tailstock_gives_no_file() {
     // The part's own end past the bar's: the hole is 27 from it.
     let at = |off: f64| {
         let mut p = drilled_at(33.0, BAR);
-        p.base.held.bar_mut().unwrap().tailstock = true;
-        p.design.as_mut().unwrap().width = 33.0 + 2.5 + off;
+        p.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Tailstock);
+        p.design.as_mut().unwrap().width = 23.0 + 2.5 + off;
         p
     };
     for (off, why) in [(-0.5, "would hit the tailstock: 2 mm are kept off it."), (0.8, "passes 0.8 mm from the tailstock, and 2 mm are kept off it.")] {
@@ -100,7 +100,7 @@ fn the_housing_over_the_tailstock_is_kept_off_it_at_a_slant() {
         let at = |off: f64, length: f64| {
             let p = held(Way { at: [20.0, 9.0], lift: PLAIN.lift + (size[2] - BAR[2]) / 2.0, ..PLAIN }, size);
             let mut p = with(&p, vec![turn_to("t", 30.0), drilling(&p)]);
-            p.base.held.bar_mut().unwrap().tailstock = true;
+            p.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Tailstock);
             p.design.as_mut().unwrap().width = 33.0 + off;
             bit(&mut p, length);
             p

@@ -90,7 +90,7 @@ fn a_neck_thinner_than_asked_is_said() {
         assert_eq!((kinds(&went[0].1), kinds(&went[1].1)), (vec![], vec![]));
         let said: Vec<&str> = went[2].1.iter().filter(|p| p.kind != ProblemKind::Rapid).map(|p| p.message.as_str()).collect();
         if by == 0.05 {
-            assert!(said.len() == 1 && said[0].starts_with("the neck is 1.90 mm thick 1") && said[0].ends_with(" mm from the bar's end in the chuck, thinner than the 2 mm asked for"), "{said:?}");
+            assert!(said.len() == 1 && said[0].starts_with("the neck is 1.90 mm thick 1") && said[0].ends_with(" mm from the jaws' tips, thinner than the 2 mm asked for"), "{said:?}");
             assert_eq!(kinds(&went[2].1), [ProblemKind::ThinNeck]);
         } else {
             assert!(said.is_empty(), "{by}: {said:?}");
@@ -143,7 +143,7 @@ fn a_flat_at_a_slant_through_a_turned_bar_is_said() {
     }
     for deeper in [8.95, 9.1] {
         let said = of(deeper);
-        assert!(!said.is_empty() && said[0].ends_with(" mm from its end in the chuck, with material on both sides of it"), "{deeper}: {said:?}");
+        assert!(!said.is_empty() && said[0].ends_with(" mm from the jaws' tips, with material on both sides of it"), "{deeper}: {said:?}");
     }
 }
 
@@ -225,7 +225,7 @@ fn the_stick_out_is_asked_of_the_bar_as_it_is_turned() {
     };
     let part = turned(&[[0.0, 5.0], [16.0, 5.0]], 48);
     for (shape, reaches) in [(BarShape::Round, 6.5), (BarShape::Rectangular, 6.5 * std::f64::consts::SQRT_2)] {
-        let mut scene = Scene::bar_of(shape, Far::Free, [38.0, 13.0]).with(&part, LOW, [0.0; 2]).steps(vec![to("t", 28.6), lathe("x", |task| task.to = Some(12.0))]);
+        let mut scene = Scene::bar_of(shape, Far::Free, [28.0, 13.0]).with(&part, LOW - 10.0, [0.0; 2]).steps(vec![to("t", 28.6), lathe("x", |task| task.to = Some(12.0))]);
         wide(&mut scene);
         let (steps, file) = least(&scene);
         // The cylinder of 5 is finished beside the bar as it was, corners and all.

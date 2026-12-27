@@ -3,7 +3,7 @@
 
 use super::housing_sides::typed;
 use super::jaws_scene::{corner, jawed};
-use super::reach_scene::{ask, bar_of, cut, deepest, held, not_said_held, step_says, Far, Lies, HELD, LONG, OUTS};
+use super::reach_scene::{ask, bar_of, cut, deepest, free, not_said_held, step_says, Far, Lies, OUTS};
 use super::run::turned_bar;
 use super::second_chuck::in_second;
 use super::slant::facing;
@@ -24,27 +24,27 @@ const OFF: f64 = 6.0;
 /// is deeper `may` be cut. With jaws typed what is kept is square, and nothing is
 /// exempt.
 fn as_the_steps_are(lies: Lies, far: Far, on: Option<HeldOn>) {
-    let (held, mut seen) = (held(on), [0; 3]);
+    let mut seen = [0; 3];
     for out in OUTS {
         let p = bar_of(lies, far, on, out);
         let got = reach(&p, &ask(&p, lies.degrees())).unwrap();
         let what = format!("{lies:?} {far:?} {on:?} {out}");
         assert_eq!((&got.refused, got.stick_out), (&None, Some(out)), "{what}");
         assert_eq!(got.axis_depth, lies.axis(), "{what}");
-        let end = LONG - if far == Far::Chuck { held[1] } else { 0.0 };
-        assert_eq!((got.stretches[0].from, got.stretches.last().unwrap().to), (held[0], end), "{what}");
+        let end = free(&p);
+        assert_eq!((got.stretches[0].from, got.stretches.last().unwrap().to), (0.0, end), "{what}");
         assert!(got.stretches.windows(2).all(|pair| pair[0].to == pair[1].from && pair[0].from < pair[0].to), "{what}: {got:?}");
         for one in &got.stretches {
             assert_eq!((one.deepest.is_none(), one.to_the_axis.is_none()), (one.why.is_some(), one.why.is_some()), "{what}: {one:?}");
             assert!(one.deepest.is_none_or(|deep| (0.0..=lies.axis()).contains(&deep)), "{what}: {one:?}");
         }
-        let mut x = held[0] - 3.0;
+        let mut x = -3.0;
         while x < end + 2.0 {
             let way = [x, x + 1.3];
             let says = |depth: f64| step_says(&cut(&p, lies, way, depth));
-            let off_the_walls = way[0] >= held[0] + OFF && (far == Far::Free || way[1] <= end - OFF);
+            let off_the_walls = way[0] >= OFF && (far == Far::Free || way[1] <= end - OFF);
             let at = format!("{what} at {x}");
-            if way[0] > held[0] && way[1] < end {
+            if way[0] > 0.0 && way[1] < end {
                 assert_eq!(deepest(&got, way).is_some(), off_the_walls, "{at}: {got:?}");
             }
             if !off_the_walls {
@@ -59,7 +59,7 @@ fn as_the_steps_are(lies: Lies, far: Far, on: Option<HeldOn>) {
                     // The housing's 30 to the left, and 40 to the right.
                     let on_the_edge = |off: f64, reach: f64| off > reach && off < reach + 2.0;
                     let far_edge = far != Far::Free && on_the_edge(end - way[1], 40.0);
-                    let may = on.is_none() && (on_the_edge(way[0] - held[0], 30.0) || far_edge);
+                    let may = on.is_none() && (on_the_edge(way[0], 30.0) || far_edge);
                     assert!(may || !says(deep + 0.1).is_empty(), "{at}: {deep}");
                     seen[1] += 1;
                 } else {
@@ -106,7 +106,7 @@ fn the_stretches_are_the_jaws_as_the_housing_comes_over_them() {
     let p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), out);
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
     let deep = |past: f64| (((8.01 + out + 6.0 - 2.0 - corner(22.015, past)) * 100.0).floor() / 100.0).min(8.01);
-    let end = LONG - HELD[1];
+    let end = free(&p);
     // Those that reach as deep, one after the other, are one here.
     let mut as_deep: Vec<(f64, f64, Option<f64>)> = Vec::new();
     for one in &got.stretches {
@@ -116,7 +116,7 @@ fn the_stretches_are_the_jaws_as_the_housing_comes_over_them() {
         }
     }
     let over = Some(deep(22.0));
-    assert_eq!(as_deep, [(12.0, 18.0, None), (18.0, 28.999, over), (28.999, end - 26.999, Some(8.01)), (end - 26.999, end - 6.0, over), (end - 6.0, end, None)]);
+    assert_eq!(as_deep, [(0.0, 6.0, None), (6.0, 16.999, over), (16.999, end - 26.999, Some(8.01)), (end - 26.999, end - 6.0, over), (end - 6.0, end, None)]);
 }
 
 /// How far the bit is said to have to stick out for the axis is what a step
@@ -148,12 +148,11 @@ fn at_a_slant_a_facing_goes_as_deep_as_the_shallowest_stretch() {
     for degrees in [30.0, 101.5, 247.5] {
         let at = |depth: f64, out: f64| {
             let mut p = turned_bar(vec![to("t", degrees), facing("f", depth)]);
-            p.design.as_mut().unwrap().width = LONG;
-            p.base.held.bar_mut().unwrap().in_chuck = Some(HELD[0]);
+            p.design.as_mut().unwrap().width = 148.0;
             (p.tools[0].flute_length, p.tools[0].length) = (None, Some(10.0 + out));
             over_the_bit(&mut p, 3.0, 6.0, 3.0);
             p.machine.min_grip = Some(10.0);
-            let p = jawed(typed(in_second(p, HELD[1]), [None, Some(30.0), Some(40.0)]), HeldOn::Tip);
+            let p = jawed(typed(in_second(p, 9.0), [None, Some(30.0), Some(40.0)]), HeldOn::Tip);
             p.validate().unwrap();
             p
         };
@@ -193,7 +192,7 @@ fn a_bar_no_step_is_cut_on_has_its_line_and_no_stretch() {
     let p = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 30.0);
     let mut turned = p.clone();
     turned.base.held.bar_mut().unwrap().held_on = HeldOn::Outermost;
-    for (p, line) in [(not_said_held(&p), IN_CHUCK), (turned, NO_SUCH_FACE)] {
+    for (p, line) in [(not_said_held(&p), LENGTH_NOT_SAID), (turned, NO_SUCH_FACE)] {
         for stick_out in [None, Some(200.0)] {
             let got = reach(&p, &ReachAsk { stick_out, ..ask(&p, 0.0) }).unwrap();
             assert_eq!((got.refused.as_deref(), got.stretches.len(), got.to_the_axis), (Some(line), 0, None));
@@ -260,7 +259,7 @@ fn with_no_length_typed_nothing_bounds_the_stick_out() {
 fn where_the_way_to_the_back_is_too_low_no_tool_goes() {
     let p = bar_of(Lies::Flat, Far::Free, Some(HeldOn::Tip), corner(22.015, 22.0) + 2.0 - 6.0 - 28.427 - 0.1);
     let got = reach(&p, &ask(&p, 0.0)).unwrap();
-    let way = [22.0, 23.0];
+    let way = [10.0, 11.0];
     assert_eq!((deepest(&got, way), got.stretches[1].bound_by), (Some(0.0), Some(BoundBy::Housing)));
     let shallow = cut(&p, Lies::Flat, way, 0.2);
     let [why] = step_says(&shallow).try_into().unwrap();
@@ -273,7 +272,7 @@ fn where_the_way_to_the_back_is_too_low_no_tool_goes() {
 #[test]
 fn a_round_housing_is_asked_where_the_cut_is_across_the_bar() {
     let p = typed(bar_of(Lies::Flat, Far::Free, None, 20.0), [Some(60.0), None, None]);
-    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 40.0, to: 41.0, across, depth: 5.0, through: false }).unwrap().stick_out.unwrap();
+    let at = |across: Option<[f64; 2]>| at_a_spot(&p, &ask(&p, 0.0), Spot { from: 28.0, to: 29.0, across, depth: 5.0, through: false }).unwrap().stick_out.unwrap();
     let middle = at(None);
     assert_eq!(at(Some([10.0, 30.0])), middle);
     assert!(at(Some([40.0, 42.0])) < middle - 0.5, "{} {middle}", at(Some([40.0, 42.0])));

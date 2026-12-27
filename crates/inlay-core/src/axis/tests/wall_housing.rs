@@ -131,7 +131,7 @@ fn a_facing_at_a_slant_asks_for_the_housing_to_be_over_the_jaws() {
     for degrees in [30.0, 101.5, 247.5, 337.0] {
         let at = |long: f64, housing: f64| {
             let mut p = in_second(turned_bar(vec![to("t", degrees), facing("f", 2.0)]), 10.0);
-            p.base.held.bar_mut().unwrap().in_chuck = Some(HELD);
+            p = super::was::holding(p, HELD);
             (p.tools[0].flute_length, p.tools[0].length) = (None, Some(long));
             over_the_bit(&mut p, 3.0, 1.0, housing);
             p.machine.min_grip = Some(10.0);

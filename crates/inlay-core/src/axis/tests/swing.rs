@@ -20,7 +20,7 @@ fn wide(shape: BarShape, deep: f64, thick: f64, slant: f64) -> Project {
     let steps = vec![pocket("top", 0, 4.0), to("t180", 180.0), pocket("under", 0, 5.0), to("t", slant), facing("face", 0.5)];
     let mut p = round_bar(deep, vec![outline(deep)], steps);
     p.base.thickness = thick;
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(0.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape, ..Bar::default() });
     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(4.0);
     // Wide enough for a facing across the whole of a turned bar.
     p.machine.travel = [400.0, 400.0];

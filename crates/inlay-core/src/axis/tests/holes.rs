@@ -2,7 +2,7 @@
 //! files that drill them and to numbers worked out by hand. The bars, 160 long,
 //! are `reach_scene`'s, and no shape is a rectangle.
 
-use super::reach_scene::{ask, bar_of, list_says, not_said_held, Far, Lies, HELD, LONG};
+use super::reach_scene::{ask, bar_of, list_says, not_said_held, Far, Lies, free};
 use super::run::{BACK, DRAWN};
 use super::slant_tied::{drilling, held as part_held, hole as part_hole, with, PLAIN};
 use super::*;
@@ -162,7 +162,7 @@ fn another_tool_has_its_own_point() {
 #[test]
 fn a_hole_by_the_jaws_is_free_on_its_own_side_of_the_wall() {
     let base = bar_of(Lies::Flat, Far::Chuck, Some(HeldOn::Tip), 62.0);
-    let (first, second) = (HELD[0] + 6.0, LONG - HELD[1] - 6.0);
+    let (first, second) = (6.0, free(&base) - 6.0);
     for (x, long, free, whose) in [
         (first + 0.05, -12.0, true, ""),
         (first - 0.05, 12.0, false, "the chuck's jaws"),
@@ -231,7 +231,7 @@ fn a_bar_no_step_is_cut_on_has_its_holes() {
     let p = not_said_held(&p);
     assert_eq!(the_hole(&p), place);
     let why = build(&p, "cut", Part::Pocket).unwrap_err();
-    assert_eq!(why, [IN_CHUCK]);
+    assert_eq!(why, [LENGTH_NOT_SAID]);
     assert_eq!(said(&p), why);
 }
 

@@ -99,10 +99,10 @@ fn moves_are_said_alike(p: &Project, seed: u64) {
 fn held_alike(shape: BarShape, degrees: f64) -> Project {
     let (deep, thick) = if shape == BarShape::Round { (52.0, 52.0) } else { (50.0, 41.0) };
     let mut p = round_bar(deep, vec![from_x(20.0)], vec![to("t", degrees)]);
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(10.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape, ..Bar::default() });
     p.base.thickness = thick;
     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(24.0);
-    in_second(p, 10.0)
+    super::was::holding(in_second(p, 10.0), 10.0)
 }
 
 #[test]

@@ -145,11 +145,11 @@ fn through_and_not_through_are_not_the_same() {
 #[test]
 fn what_only_the_whole_depth_asks_is_said() {
     let long = bar_of(Lies::Flat, Far::Chuck, TIP, 62.0);
-    let p = drilled(&long, Lies::Flat, triangle([24.0, 18.0], 9.0), serde_json::json!({}), bit(62.0));
+    let p = drilled(&long, Lies::Flat, triangle([12.0, 18.0], 9.0), serde_json::json!({}), bit(62.0));
     let needs = at_a_hole(&p, &ask(&p, 0.0), &the_hole(&p)).unwrap().stick_out.unwrap();
     for (out, refused) in [(needs, false), (needs - 0.5, true)] {
         let base = bar_of(Lies::Flat, Far::Chuck, TIP, out);
-        let p = drilled(&base, Lies::Flat, triangle([24.0, 18.0], 9.0), serde_json::json!({}), bit(out));
+        let p = drilled(&base, Lies::Flat, triangle([12.0, 18.0], 9.0), serde_json::json!({}), bit(out));
         let (hole, ask) = (the_hole(&p).spot, ask(&p, 0.0));
         let short = at_a_spot(&p, &ask, Spot { through: false, depth: 16.019, ..hole }).unwrap();
         assert!(short.refused.is_empty(), "{short:?}");

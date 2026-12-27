@@ -50,7 +50,7 @@ fn both(entries: Vec<Entry>) -> (Project, Project) {
 /// The same of a board of its own, on the bed with no step yet.
 fn both_of(mut bed: Project, entries: Vec<Entry>) -> (Project, Project) {
     let mut axis = bed.clone();
-    axis.base.held = Held::Axis(Bar { in_chuck: Some(1.0), ..Bar::default() });
+    axis.base.held = Held::Axis(Bar::default());
     axis.machine.axis = Some(crate::axis::tests::typed());
     (axis.machine.holder_diameter, axis.machine.holder_height, axis.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     let mut at = 0;

@@ -63,6 +63,9 @@ fn a_file_with_the_height_is_read_as_one_without() {
         let (never, gcode) = (project_from_file_json(&plain.to_string()).unwrap(), file_of(&p));
         for (version, height) in [(PROJECT_FORMAT_VERSION, json!(81.0)), (28, json!(1.0)), (25, json!(120.0)), (PROJECT_FORMAT_VERSION, json!(-3)), (PROJECT_FORMAT_VERSION, json!("81")), (28, json!([1])), (28, Value::Null)] {
             let mut old = plain.clone();
+            if version < PROJECT_FORMAT_VERSION {
+                super::was::as_older_files_say_it(&mut old, 0.0, 0.0);
+            }
             old["formatVersion"] = json!(version);
             old["project"]["machine"]["axis"]["axisBelowTop"] = height.clone();
             let read = project_from_file_json(&old.to_string()).unwrap();
@@ -98,10 +101,10 @@ fn what_holds_the_bar_is_kept_off_with_no_height_typed() {
     with_walls(|| {
         for lies in [Lies::Flat, Lies::OnEdge, Lies::Round] {
             for (far, held, beside, past, what) in [
-                (Far::Free, None, [20.0, 24.0], [14.0, 18.0], "the chuck's jaws"),
-                (Far::Tailstock, None, [146.0, 150.0], [153.0, 157.0], "the tailstock"),
-                (Far::Chuck, None, [137.0, 141.0], [144.0, 148.0], "the second chuck's jaws"),
-                (Far::Chuck, Some(HeldOn::Tip), [20.0, 24.0], [14.0, 18.0], "the chuck's jaws"),
+                (Far::Free, None, [8.0, 12.0], [2.0, 6.0], "the chuck's jaws"),
+                (Far::Tailstock, None, [134.0, 138.0], [141.0, 145.0], "the tailstock"),
+                (Far::Chuck, None, [125.0, 129.0], [132.0, 136.0], "the second chuck's jaws"),
+                (Far::Chuck, Some(HeldOn::Tip), [8.0, 12.0], [2.0, 6.0], "the chuck's jaws"),
             ] {
                 let at = |out: f64, way: [f64; 2]| step_says(&cut(&bar_of(lies, far, held, out), lies, way, lies.axis() - 7.0));
                 let [why] = at(8.0, beside).try_into().unwrap();

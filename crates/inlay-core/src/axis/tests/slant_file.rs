@@ -21,7 +21,7 @@ const SAFE: f64 = 3.0;
 /// none of the bar.
 fn faced(degrees: f64) -> Project {
     let mut p = turned_bar(vec![pocket("top", DRAWN, 4.0), to("t", degrees), facing("f", 1.0)]);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     for step in &mut p.steps {
@@ -119,8 +119,7 @@ fn drawn(degrees: f64, from: f64, to: f64) -> f64 {
 #[test]
 fn what_the_jaws_hold_is_the_bar_and_not_the_box_round_it() {
     let _open = no_walls();
-    let mut p = turned_bar(Vec::new());
-    p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), ..Bar::default() });
+    let mut p = super::was::holding(turned_bar(Vec::new()), 15.0);
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     let mut tool = p.tools[0].clone();
@@ -134,7 +133,7 @@ fn what_the_jaws_hold_is_the_bar_and_not_the_box_round_it() {
         let places = Places::lying(&p, lying).unwrap().unwrap();
         let cuts = |u: f64, over: f64| {
             let at = |x: f64| [x, u + wide / 2.0, over - high / 2.0];
-            let moves = [Segment { from: at(8.0), to: at(9.0), rapid: false, feed: 600.0, tool: 1, rpm: 12000, line: 1, turns: None }];
+            let moves = [Segment { from: at(-7.0), to: at(-6.0), rapid: false, feed: 600.0, tool: 1, rpm: 12000, line: 1, turns: None }];
             !places.too_near(&moves, &tools).is_empty()
         };
         for k in -20..=20 {

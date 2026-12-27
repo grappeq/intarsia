@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use super::{round_along, Outline};
-use crate::axis::{far_end_held, Tips};
+use crate::axis::{far_end_held, JawsGrip};
 use crate::model::Triangle;
 use crate::project::{PlacedModel, Project};
 use crate::views::{size_of, Shape};
@@ -21,7 +21,7 @@ const ON_THE_BED: &str = "The stock is held on the bed: a part is turned on the 
 pub struct TurnedOutline {
     /// Why there is none, in words; the rest is then empty.
     pub error: Option<String>,
-    /// Where the part's low end lies along the bar, from the bar's end in the chuck.
+    /// Where the part's low end lies along the bar, from the jaws' tips.
     pub low: f64,
     pub length: f64,
     /// From the low end up: how far from it, and how far from the axis. A shoulder is two
@@ -41,15 +41,17 @@ pub struct NotRound {
     pub to: f64,
 }
 
-/// The bar a part is turned from, along it from its end in the chuck.
+/// The bar a part is turned from, along it from the first chuck's jaws' tips: what is
+/// free of it, `length` long.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BarSeen {
     pub length: f64,
     /// The circle it sweeps as it turns, from the axis.
     pub reaches: f64,
-    /// Where the jaws end: 0 where how much of the bar is in them is not said.
-    pub jaws: f64,
+    /// How far the bar goes on in each chuck's jaws, past its two ends: to draw, and no
+    /// part of the stock.
+    pub jaws_grip: JawsGrip,
     /// Whether anything holds its far end.
     pub far_held: bool,
 }
@@ -60,7 +62,7 @@ pub fn turned_outline(project: &Project, placed: &PlacedModel, triangles: &[Tria
 }
 
 fn made(project: &Project, placed: &PlacedModel, triangles: &[Triangle]) -> Result<TurnedOutline, String> {
-    let (Some(tips), Some(shape)) = (Tips::of(project), Shape::of(project)) else {
+    let Some(shape) = Shape::of(project).filter(|_| project.base.held.on_axis()) else {
         return Err(ON_THE_BED.to_string());
     };
     placed.validate()?;
@@ -82,7 +84,7 @@ fn made(project: &Project, placed: &PlacedModel, triangles: &[Triangle]) -> Resu
             .filter(|one| !one.round && one.to - one.from > SHORT)
             .map(|one| NotRound { from: from_low(one.from), to: from_low(one.to) })
             .collect(),
-        bar: BarSeen { length: written(long), reaches: written(shape.swept() / 2.0), jaws: written(tips.free_from()), far_held: far_end_held(project) },
+        bar: BarSeen { length: written(long), reaches: written(shape.swept() / 2.0), jaws_grip: JawsGrip::of(project), far_held: far_end_held(project) },
     })
 }
 

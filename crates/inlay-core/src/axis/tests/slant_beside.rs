@@ -123,7 +123,7 @@ fn a_ring_beside_a_part_with_its_shapes_there_ends_at_it() {
         let outlines: Vec<_> = p.design.as_ref().unwrap().regions.iter().filter(|r| r.id >= 200 && r.feature.as_ref().unwrap().kind == FeatureKind::Outline).collect();
         let [outline] = outlines.as_slice() else { panic!("{way:?}") };
         let seen = WIDE[1] * 0.75f64.sqrt() + WIDE[2] / 2.0;
-        let there = Region::new(outline.outer.iter().map(|p| [p[0] + 34.0, p[1] - seen / 2.0]).collect());
+        let there = Region::new(outline.outer.iter().map(|p| [p[0] + 44.0, p[1] - seen / 2.0]).collect());
         let front = there.outer.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
         assert!(way.turn != 0.0 || (front - front_of(way)).abs() < 0.01, "{front}");
         let (mut into, mut at_it) = (false, false);

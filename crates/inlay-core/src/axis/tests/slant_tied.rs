@@ -77,7 +77,7 @@ impl Way {
         let q = spun([q[0] - low[0], q[1] - low[1], q[2] - low[2]], self.turn);
         let (x, y, z) = (q[0] - least(&round, 0) + self.at[0], q[1] - least(&round, 1) + self.at[1], q[2] + self.lift);
         let (y, z) = (y - deep / 2.0, z - thick / 2.0);
-        [x + 34.0, y * c - z * s, y * s + z * c]
+        [x + 44.0, y * c - z * s, y * s + z * c]
     }
 }
 
@@ -192,12 +192,12 @@ pub(super) const FLOOR: P3 = [HOLE[0], HOLE[1], BOX[2] - HOLE[3]];
 /// By hand, at 30 on the rectangular bar, with c = cos 30: the box's corner
 /// is 13 in front of the middle and 1 under it, at -13c + 0.5 across and
 /// -6.5 - c up. The hole is 13, 7 on from there, its floor 3.5 up. X is 20 +
-/// 13 and the 34 the bar's end is from X0.
+/// 13 and the 44 the jaws' tips are from X0.
 #[test]
 fn the_hand_worked_place_of_the_hole() {
     let c = 0.75f64.sqrt();
     let got = PLAIN.in_the_file(FLOOR, BAR);
-    for (got, want) in got.into_iter().zip([67.0, -13.0 * c + 7.5, -3.0 - c]) {
+    for (got, want) in got.into_iter().zip([77.0, -13.0 * c + 7.5, -3.0 - c]) {
         assert!((got - want).abs() < 1e-9, "{got} {want}");
     }
     assert!((got[1] + 3.758).abs() < 1e-3 && (got[2] + 3.866).abs() < 1e-3);

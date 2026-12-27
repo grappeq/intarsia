@@ -19,7 +19,7 @@ pub(super) fn stems(scene: &Scene) -> Vec<String> {
 pub(super) const THICK: &str = "9.6";
 
 pub(super) fn into(name: &str, thick: &str) -> String {
-    format!("This step cuts into the stem that \"{name}\" above leaves, {thick} mm thick at 20 mm from the bar's end in the chuck: only that stem drives the part. Keep this step clear of it.")
+    format!("This step cuts into the stem that \"{name}\" above leaves, {thick} mm thick at 20 mm from the jaws' tips: only that stem drives the part. Keep this step clear of it.")
 }
 
 fn with(name: &str, tool: &str, change: impl Fn(&mut Lathe)) -> Step {

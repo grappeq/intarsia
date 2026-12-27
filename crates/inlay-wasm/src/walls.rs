@@ -20,7 +20,6 @@ fn said(project: &Value) -> Value {
 fn a_pocket_over_the_jaws_is_refused_through_the_call_the_page_makes() {
     let mut project = on_axis();
     project["steps"] = json!([project["steps"][0].clone()]);
-    project["base"]["inChuck"] = json!(0.0);
     let axis = &mut project["machine"]["axis"];
     (axis["chuckDiameter"], axis["tailstockDiameter"]) = (json!(4.0), json!(4.0));
     (project["machine"]["holderDiameter"], project["machine"]["spindleDiameter"]) = (json!(3.0), json!(3.0));

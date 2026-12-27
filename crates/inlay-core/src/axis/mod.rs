@@ -3,7 +3,7 @@
 //! `docs/design/setups-plan.md`).
 //!
 //! The material is held on the bed or on the axis ([`Held`], `base.held`).
-//! On the axis it is a bar along X, its low end in the chuck
+//! On the axis it is a bar along X, the material between the jaws alone
 //! ([`Bar`]), and a turn says the angle it is turned to
 //! ([`Angle`], [`crate::turn::Turn::to`]), not a turn by hand. What the
 //! machine's module measures is kept with the machine ([`MachineAxis`]) and
@@ -20,7 +20,8 @@
 //! ([`not_given_out`]); every other is, as the bed's are.
 //!
 //! Where along the bar what holds it ends is said in one place ([`Tips`]), which
-//! alone reads how much of it is in the jaws.
+//! alone reads how it is held: X 0 is the jaws' tips. What the jaws take in past
+//! those is worked out from them ([`JawsGrip`]), and is no stock.
 //!
 //! The chucks' jaws are a staircase ([`Jaws`]) and stand on the bar as the
 //! face says that holds it ([`Set`]): the spindle's housing is kept above them
@@ -44,11 +45,14 @@ mod air;
 mod angle;
 mod angles;
 mod before_defaults;
+mod between_the_jaws;
 mod crossings;
 mod crown;
 mod directions;
 mod far_end;
 mod free_stretch;
+mod goes_on;
+mod grips;
 mod held;
 mod holes;
 mod housing_over;
@@ -80,13 +84,16 @@ pub(crate) use air::runs_in_air;
 pub use angle::Angle;
 pub use angles::{step_angles, StepAngle};
 pub use before_defaults::measured_defaults;
+pub use between_the_jaws::between_the_jaws;
 pub(crate) use crown::crown_said;
 pub use crown::FROM_THE_CROWN;
 pub use directions::MANY_DIRECTIONS;
 pub(crate) use directions::warn_of_many;
-pub use far_end::{FarEnd, IN_FAR_CHUCK, NOT_IN_SECOND_CHUCK, NO_FAR_END};
+pub use far_end::{FarEnd, NOT_IN_SECOND_CHUCK, NO_FAR_END, ON_A_TAILSTOCK};
 pub(crate) use free_stretch::FreeStretch;
-pub use held::{Bar, BarShape, Held};
+pub(crate) use goes_on::WholeStock;
+pub use grips::JawsGrip;
+pub use held::{Bar, BarShape, Held, SetUpOn};
 pub use holes::{as_the_step, drilled_on_bar, HoleOnBar};
 pub(crate) use housing_over::HousingOver;
 pub use in_file::InFile;
@@ -108,7 +115,7 @@ pub use tips::Tips;
 pub use reach::{at_a_hole, at_a_spot, reach, AtSpot, Reach, ReachAsk, ReachStretch, Spot};
 pub use reach_bounds::BoundBy;
 pub use refused::{refusal, takes, validate};
-pub use refused::{BY_HAND_ON_AXIS, FINISH, INLAY, IN_CHUCK, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
+pub use refused::{BY_HAND_ON_AXIS, FINISH, INLAY, LENGTH_NOT_SAID, LOCATING, MEASURED, TO_ON_BED, UNDER_BY_HAND, UNDER_TO};
 pub(crate) use round_tabs::RoundTabs;
 pub use words::{BEFORE_RUN, CLEAR_LEVELLING, INTO_AIR, KEEP_A0, NEWER_FIRMWARE, NOTHING_TO_RUN, SET_A0, SET_A0_ROUND, SOFT_LIMITS, SPINDLE_AT_BACK, STRAIGHT_BACK, TICK_Z_PROBE, TYPE_ORIGIN};
 pub(crate) use words::{before_run, before_run_first, before_run_of, header, is_before_run, is_first_cut, true_of_the_bar, with_firmware};

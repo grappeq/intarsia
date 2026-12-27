@@ -38,7 +38,7 @@ fn the_usual_way_in_the_page_has_each_stretch_and_its_reading() {
     let want = [(json!(0.0), json!(8.0), 18.68), (json!(8.0), json!(15.0), 25.5), (json!(15.0), json!(20.0), 34.37), (json!(20.0), Value::Null, 34.37)];
     assert_eq!(stretches(&got["chuck"]), want);
     // A second chuck has the same jaws, and a body of its own.
-    (project["base"]["tailstock"], project["base"]["inFarChuck"]) = (json!(true), json!(4.0));
+    project["base"]["farEnd"] = json!("chuck");
     (project["machine"]["axis"]["farEnd"], project["machine"]["axis"]["farChuckDiameter"]) = (json!("chuck"), json!(90.0));
     let got = on(&project);
     assert_eq!(stretches(&got["chuck"]), want);

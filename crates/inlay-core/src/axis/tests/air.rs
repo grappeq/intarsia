@@ -18,7 +18,6 @@ fn listed(steps: Vec<Step>) -> Project {
 }
 
 fn free(mut p: Project) -> Project {
-    p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     p.validate().unwrap();

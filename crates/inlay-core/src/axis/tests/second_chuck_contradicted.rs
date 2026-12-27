@@ -1,14 +1,15 @@
-//! A bar that says how much of it is in a second chuck, and whose far end is
-//! not said to be held or whose machine has no second chuck there: read, and
+//! A bar set up on something the machine does not have at its far end: read, and
 //! no step of it that cuts is built, since nothing would be kept off jaws that
 //! may be there all the same. With a second chuck on the machine a far end not
-//! said to be held has a line of its own (`second_chuck_not_held`). The round bar is 60 long and 30 across, 2 mm of
-//! it in the chuck, with a shape that is no rectangle from 45 to its far end.
+//! said to be held has a line of its own (`second_chuck_not_held`). The round bar
+//! is 60 long and 30 across, with a shape that is no rectangle from 45 to its far
+//! end. (A bar from before version 32 could contradict itself: `between_the_jaws`.)
 
 use super::places::{from_x, pocketed, SIDES};
 use super::round::round_bar;
 use super::run::{all_round, turned_bar};
 use super::slant::facing;
+use super::was::{shorten, Far};
 use super::words::whole;
 use super::*;
 use crate::build::{build, join_at, Part};
@@ -17,23 +18,19 @@ use crate::timeline::timeline;
 use crate::turn::refusals;
 use crate::turn::tests::edges::SIZE;
 
-const NOT_HELD: &str = "The bar says 10 mm of it are in a second chuck, and its far end is not said to be held: say it is held, or clear the 10 mm said of the second chuck. No step is cut on the axis until then.";
-const ON_TAILSTOCK: &str = "The bar says 10 mm of it are in a second chuck, and the machine's settings have a tailstock at the far end of the 4th axis: put one of the two right. No step is cut on the axis until then.";
-const ON_NOTHING: &str = "The bar says 10 mm of it are in a second chuck, and the machine's settings have nothing at the far end of the 4th axis: put one of the two right. No step is cut on the axis until then.";
+const ON_TAILSTOCK: &str = "The bar was set up in a second chuck, and the machine's settings have a tailstock at the far end of the 4th axis: pick again what holds the bar's far end, or put the machine's settings right. No step is cut on the axis until then.";
+const ON_NOTHING: &str = "The bar was set up in a second chuck, and the machine's settings have nothing at the far end of the 4th axis: pick again what holds the bar's far end, or put the machine's settings right. No step is cut on the axis until then.";
 
-/// What a machine without a second chuck may have there.
-const HAS: [Option<FarEnd>; 3] = [None, Some(FarEnd::Tailstock), Some(FarEnd::Nothing)];
-
-/// `p` on a machine that has `has` at the far end, None not said, its bar's
-/// far end `held` or not and `holds` of it in a second chuck, which sweeps 50.
-pub(super) fn said_of(mut p: Project, has: Option<FarEnd>, held: bool, holds: Option<f64>) -> Project {
+/// `p` on a machine that has `has` at the far end, None not said, its bar's far
+/// end held so: `holds` more of it than before in a second chuck, which sweeps 50.
+pub(super) fn said_of(mut p: Project, has: Option<FarEnd>, far: Far) -> Project {
     let axis = p.machine.axis.as_mut().unwrap();
     axis.far_end = has;
     if has == Some(FarEnd::Chuck) {
         axis.far_chuck_diameter = Some(50.0);
     }
-    let bar = p.base.held.bar_mut().unwrap();
-    (bar.tailstock, bar.in_far_chuck) = (held, holds);
+    p.base.held.bar_mut().unwrap().far_end = far.set_up_on();
+    shorten(&mut p, 0.0, far.holds());
     p.validate().unwrap();
     p
 }
@@ -58,104 +55,86 @@ pub(super) fn is_refused(p: &Project, line: &str) {
 }
 
 #[test]
-fn a_stretch_in_a_second_chuck_with_the_far_end_free_gives_no_file() {
-    for has in HAS {
-        is_refused(&said_of(round(60.0), has, false, Some(10.0)), NOT_HELD);
-    }
-}
-
-#[test]
-fn a_stretch_in_a_second_chuck_the_machine_does_not_have_gives_no_file() {
+fn a_bar_set_up_in_a_second_chuck_the_machine_does_not_have_gives_no_file() {
     for (has, line) in [(None, ON_TAILSTOCK), (Some(FarEnd::Tailstock), ON_TAILSTOCK), (Some(FarEnd::Nothing), ON_NOTHING)] {
-        is_refused(&said_of(round(60.0), has, true, Some(10.0)), line);
+        for holds in [10.0, 0.0] {
+            is_refused(&said_of(round(60.0), has, Far::Chuck(holds)), line);
+        }
     }
 }
 
-/// 0 is said too: the bar's far end is then between the jaws' tips.
+/// A machine that has been given a second chuck since: the length between its jaws
+/// was never said.
 #[test]
-fn none_of_the_bar_in_a_second_chuck_is_said_of_one_all_the_same() {
-    for (has, held, line) in [(Some(FarEnd::Nothing), false, NOT_HELD), (None, true, ON_TAILSTOCK), (Some(FarEnd::Nothing), true, ON_NOTHING)] {
-        is_refused(&said_of(round(60.0), has, held, Some(0.0)), &line.replace("10 mm", "0 mm"));
-    }
+fn a_bar_set_up_on_a_tailstock_the_machine_no_longer_has_gives_no_file() {
+    is_refused(&said_of(round(30.0), Some(FarEnd::Chuck), Far::Tailstock), ON_A_TAILSTOCK);
+    is_refused(&said_of(round(30.0), Some(FarEnd::Nothing), Far::Tailstock), NO_FAR_END);
 }
 
 /// At every quarter angle and at a slant, and where files already made are
 /// joined.
 #[test]
-fn a_step_at_any_angle_is_refused_where_the_bar_contradicts_itself() {
+fn a_step_at_any_angle_is_refused_where_the_bar_and_the_machine_do_not_agree() {
     let mut steps = all_round();
     steps.extend([to("t30", 30.0), facing("face", 0.2)]);
     let p = turned_bar(steps);
     let file = build(&p, "top", Part::Pocket).unwrap();
-    for (has, held, line) in [(Some(FarEnd::Nothing), false, NOT_HELD), (None, true, ON_TAILSTOCK), (Some(FarEnd::Nothing), true, ON_NOTHING)] {
-        let p = said_of(p.clone(), has, held, Some(10.0));
+    for (has, far, line) in [
+        (None, Far::Chuck(10.0), ON_TAILSTOCK),
+        (Some(FarEnd::Nothing), Far::Chuck(10.0), ON_NOTHING),
+        (Some(FarEnd::Nothing), Far::Tailstock, NO_FAR_END),
+        (Some(FarEnd::Chuck), Far::Tailstock, ON_A_TAILSTOCK),
+    ] {
+        let p = said_of(p.clone(), has, far);
         is_refused(&p, line);
         assert_eq!(join_at(&p, &[("top", &file)], &[0], 0, "stock").unwrap_err(), [line]);
         assert_eq!(Places::of(&p, SIZE), Err(line.to_string()));
     }
 }
 
-/// The one refusal a step has at a time: how much
-/// is in the chuck, the contradiction, and how far its chucks reach.
+/// The one refusal a step has at a time: how long the bar is between the jaws, what
+/// it was set up on, and how far its chucks reach.
 #[test]
-fn the_contradiction_stands_after_what_is_in_the_chuck_and_before_the_sweep() {
-    let mut p = said_of(round(60.0), Some(FarEnd::Nothing), true, Some(10.0));
-    p.base.held.bar_mut().unwrap().in_chuck = None;
+fn it_stands_after_the_length_and_before_the_sweep() {
+    let mut p = said_of(round(60.0), Some(FarEnd::Nothing), Far::Chuck(10.0));
+    p.base.held.bar_mut().unwrap().length_not_said = true;
     let why = |p: &Project| refusal(p, 0).unwrap();
-    assert_eq!(why(&p), IN_CHUCK);
-    p.base.held.bar_mut().unwrap().in_chuck = Some(2.0);
-    p.base.held.bar_mut().unwrap().tailstock = false;
-    assert_eq!(why(&p), NOT_HELD);
-    p.base.held.bar_mut().unwrap().tailstock = true;
+    assert_eq!(why(&p), LENGTH_NOT_SAID);
+    p.base.held.bar_mut().unwrap().length_not_said = false;
     assert_eq!(why(&p), ON_NOTHING);
-    p.base.held.bar_mut().unwrap().in_far_chuck = None;
+    p.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Tailstock);
     assert_eq!(why(&p), NO_FAR_END);
     p.machine.axis.as_mut().unwrap().far_end = Some(FarEnd::Chuck);
-    assert_eq!(why(&p), IN_FAR_CHUCK);
-    p.base.held.bar_mut().unwrap().in_far_chuck = Some(10.0);
+    assert_eq!(why(&p), ON_A_TAILSTOCK);
+    p.base.held.bar_mut().unwrap().far_end = Some(SetUpOn::Chuck);
     assert_eq!(why(&p), jaws_words::NO_FAR_SWEEP);
     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(50.0);
     assert_eq!(refusal(&p, 0), None);
 }
 
-/// Where the bar and the machine agree it is built as it was, the same file
-/// twice, and is held off the jaws.
+/// Where the bar and the machine agree it is built, the same file twice, and is
+/// held off the jaws.
 #[test]
 fn a_bar_said_to_be_held_in_a_second_chuck_the_machine_has_is_built() {
-    let p = |x: f64| said_of(round(x), Some(FarEnd::Chuck), true, Some(10.0));
-    let text = || build(&p(48.0), "cut", Part::Pocket).unwrap().gcode;
+    let p = |x: f64| said_of(round(x), Some(FarEnd::Chuck), Far::Chuck(10.0));
+    let text = || build(&p(44.0), "cut", Part::Pocket).unwrap().gcode;
     assert_eq!(text(), text());
-    assert!(text().contains("10 mm of it in the second chuck"));
+    assert!(text().contains("Bar: round, 50 mm between the jaws"));
     let [why] = build(&p(60.0), "cut", Part::Pocket).unwrap_err().try_into().unwrap();
     assert!(why.contains("the second chuck's jaws"), "{why}");
 }
 
-/// With no stretch said, a free end and one on a tailstock give their files,
-/// what is at the far end said or not.
+/// A free end and one on a tailstock give their files, what is at the far end said
+/// or not.
 #[test]
 fn a_bar_that_says_nothing_of_a_second_chuck_is_built_as_it_was() {
-    for held in [false, true] {
-        let p = said_of(turned_bar(all_round()), None, held, None);
+    for far in [Far::Free, Far::Tailstock] {
+        let p = said_of(turned_bar(all_round()), None, far);
         let text = whole(&p).gcode;
-        assert_eq!(whole(&said_of(p, Some(FarEnd::Tailstock), held, None)).gcode, text);
+        assert_eq!(whole(&said_of(p, Some(FarEnd::Tailstock), far)).gcode, text);
         for (degrees, region) in SIDES {
-            let p = pocketed(degrees, region, from_x(25.0), held);
+            let p = pocketed(degrees, region, from_x(25.0), far == Far::Tailstock);
             build(&p, "cut", Part::Pocket).unwrap();
         }
     }
-}
-
-/// A stretch left from another machine, that with the first leaves nothing of
-/// the bar, is no reason not to read the project: its steps say it.
-#[test]
-fn a_stale_stretch_beside_a_tailstock_or_nothing_is_read() {
-    for (has, there) in [(None, "a tailstock"), (Some(FarEnd::Tailstock), "a tailstock"), (Some(FarEnd::Nothing), "nothing")] {
-        let p = said_of(round(60.0), has, true, Some(58.0));
-        is_refused(&p, &format!("The bar says 58 mm of it are in a second chuck, and the machine's settings have {there} at the far end of the 4th axis: put one of the two right. No step is cut on the axis until then."));
-    }
-    let mut p = round(60.0);
-    p.machine.axis.as_mut().unwrap().far_end = Some(FarEnd::Chuck);
-    let bar = p.base.held.bar_mut().unwrap();
-    (bar.tailstock, bar.in_far_chuck) = (true, Some(58.0));
-    assert_eq!(p.validate().unwrap_err(), "2 mm of the bar are in the chuck and 58 mm in the second chuck, and the bar is 60 mm long: nothing of it is left between them to be cut");
 }

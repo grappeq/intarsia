@@ -4,7 +4,7 @@
 //! no other move beside it, and of those of a file of several sides.
 
 use super::holder::{bit, one};
-use super::places::{from_x, name, pocketed, up_to_x, SIDES};
+use super::places::{bar_size, from_x, name, pocketed, up_to_x, SIDES};
 use super::run::{all_round, turned_bar, BACK, DRAWN, UNDER, UP};
 use super::*;
 use crate::build::{build, join_at, kept_off, Part};
@@ -39,7 +39,7 @@ fn a_housing_too_low_over_a_tailstock_is_refused_or_asks_a_longer_bit() {
     p.machine.min_grip = Some(10.0);
     let mut at = |length: Option<f64>| {
         (p.tools[0].flute_length, p.tools[0].length) = (None, length);
-        crossed_at(&p, SIZE, SIZE[0] - 10.0, UP).map_err(|why| why.concat().replace(&name(&p), "it"))
+        crossed_at(&p, bar_size(&p), bar_size(&p)[0] - 10.0, UP).map_err(|why| why.concat().replace(&name(&p), "it"))
     };
     assert_eq!(at(None), Ok((Some(17.58), None)));
     assert_eq!(at(Some(27.6)), Ok((Some(17.58), Some(17.6))));
@@ -65,7 +65,7 @@ fn over_the_axis_a_crossing_asks_the_most() {
             let axis = p.machine.axis.as_mut().unwrap();
             (axis.chuck_diameter, axis.far_chuck_diameter, axis.tailstock_diameter) = (Some(96.0), Some(83.0), Some(90.0));
             let p = super::housing_sides::typed(p, typed);
-            let places = Places::of(&p, SIZE).unwrap().unwrap();
+            let places = Places::of(&p, bar_size(&p)).unwrap().unwrap();
             let tools = [ProgramTool { number: 1, tool: p.tools[0].clone() }];
             let least = |moves: &[Segment]| {
                 let mut on = OnAxis::of(&places);
@@ -131,7 +131,7 @@ fn a_steps_file_says_no_less_than_its_crossings_ask() {
         over_the_bit(&mut p, 3.0, 2.0, 40.0);
         let axis = p.machine.axis.as_mut().unwrap();
         (axis.chuck_diameter, axis.tailstock_diameter) = (Some(90.0), Some(84.0));
-        let size = crate::turn::lies(&p)[1].size(SIZE);
+        let size = super::places::as_it_lies(&p);
         let built = build(&p, "cut", Part::Pocket).unwrap();
         let (least, most, _) = one(&built.stick_out);
         assert_eq!(most, None);
@@ -171,7 +171,7 @@ fn a_steps_file_is_held_to_its_crossings_where_no_other_move_asks() {
     for (degrees, region) in [(0.0, DRAWN), (180.0, UNDER)] {
         let p = beside_the_bar(degrees, region, 60.0);
         let built = build(&p, "cut", Part::Pocket).unwrap();
-        let places = Places::of(&p, SIZE).unwrap().unwrap();
+        let places = Places::of(&p, bar_size(&p)).unwrap().unwrap();
         assert_eq!(without_the_crossings(&p, &places, &built.interpreted.segments), None);
         assert_eq!(one(&built.stick_out), (Some(6.58), Some(50.0), true), "{degrees}");
         assert_eq!(built.gcode, build(&p, "cut", Part::Pocket).unwrap().gcode);
@@ -200,7 +200,7 @@ fn a_joined_file_is_held_to_its_crossings_where_no_other_move_asks() {
         join_at(p, &named, &[1, 3], 0, "stock").map(|joined| joined.built)
     };
     let file = join(&p, &parts).unwrap();
-    let places = Places::of(&p, SIZE).unwrap().unwrap();
+    let places = Places::of(&p, bar_size(&p)).unwrap().unwrap();
     assert_eq!(without_the_crossings(&p, &places, &file.interpreted.segments), None);
     assert_eq!(one(&file.stick_out), (Some(6.58), Some(50.0), true));
     assert_eq!(file.gcode, join(&p, &parts).unwrap().gcode);

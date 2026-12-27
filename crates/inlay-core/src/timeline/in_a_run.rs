@@ -89,7 +89,7 @@ mod tests {
     fn turned_to(degrees: f64) -> Project {
         let turn = step("t", Vec::new(), Task::Turn(Turn::to(degrees).unwrap()));
         let mut p = board(vec![turn, pocket("a", 0, 1.0)]);
-        p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+        p.base.held = Held::Axis(Bar::default());
         p.machine.axis = Some(crate::axis::tests::typed());
         (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
         p

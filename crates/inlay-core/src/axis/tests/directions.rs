@@ -11,7 +11,7 @@ use crate::timeline::{timeline, Timeline};
 fn faced_at(angles: impl IntoIterator<Item = f64>) -> Project {
     let steps = angles.into_iter().enumerate().flat_map(|(k, angle)| [to(&format!("t{k}"), angle), facing(&format!("f{k}"), 0.2)]).collect();
     let mut p = turned_bar(steps);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     let axis = p.machine.axis.as_mut().unwrap();
     (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
     // Short and thin, so that the list is quick to take through.

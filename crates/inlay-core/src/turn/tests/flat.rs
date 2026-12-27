@@ -84,7 +84,7 @@ pub(crate) fn flat_bar(part: &(Vec<Triangle>, Vec<PartFace>), faces: &[Face], an
 pub(crate) fn bar_with(part: &(Vec<Triangle>, Vec<PartFace>), placed: PlacedModel, size: [f64; 3], shape: BarShape, faces: &[Face], angles: &[f64], steps: Vec<crate::project::Step>) -> Project {
     let mut p = crate::build::tests::project();
     p.base.thickness = size[2];
-    p.base.held = Held::Axis(Bar { shape, in_chuck: Some(10.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape, ..Bar::default() });
     p.machine.axis = Some(crate::axis::tests::typed());
     (p.machine.holder_diameter, p.machine.holder_height, p.machine.spindle_diameter) = (Some(3.0), Some(20.0), Some(3.0));
     let design = p.design.as_mut().unwrap();

@@ -11,7 +11,7 @@
 //! back, where it has just been put in ([`InFile::turned`]), or between two
 //! steps of one tool with it up at that height.
 
-use super::{module_of, swept, Angle, Module, Tips, IN_CHUCK};
+use super::{module_of, swept, Angle, Module, Tips, LENGTH_NOT_SAID};
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::toolpath::Move;
@@ -23,8 +23,8 @@ const SAME_ANGLE: f64 = 0.0006;
 /// What the files of a bar on the axis hang on, of its project.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InFile {
-    /// Where the file's X0 lies along the bar, from its low end, mm. Below 0
-    /// where the jaws' face stands further from X0 than the bar is held.
+    /// Where the file's X0 lies along the bar, from the jaws' tips, mm: below 0,
+    /// as those stand further from the headstock.
     x0: f64,
     /// How far from the axis the bar reaches as it turns, mm.
     sweeps: f64,
@@ -33,13 +33,13 @@ pub struct InFile {
 
 impl InFile {
     /// Of the files of `project`, as it is or as its material lies at a
-    /// step; None on the bed. An error, in words, where how much of the bar
-    /// is in the chuck is not said: where X0 lies is then not known.
+    /// step; None on the bed. An error, in words, where how long the bar is
+    /// between the jaws is not said: nothing is built on it then.
     pub fn of(project: &Project) -> Result<Option<InFile>, String> {
         let Some(tips) = Tips::of(project) else {
             return Ok(None);
         };
-        let tips = tips.first().ok_or(IN_CHUCK)?;
+        let tips = tips.first().ok_or(LENGTH_NOT_SAID)?;
         let module = module_of(project);
         let Some(sweeps) = swept::of(project) else {
             return Ok(None);

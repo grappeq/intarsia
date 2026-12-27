@@ -8,7 +8,7 @@ mod thread;
 use self::thread::*;
 mod origin;
 use self::origin::*;
-mod golden;
+pub(crate) mod golden;
 use self::golden::*;
 mod down_to_part;
 mod reach;

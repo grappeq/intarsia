@@ -1435,11 +1435,9 @@ pub(crate) fn build_lying(
     // hair off an edge they lie on: what rounding leaves is not outside.
     let slack = if tied { 1e-6 } else { 0.0 };
     if part == Part::Pocket
-        && regions
-            .iter()
-            .flat_map(|r| r.outer.iter())
-            .chain(cut.lines.iter().flatten())
-            .any(|p| p[0] < -slack || p[1] < -slack || p[0] > width + slack || p[1] > height + slack)
+        && crate::axis::WholeStock::of(project).is_some_and(|stock| {
+            regions.iter().flat_map(|r| r.outer.iter()).chain(cut.lines.iter().flatten()).any(|p| !stock.holds(p, slack))
+        })
     {
         warnings.push(
             "Some of the shapes lie outside the stock, and the tool cuts there too. Keep clamps, stops and pins out of its way.".into(),

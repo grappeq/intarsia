@@ -2,47 +2,48 @@
 //! for the stock's and the machine's settings: worked out in
 //! `inlay_core::axis`; this only says it in JSON.
 
-use inlay_core::axis::{collet, module_of, set_on, sweeps_with, swing_warning, BarShape, FarEnd, Module, Tips};
+use inlay_core::axis::{collet, module_of, set_on, sweeps_with, swing_warning, BarShape, FarEnd, JawsGrip, Module, SetUpOn, Tips};
 use inlay_core::project::Project;
 use inlay_core::views::Shape;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 /// How the project's material is held, as `MaterialHeld` JSON:
-/// `{ held, bar?, diameter?, sweptDiameter?, swingWarning?, length?, inChuck?, sticksOut?,
-/// tailstock?, inFarChuck?, noToolGoes?, module, collet }`.
+/// `{ held, bar?, diameter?, sweptDiameter?, swingWarning?, length?, lengthNotSaid?, farEnd?,
+/// jawsGrip?, noToolGoes?, module, collet }`.
 /// `held` is `bed` or `axis`, and what is optional is there on the axis
 /// alone: `bar` the bar's shape, `rectangular` or `round`; `diameter` how far
 /// across a round one is, mm, null for a rectangular one; `sweptDiameter` how
 /// far across the circle is that the bar sweeps as it turns, mm: a round
 /// bar's diameter, a rectangular one's diagonal; `swingWarning` what is said
 /// where that is more than the module's `widestBar`, in words, as its steps
-/// warn, and null where it is not: it refuses nothing; `length` how long
-/// it is, mm, null for a project with no drawing; `inChuck` how much of it
-/// is in the chuck's jaws, mm, null where the project does not say it, which
-/// is not 0; `sticksOut` how far it sticks out of them, the length less
-/// `inChuck`, null where either is; `tailstock` whether its far end is held
-/// by what the machine has there (`module.farEnd`); `inFarChuck` how much of it
-/// is in the second chuck's jaws, mm from its far end, null where the project
-/// does not say it, which is not 0, and of no account where the far end is not
-/// in a second chuck. `diameter`, `sweptDiameter` and `length` are null for a
-/// project with no drawing.
+/// warn, and null where it is not: it refuses nothing; `length` how long it is,
+/// mm, null for a project with no drawing: the material between the jaws, from the
+/// jaws to the tailstock or out of the jaws, from X 0 at the first chuck's jaws'
+/// tips, and nothing of what they hold; `lengthNotSaid` whether that is still to be
+/// said, `length` being then the page's alone and no step cut; `farEnd` what its far
+/// end was set up on, `tailstock` or `chuck`, null where it is free, whatever the
+/// machine has there now (`module.farEnd`). `diameter`, `sweptDiameter` and `length`
+/// are null for a project with no drawing.
+///
+/// `jawsGrip` is `{ chuck, secondChuck }`, how far the bar goes on in each chuck's
+/// jaws, mm: from X 0 down, and from `length` up. It is worked out from the jaws and
+/// the way they hold it, is for drawing the bar's held ends, and is no part of the
+/// stock. Each is null where the bar is in no such chuck, and where that is not
+/// known: the machine says its chucks have no jaws, or they have no such face.
 ///
 /// `noToolGoes` is the places no tool goes, as sizes to draw, a cylinder
 /// about the axis at each end: `{ chuck: { diameter, reachesTo }, tailstock:
-/// { diameter, beginsAt } | null, secondChuck: { diameter, beginsAt, holds } |
+/// { diameter, beginsAt } | null, secondChuck: { diameter, beginsAt } |
 /// null, clearance }`, all mm. A chuck's `diameter` is what the core holds a step
 /// against: what `module` says of the chuck, or how far across the furthest
 /// corner of its jaws sweeps on this bar where it has any and that is more,
 /// to the thousandth. The chuck reaches
-/// from outside the bar's low end to `reachesTo` along the bar from that
-/// end, null where `inChuck` is; the tailstock from `beginsAt`, the bar's
-/// length, outward, and is null where the far end is on none. The
-/// second chuck reaches from `beginsAt`, where its jaws' tips lie, outward past
-/// the bar's far end; `holds` is how much of the bar its jaws hold, the bar's
-/// length less `beginsAt`, both null where `inFarChuck` is; it is null where the
-/// far end is in none. Both are null where the machine has nothing at the far
-/// end, though `tailstock` says it is held: no step that cuts is then built.
+/// from outside to `reachesTo` along the bar, its jaws' tips: X 0. The tailstock
+/// reaches from `beginsAt` outward, and so does the second chuck, from its jaws'
+/// tips: the bar's `length`, null while that is not said. Each is null where the far
+/// end is on none, and both where the machine has nothing there, though `farEnd` says
+/// it is held: no step that cuts is then built.
 /// How far any is drawn outward is the page's. `clearance` is how much a tool
 /// keeps off each.
 ///
@@ -85,8 +86,6 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
     let mut said = match held {
         None => json!({ "held": "bed" }),
         Some((bar, tips)) => {
-            // To the thousandth, as lengths are said.
-            let sticks_out = length.and_then(|long| tips.sticks_out(long)).map(|out| (out * 1000.0).round() / 1000.0);
             let shape = Shape::of(&project);
             json!({
                 "held": "axis",
@@ -101,10 +100,9 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
                 "sweptDiameter": shape.map(|shape| shape.swept()),
                 "swingWarning": swing_warning(&project),
                 "length": length,
-                "inChuck": tips.in_first(),
-                "sticksOut": sticks_out,
-                "tailstock": tips.said_held(),
-                "inFarChuck": tips.said_in_second(),
+                "lengthNotSaid": tips.length_not_said(),
+                "farEnd": tips.set_up_on().map(SetUpOn::name),
+                "jawsGrip": JawsGrip::of(&project),
             })
         }
     };
@@ -114,12 +112,10 @@ pub(crate) fn held(project_json: &str) -> Result<String, String> {
         let Module { chuck_diameter, tailstock_diameter, far_chuck_diameter, clearance, .. } = module_of(&project);
         let has = |what: FarEnd| tips.far_end() == what;
         let far = length.and_then(|long| tips.far(long));
-        // To the thousandth, as `sticksOut` is.
-        let far_tips = far.map(|far| (far * 1000.0).round() / 1000.0);
         said["noToolGoes"] = json!({
-            "chuck": { "diameter": across(chuck_diameter), "reachesTo": tips.first() },
+            "chuck": { "diameter": across(chuck_diameter), "reachesTo": Tips::FREE_FROM },
             "tailstock": has(FarEnd::Tailstock).then(|| json!({ "diameter": tailstock_diameter, "beginsAt": far })),
-            "secondChuck": has(FarEnd::Chuck).then(|| json!({ "diameter": across(far_chuck_diameter), "beginsAt": far_tips, "holds": tips.said_in_second() })),
+            "secondChuck": has(FarEnd::Chuck).then(|| json!({ "diameter": across(far_chuck_diameter), "beginsAt": far })),
             "clearance": clearance,
         });
     }

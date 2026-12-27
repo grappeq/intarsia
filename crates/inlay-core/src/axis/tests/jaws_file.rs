@@ -44,7 +44,7 @@ fn version_28_fixtures_load_and_are_what_version_27_becomes() {
         let project = project_from_file_json(v28).unwrap();
         assert_eq!(project_from_file_json(v27).unwrap(), project);
         let now = v28.replace("\"formatVersion\": 28", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
-        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&now).trim());
+        assert_eq!(project_to_file_json(&project).trim(), without_the_height(&super::was::said_from_the_tips(&now)).trim());
         for word in ["jaws\"", "\"jawsFrom\"", "\"jawsTo\"", "\"heldOn\"", "\"jawsChecked\""] {
             assert!(!v28.contains(word), "{word}");
         }
@@ -152,6 +152,9 @@ fn an_older_files_jaws_checked_is_read_past_and_its_steps_are_built() {
         for value in in_every_shape() {
             for version in [28, PROJECT_FORMAT_VERSION] {
                 let mut old = file(&p);
+                if version < PROJECT_FORMAT_VERSION {
+                    super::was::as_older_files_say_it(&mut old, 0.0, 0.0);
+                }
                 old["formatVersion"] = json!(version);
                 let never = project_from_file_json(&old.to_string()).unwrap();
                 old["project"]["base"]["jawsChecked"] = value.clone();

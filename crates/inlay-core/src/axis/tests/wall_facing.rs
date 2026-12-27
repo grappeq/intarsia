@@ -5,6 +5,7 @@
 //! 60 long, the bit 3.175 across.
 
 use super::round::round_bar;
+use super::was::holding;
 use super::second_chuck::{between_the_jaws, in_second};
 use super::slant::facing;
 use super::wall::{line, CHUCK};
@@ -32,15 +33,14 @@ enum End {
 fn faced(shape: BarShape, degrees: f64, end: End) -> Project {
     let mut p = round_bar(40.0, Vec::new(), vec![to("t", degrees), facing("f", 2.0)]);
     let bar = p.base.held.bar_mut().unwrap();
-    (bar.shape, bar.in_chuck, bar.tailstock) = (shape, Some(HELD), end == End::Tailstock);
+    (bar.shape, bar.far_end) = (shape, (end == End::Tailstock).then_some(SetUpOn::Tailstock));
     if shape == BarShape::Rectangular {
         p.base.thickness = 24.0;
     }
     if end == End::Second {
         p = in_second(p, FAR);
     }
-    p.validate().unwrap();
-    p
+    holding(p, HELD)
 }
 
 /// `p` in a collet `collet` across, 20 under a housing `housing` across, or
@@ -61,11 +61,11 @@ fn built(p: &Project) -> Built {
     build(p, "f", Part::Pocket).unwrap_or_else(|why| panic!("{why:?}"))
 }
 
-/// The least and the most X the words of a file go to, along the bar: every
+/// The least and the most X the words of a file go to, along the bar from
+/// its end `HELD` in the chuck: every
 /// move's, cut or rapid. It goes in straight lines alone.
 fn read(p: &Project, gcode: &str) -> [f64; 2] {
-    let jaws = module_of(p).jaws_face;
-    let zero = p.base.held.bar().unwrap().in_chuck.unwrap() - jaws;
+    let zero = HELD - module_of(p).jaws_face;
     let mut all = [f64::INFINITY, f64::NEG_INFINITY];
     for text in gcode.lines().filter(|line| !line.starts_with('(')) {
         assert!(!text.starts_with("G2 ") && !text.starts_with("G3 "), "{text}");
@@ -136,10 +136,10 @@ fn every_stop_and_pattern_stays_between_the_walls() {
 fn a_bar_that_is_what_is_between_the_jaws_is_faced_off_both() {
     for shape in SHAPES {
         for degrees in ANGLES {
-            let p = between_the_jaws(faced(shape, degrees, End::Free));
+            let p = between_the_jaws(holding(faced(shape, degrees, End::Free), -HELD));
             let file = built(&p);
             let [least, most] = read(&p, &file.gcode);
-            assert!((least - 3.59).abs() < 2e-3 && (most - LONG + 3.59).abs() < 2e-3, "{degrees}: {least} {most}");
+            assert!((least - HELD - 3.59).abs() < 2e-3 && (most - HELD - LONG + 3.59).abs() < 2e-3, "{degrees}: {least} {most}");
             assert!(file.warnings.contains(&"The facing stops 2 mm short of the chuck's jaws and 2 mm short of the second chuck's: no move goes over them.".to_string()), "{:?}", file.warnings);
         }
     }
@@ -202,10 +202,8 @@ fn a_stretch_too_short_to_face_is_refused_and_says_how_long_it_is() {
         for degrees in [0.0, 90.0, 30.0] {
             // A stretch `free` long from the chuck's jaws.
             let at = |end: End, free: f64| {
-                let mut p = faced(shape, degrees, end);
-                p.base.held.bar_mut().unwrap().in_chuck = Some(LONG - free - if end == End::Second { FAR } else { 0.0 });
-                p.validate().unwrap();
-                p
+                let p = faced(shape, degrees, end);
+                holding(p, LONG - free - if end == End::Second { FAR } else { 0.0 } - HELD)
             };
             let name = at(End::Free, 9.0).tools[0].name.clone();
             let two = "the chuck's jaws and the second chuck's jaws";
@@ -255,7 +253,7 @@ fn the_stock_beside_the_walls_is_left_unfaced() {
             let [before, after] = [0, 1].map(|at| stock_after(&cache, &p, at).unwrap());
             let (map, cell) = (&after.map, after.map.cell);
             let left = holder.max(3.175) / 2.0 + 2.0 - RADIUS;
-            let [low, high] = [HELD + left, LONG - FAR - left];
+            let [low, high] = [left, LONG - HELD - FAR - left];
             let (mut stood, mut cut) = (0, 0);
             for iy in 0..map.ny {
                 for ix in 0..map.nx {
@@ -328,8 +326,8 @@ fn a_facing_round_a_shape_is_not_cut_short() {
         p.steps[1].region_ids = vec![0];
         p
     };
-    let file = built(&at(HELD + 3.5875));
+    let file = built(&at(3.5875));
     assert!(file.warnings.iter().all(|line| !line.starts_with("The facing stops")));
-    let p = at(HELD + 1.0);
+    let p = at(1.0);
     assert_eq!(build(&p, "f", Part::Pocket).unwrap_err(), [line("", &p.tools[0].name, CHUCK, "3.59")]);
 }

@@ -246,7 +246,7 @@ fn no_call_says_that_a_turning_cut_was_given_to_a_flat_stock() {
     said.push(angle.map(|seen| seen.info()).unwrap_or_default());
     // On the bed the step is refused before there is a file.
     let base = project["base"].as_object_mut().unwrap();
-    base.retain(|key, _| !["held", "bar", "inChuck", "tailstock", "inFarChuck", "heldOn"].contains(&key.as_str()));
+    base.retain(|key, _| !["held", "bar", "farEnd", "heldOn"].contains(&key.as_str()));
     let bed = project_of(&project);
     assert!(by_the_list(&bed, "round").is_none());
     said.push(preview_of(&bed, "round", Part::Pocket, &parts).err().unwrap().join("\n"));
@@ -278,7 +278,7 @@ fn a_step_below_a_file_not_to_be_run_warns_in_every_call() {
     let mut round = lathe();
     round["task"]["clearingToolIds"] = json!(["stub"]);
     let mut project = turned(vec![round, part_off()]);
-    for name in ["tailstock", "inFarChuck", "heldOn"] {
+    for name in ["farEnd", "heldOn"] {
         project["base"].as_object_mut().unwrap().remove(name);
     }
     project["machine"]["holderDiameter"] = json!(5.0);

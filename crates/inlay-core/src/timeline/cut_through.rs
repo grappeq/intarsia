@@ -92,7 +92,7 @@ fn found([before, after]: [&Workpiece; 2], (segments, tools): (&[Segment], &Hash
             let x = (place[0] + place[1]) / 2.0;
             let known = |p: &SimProblem| p.kind == ProblemKind::ToAxis && segments.iter().any(|s| s.line == p.line && is_over(s, tools, x, 0.0));
             if !problems.iter().any(known) {
-                problems.push(SimProblem::new(ProblemKind::ToAxis, line(x), format!("the bar is cut through {x:.1} mm from its end in the chuck, with material on both sides of it")));
+                problems.push(SimProblem::new(ProblemKind::ToAxis, line(x), format!("the bar is cut through {x:.1} mm from the jaws' tips, with material on both sides of it")));
             }
         }
     }
@@ -114,7 +114,7 @@ fn found([before, after]: [&Workpiece; 2], (segments, tools): (&[Segment], &Hash
         let Some((column, thick)) = places.into_iter().reduce(|least, one| if one.1 < least.1 { one } else { least }) else { continue };
         let x = middle(column);
         let of = whose.as_ref().map_or_else(String::new, |name| format!(" of \"{name}\""));
-        problems.push(SimProblem::new(ProblemKind::ThinNeck, line(x), format!("the neck{of} is {thick:.2} mm thick {x:.1} mm from the bar's end in the chuck, thinner than the {} mm asked for", (neck.across * 1000.0).round() / 1000.0)));
+        problems.push(SimProblem::new(ProblemKind::ThinNeck, line(x), format!("the neck{of} is {thick:.2} mm thick {x:.1} mm from the jaws' tips, thinner than the {} mm asked for", (neck.across * 1000.0).round() / 1000.0)));
     }
 }
 

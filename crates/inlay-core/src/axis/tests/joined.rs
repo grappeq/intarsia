@@ -53,7 +53,7 @@ fn each_part_is_in_the_frame_of_its_own_side() {
             assert!(cuts(&read).len() > 10);
             assert_eq!(cuts(&read), cuts(&built.interpreted.segments), "{origin:?} {k}");
             // 2 mm in the chuck, whose jaws' face is 44 mm from X0.
-            let zero = [2.0 - 44.0, deep / 2.0, -thick / 2.0];
+            let zero = [-44.0, deep / 2.0, -thick / 2.0];
             for (text, own) in part(&joined, &raw.segments, k).iter().filter(|s| !s.rapid).zip(built.interpreted.segments.iter().filter(|s| !s.rapid)) {
                 for i in 0..3 {
                     assert!((text.to[i] + zero[i] - own.to[i]).abs() < 6e-4, "{origin:?} {k}: {text:?} {own:?} {zero:?}");

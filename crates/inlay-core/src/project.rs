@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 31;
+pub const PROJECT_FORMAT_VERSION: u32 = 32;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -48,6 +48,7 @@ const MIGRATIONS: &[Migration] = &[
     crate::axis::measured_defaults,
     crate::finish_step::migrate,
     turning_steps,
+    crate::axis::between_the_jaws,
 ];
 
 /// Version 30 to 31. A step may turn the bar in its cuts: a lathe profile
@@ -1310,7 +1311,7 @@ pub struct BaseStock {
     #[serde(default, skip_serializing_if = "WorkOrigin::is_default")]
     pub origin: WorkOrigin,
     /// How it is held: on the bed, which is left out of the file, or as a
-    /// bar on the 4th axis (`held`, `bar`, `inChuck`, `tailstock`).
+    /// bar on the 4th axis (`held`, `bar`, `farEnd`, `heldOn`).
     #[serde(flatten)]
     pub held: crate::axis::Held,
 }

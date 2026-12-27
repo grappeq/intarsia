@@ -13,6 +13,7 @@ pub(super) mod back_first;
 mod back_first_heights;
 mod crossings;
 mod back_first_read;
+mod between_the_jaws;
 mod clearance;
 mod collet;
 mod controllers_a;
@@ -22,9 +23,12 @@ mod directions;
 mod engraved;
 pub(crate) mod file;
 mod from_the_axis;
+mod goes_on;
+mod grips;
 mod holder;
 mod holes;
 mod holes_refused;
+mod housing_corners;
 mod housing_sides;
 mod in_the_jaws;
 mod in_the_jaws_shank;
@@ -97,6 +101,7 @@ mod stick_out;
 mod swing;
 mod threaded;
 mod tips;
+pub(crate) mod was;
 mod wall;
 mod wall_facing;
 mod wall_far_end;
@@ -111,11 +116,11 @@ fn to(id: &str, degrees: f64) -> Step {
     step(id, Vec::new(), Task::Turn(Turn::to(degrees).unwrap()))
 }
 
-/// The test board, 60 long, 40 deep and 6 thick, as a bar on the axis with
-/// 15 mm of it in the chuck.
+/// The test board, 60 long, 40 deep and 6 thick, as a bar on the axis, all of it
+/// out of the jaws.
 fn bar(steps: Vec<Step>) -> Project {
     let mut p = board(steps);
-    p.base.held = Held::Axis(Bar { in_chuck: Some(15.0), ..Bar::default() });
+    p.base.held = Held::Axis(Bar::default());
     p
 }
 

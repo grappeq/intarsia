@@ -92,8 +92,6 @@ fn a_file_cut_all_round_keeps_its_rapids_up() {
 fn a_file_with_slants_keeps_its_rapids_up() {
     let p = held(PLAIN, BAR);
     let mut p = with(&p, at_heights(vec![turn_to("t", 30.0), clearing(&p), drilling(&p), tied(pocket("pocket", hole(&p), 1.0)), turn_to("u", 200.0), facing("under", 1.0), turn_to("v", 90.0), facing("back", 2.0)]));
-    let bar = p.base.held.bar_mut().unwrap();
-    bar.in_chuck = Some(0.0);
     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(8.0);
     all_keep(&p, "slants");
 }

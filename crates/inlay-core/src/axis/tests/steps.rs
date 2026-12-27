@@ -65,7 +65,7 @@ fn a_list_with_both_kinds_of_turn_is_refused_by_the_step() {
     let steps = vec![pocket("a", 0, 1.0), to("t", 90.0), pocket("b", 0, 1.0), turn("h", Axis::X), pocket("c", 0, 1.0)];
     let mut on_axis = sized(bar(steps.clone()));
     // The pocket begins at 5 along the bar, clear of the jaws.
-    on_axis.base.held = Held::Axis(Bar { in_chuck: Some(2.0), ..Bar::default() });
+    on_axis.base.held = Held::Axis(Bar::default());
     let on_bed = board(steps);
     for (p, bad, words, under) in [(&on_axis, 3, BY_HAND_ON_AXIS, UNDER_BY_HAND), (&on_bed, 1, TO_ON_BED, UNDER_TO)] {
         let ran = timeline(p).unwrap();

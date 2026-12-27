@@ -11,7 +11,8 @@
 use super::holder::over_the_middle;
 use super::housing_sides::typed;
 use super::jaws_scene::jawed;
-use super::places::pocketed;
+use super::places::pocketed_from_the_tips;
+use super::was::holding;
 use super::run::{BACK, DRAWN};
 use super::second_chuck::in_second;
 use super::*;
@@ -19,13 +20,14 @@ use crate::build::{build, preview, Part};
 use crate::sim::ProblemKind;
 use crate::timeline::timeline;
 
-pub(super) const LONG: f64 = 160.0;
+/// How long the bars are, with what the chucks hold.
+const LONG: f64 = 160.0;
 /// How much of the bar each chuck holds.
-pub(super) const HELD: [f64; 2] = [12.0, 9.0];
+const HELD: [f64; 2] = [12.0, 9.0];
 
 /// How much each chuck holds with its jaws turned to `on`: the outer step lets
 /// in less.
-pub(super) fn held(on: Option<HeldOn>) -> [f64; 2] {
+fn held(on: Option<HeldOn>) -> [f64; 2] {
     if on == Some(HeldOn::Outer) { [7.5, 6.5] } else { HELD }
 }
 
@@ -70,7 +72,7 @@ impl Lies {
 /// A bar with a cut on it whose bit can stick out `out` at the most, in the
 /// jaws on the face `on`, or in chucks that sweep 60 with no jaw typed.
 pub(super) fn bar_of(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> Project {
-    let mut p = pocketed(lies.degrees(), lies.region(), over_the_middle(lies.degrees(), vec![[30.0, 3.0], [40.0, 4.0], [40.0, 11.0], [30.0, 13.0]]), false);
+    let mut p = pocketed_from_the_tips(lies.degrees(), lies.region(), over_the_middle(lies.degrees(), vec![[30.0, 3.0], [40.0, 4.0], [40.0, 11.0], [30.0, 13.0]]), false);
     let design = p.design.as_mut().unwrap();
     design.width = LONG;
     if lies == Lies::Round {
@@ -79,7 +81,7 @@ pub(super) fn bar_of(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> Proj
         design.regions.retain(|region| region.id == DRAWN);
     }
     let bar = p.base.held.bar_mut().unwrap();
-    (bar.in_chuck, bar.tailstock) = (Some(held(on)[0]), far == Far::Tailstock);
+    bar.far_end = (far == Far::Tailstock).then_some(SetUpOn::Tailstock);
     if lies == Lies::Round {
         bar.shape = BarShape::Round;
     }
@@ -96,15 +98,14 @@ pub(super) fn bar_of(lies: Lies, far: Far, on: Option<HeldOn>, out: f64) -> Proj
         Some(on) => jawed(p, on),
         None => p,
     };
-    p.validate().unwrap();
-    p
+    holding(p, held(on)[0])
 }
 
-/// `p` with how much of it is in the chuck not said, so that no step is cut on
-/// the bar, as each step then says ([`IN_CHUCK`]).
+/// `p` with its length between the jaws not said, so that no step is cut on
+/// the bar, as each step then says ([`LENGTH_NOT_SAID`]).
 pub(super) fn not_said_held(p: &Project) -> Project {
     let mut p = p.clone();
-    p.base.held.bar_mut().unwrap().in_chuck = None;
+    p.base.held.bar_mut().unwrap().length_not_said = true;
     p
 }
 
@@ -121,6 +122,11 @@ pub(super) fn cut(p: &Project, lies: Lies, [from, to]: [f64; 2], depth: f64) -> 
     let Task::Pocket { depth: typed, .. } = &mut p.steps[1].task else { panic!() };
     *typed = depth;
     p
+}
+
+/// How long the bar of `p` is free, from the jaws' tips.
+pub(super) fn free(p: &Project) -> f64 {
+    p.design.as_ref().unwrap().placed_size().0
 }
 
 pub(super) fn ask(p: &Project, degrees: f64) -> ReachAsk {

@@ -14,26 +14,48 @@ fn said(project: &Value) -> Value {
 fn how_a_bar_is_held_reaches_the_page() {
     let mut project = on_axis();
     project["design"]["width"] = json!(80.03);
-    project["base"]["inChuck"] = json!(15.01);
     let bar = said(&project);
     assert_eq!(
-        (&bar["held"], &bar["bar"], &bar["length"], &bar["inChuck"], &bar["sticksOut"], &bar["tailstock"]),
-        (&json!("axis"), &json!("rectangular"), &json!(80.03), &json!(15.01), &json!(65.02), &json!(false))
+        (&bar["held"], &bar["bar"], &bar["length"], &bar["lengthNotSaid"], &bar["farEnd"]),
+        (&json!("axis"), &json!("rectangular"), &json!(80.03), &json!(false), &Value::Null)
     );
-    // Not said is not 0: neither is how far the bar sticks out.
-    project["base"].as_object_mut().unwrap().remove("inChuck");
-    project["base"]["tailstock"] = json!(true);
+    project["base"]["lengthNotSaid"] = json!(true);
+    project["base"]["farEnd"] = json!("tailstock");
     project["base"]["bar"] = json!("round");
     let bar = said(&project);
-    assert_eq!((&bar["bar"], &bar["tailstock"]), (&json!("round"), &json!(true)));
-    assert_eq!((&bar["inChuck"], &bar["sticksOut"], &bar["length"]), (&Value::Null, &Value::Null, &json!(80.03)));
-    assert!(bar.as_object().unwrap().contains_key("inChuck"));
+    assert_eq!((&bar["bar"], &bar["farEnd"], &bar["lengthNotSaid"], &bar["length"]), (&json!("round"), &json!("tailstock"), &json!(true), &json!(80.03)));
+    // What the bar was set up on, though the machine has it no more.
+    project["machine"]["axis"]["farEnd"] = json!("chuck");
+    assert_eq!(said(&project)["farEnd"], json!("tailstock"));
     // On the bed nothing is said of a bar.
     let bed = said(&on_bed());
     let mut keys: Vec<_> = bed.as_object().unwrap().keys().cloned().collect();
     keys.sort();
     assert_eq!((keys, &bed["held"]), (["collet", "held", "module"].map(String::from).to_vec(), &json!("bed")));
     assert!(held("not json").unwrap_err().starts_with("Internal error"));
+}
+
+/// How far the jaws grip past their tips, to draw the held ends by: worked out from the
+/// jaws and the way they hold, and never a part of the bar's length.
+#[test]
+fn how_far_the_jaws_grip_reaches_the_page() {
+    let mut project = on_axis();
+    let grip = |project: &Value| {
+        let said = said(project);
+        assert_eq!(said["length"], json!(80.0));
+        said["jawsGrip"].clone()
+    };
+    assert_eq!(grip(&project), json!({ "chuck": null, "secondChuck": null }));
+    project["machine"]["axis"].as_object_mut().unwrap().remove("jaws");
+    project["machine"]["axis"]["farEnd"] = json!("chuck");
+    for (held_on, mm) in [("tip", 13.4), ("inner", 10.1), ("outer", 4.9)] {
+        project["base"]["heldOn"] = json!(held_on);
+        project["base"].as_object_mut().unwrap().remove("farEnd");
+        assert_eq!(grip(&project), json!({ "chuck": mm, "secondChuck": null }), "{held_on}");
+        project["base"]["farEnd"] = json!("chuck");
+        assert_eq!(grip(&project), json!({ "chuck": mm, "secondChuck": mm }), "{held_on}");
+    }
+    assert!(said(&on_bed()).get("jawsGrip").is_none());
 }
 
 /// The two places no tool goes, as sizes to draw: the machine's, where the
@@ -43,53 +65,44 @@ fn how_a_bar_is_held_reaches_the_page() {
 fn the_places_no_tool_goes_reach_the_page() {
     let mut project = on_axis();
     project["design"]["width"] = json!(80.03);
-    project["base"]["inChuck"] = json!(15.01);
-    let chuck = json!({ "diameter": 50.0, "reachesTo": 15.01 });
+    let chuck = json!({ "diameter": 50.0, "reachesTo": 0.0 });
     assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": null, "secondChuck": null, "clearance": 2.0 }));
-    project["base"]["tailstock"] = json!(true);
+    project["base"]["farEnd"] = json!("tailstock");
     let tailstock = json!({ "diameter": 70.0, "beginsAt": 80.03 });
     assert_eq!(said(&project)["noToolGoes"], json!({ "chuck": chuck, "tailstock": tailstock, "secondChuck": null, "clearance": 2.0 }));
-    // As typed, and where the chuck ends not said where it is not known.
+    // As typed.
     project["machine"]["axis"] = json!({ "jaws": "none", "chuckDiameter": 61.0, "tailstockDiameter": 72.5, "clearance": 3.0 });
-    project["base"].as_object_mut().unwrap().remove("inChuck");
-    let typed = json!({ "chuck": { "diameter": 61.0, "reachesTo": null }, "tailstock": { "diameter": 72.5, "beginsAt": 80.03 }, "secondChuck": null, "clearance": 3.0 });
+    let typed = json!({ "chuck": { "diameter": 61.0, "reachesTo": 0.0 }, "tailstock": { "diameter": 72.5, "beginsAt": 80.03 }, "secondChuck": null, "clearance": 3.0 });
     assert_eq!(said(&project)["noToolGoes"], typed);
     assert!(said(&on_bed()).get("noToolGoes").is_none());
 }
 
-/// A second chuck in the tailstock's place: where its jaws' tips lie and how
-/// much of the bar they hold, as wide as the first until its own is typed.
-/// Neither is there where the machine has nothing at the far end.
+/// A second chuck in the tailstock's place: where its jaws' tips lie, as wide as the
+/// first until its own is typed. Neither is there where the machine has nothing at the
+/// far end.
 #[test]
 fn a_second_chuck_reaches_the_page() {
     let mut project = on_axis();
     project["design"]["width"] = json!(80.03);
-    project["base"]["tailstock"] = json!(true);
-    project["base"]["inFarChuck"] = json!(10.01);
+    project["base"]["farEnd"] = json!("chuck");
     project["machine"]["axis"] = json!({ "farEnd": "chuck", "chuckDiameter": 61.0, "jaws": "none" });
     let bar = said(&project);
-    assert_eq!((&bar["tailstock"], &bar["inFarChuck"]), (&json!(true), &json!(10.01)));
-    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 61.0, "beginsAt": 70.02, "holds": 10.01 }));
+    assert_eq!(bar["farEnd"], json!("chuck"));
+    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 61.0, "beginsAt": 80.03 }));
     assert_eq!(bar["noToolGoes"]["tailstock"], Value::Null);
     assert_eq!(bar["module"]["farEnd"], json!({ "value": "chuck", "typed": true }));
     assert_eq!(bar["module"]["farChuckDiameter"], json!({ "value": 61.0, "typed": false }));
     project["machine"]["axis"]["farChuckDiameter"] = json!(48.5);
-    project["base"]["inFarChuck"] = json!(0.0);
     let bar = said(&project);
-    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 48.5, "beginsAt": 80.03, "holds": 0.0 }));
+    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 48.5, "beginsAt": 80.03 }));
     assert_eq!(bar["module"]["farChuckDiameter"], json!({ "value": 48.5, "typed": true }));
-    // Not said is not 0, and is there as not said.
-    project["base"].as_object_mut().unwrap().remove("inFarChuck");
-    let bar = said(&project);
-    assert_eq!(bar.get("inFarChuck"), Some(&Value::Null));
-    assert_eq!(bar["noToolGoes"]["secondChuck"], json!({ "diameter": 48.5, "beginsAt": null, "holds": null }));
     // The bar's far end free, and a machine with nothing there.
-    project["base"]["tailstock"] = json!(false);
+    project["base"].as_object_mut().unwrap().remove("farEnd");
     assert_eq!(said(&project)["noToolGoes"]["secondChuck"], Value::Null);
-    project["base"]["tailstock"] = json!(true);
+    project["base"]["farEnd"] = json!("chuck");
     project["machine"]["axis"]["farEnd"] = json!("none");
     let bar = said(&project);
-    assert_eq!((&bar["noToolGoes"]["secondChuck"], &bar["noToolGoes"]["tailstock"], &bar["tailstock"]), (&Value::Null, &Value::Null, &json!(true)));
+    assert_eq!((&bar["noToolGoes"]["secondChuck"], &bar["noToolGoes"]["tailstock"], &bar["farEnd"]), (&Value::Null, &Value::Null, &json!("chuck")));
     assert_eq!(bar["module"]["farEnd"]["value"], "none");
 }
 
@@ -98,8 +111,7 @@ fn a_second_chuck_reaches_the_page() {
 #[test]
 fn a_chuck_is_as_wide_as_its_jaws_reach_on_the_page() {
     let mut project = on_axis();
-    project["base"]["tailstock"] = json!(true);
-    project["base"]["inFarChuck"] = json!(4.0);
+    project["base"]["farEnd"] = json!("chuck");
     let jaws = json!({ "steps": [{ "wide": 6, "out": 20 }, { "wide": 7, "out": 12 }, { "wide": 9, "out": 5 }], "thick": 10 });
     project["machine"]["axis"] = json!({ "farEnd": "chuck", "farChuckDiameter": 90.0, "jaws": jaws });
     let wide = |project: &Value| {

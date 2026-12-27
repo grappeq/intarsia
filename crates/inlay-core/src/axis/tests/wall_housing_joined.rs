@@ -15,8 +15,7 @@ const IDS: [&str; 4] = ["top", "back", "under", "front"];
 
 /// 3 of the bar in the chuck, and 5 in a second one where `second`.
 fn all(long: f64, second: bool) -> Project {
-    let mut p = turned_bar(all_round());
-    p.base.held.bar_mut().unwrap().in_chuck = Some(3.0);
+    let mut p = super::was::holding(turned_bar(all_round()), 3.0);
     (p.tools[0].flute_length, p.tools[0].length) = (None, Some(long));
     over_the_bit(&mut p, 3.0, 2.0, 64.0);
     p.machine.min_grip = Some(10.0);

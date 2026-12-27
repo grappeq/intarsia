@@ -8,10 +8,11 @@
 
 use super::crossings::crossed_at;
 use super::holder::{one, over_the_middle};
-use super::places::{name, pocketed, refused, SIDES};
+use super::places::{name, pocketed_from_the_tips, refused, SIDES};
 use super::run::{all_round, by_hand, turned_bar, BACK, DRAWN, UP};
 use super::second_chuck::in_second;
 use super::slant::facing;
+use super::was::holding;
 use super::*;
 use crate::build::{build, preview, Part};
 use crate::project::{project_from_file_json, project_to_file_json};
@@ -69,8 +70,7 @@ pub(super) fn typed(mut p: Project, [wide, left, right]: Typed) -> Project {
 /// at `end` and next to nothing at the other, with a bit that sticks out `out`
 /// at the most and a collet 2 under the housing.
 fn held(end: End, (degrees, region): (f64, u32), outer: Vec<[f64; 2]>, reaches: f64, out: f64) -> Project {
-    let mut p = pocketed(degrees, region, outer, end == Tailstock);
-    p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
+    let mut p = pocketed_from_the_tips(degrees, region, outer, end == Tailstock);
     let axis = p.machine.axis.as_mut().unwrap();
     let wide = |here: bool| Some(if here { 2.0 * reaches } else { 4.0 });
     (axis.chuck_diameter, axis.far_chuck_diameter, axis.tailstock_diameter) = (wide(end == Chuck), wide(end == Second), wide(end == Tailstock));
@@ -181,7 +181,6 @@ fn at_a_slant_each_side_is_asked_of_its_own_end() {
     for degrees in [30.0, 101.5, 247.5] {
         let at = |far_wide: bool, left: f64, right: f64| {
             let mut p = in_second(turned_bar(vec![to("t", degrees), facing("f", 2.0)]), 0.0);
-            p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
             let axis = p.machine.axis.as_mut().unwrap();
             let wide = |here: bool| Some(if here { 70.0 } else { 4.0 });
             (axis.chuck_diameter, axis.far_chuck_diameter) = (wide(!far_wide), wide(far_wide));
@@ -356,11 +355,10 @@ fn a_width_alone_gives_the_files_it_gave() {
                 for (far, off) in [(false, 4.0), (false, 29.5), (true, 4.0), (true, 21.0)] {
                     let outer = if far { back_from(SIZE[0] - off) } else { on_from(off) };
                     let outer = if middle { over_the_middle(degrees, outer) } else { outer };
-                    let mut p = pocketed(degrees, region, outer, true);
+                    let mut p = pocketed_from_the_tips(degrees, region, outer, true);
                     if off == 21.0 {
                         p = in_second(p, 0.0);
                     }
-                    p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
                     p.machine.axis.as_mut().unwrap().chuck_diameter = Some(64.0);
                     p.machine.axis.as_mut().unwrap().far_chuck_diameter = Some(64.0);
                     over_the_bit(&mut p, 3.0, 2.0, housing);
@@ -371,20 +369,32 @@ fn a_width_alone_gives_the_files_it_gave() {
         }
     }
     for degrees in [30.0, 101.5, 247.5] {
-        let mut p = turned_bar(vec![to("t", degrees), facing("f", 2.0)]);
+        let mut p = holding(turned_bar(vec![to("t", degrees), facing("f", 2.0)]), 2.0);
         over_the_bit(&mut p, 3.0, 1.0, 50.0);
         p.tools[0].flute_length = None;
         texts.extend(said_of(&p, "f"));
     }
-    let mut p = turned_bar(all_round());
+    let mut p = holding(turned_bar(all_round()), 2.0);
     over_the_bit(&mut p, 3.0, 15.0, 70.0);
     p.tools[0].flute_length = None;
     let t = timeline(&p).unwrap();
     texts.extend(t.files.iter().map(|file| file.built.as_ref().map(|built| format!("{}{:?}", built.gcode, built.stick_out)).unwrap()));
-    // The header of that core said "deep" of the bar's width and nothing of the
+    // The header of that core said all of the bar's length, and in a line of its own
+    // how much each chuck held: none here, and 2 mm of the last bars.
+    let free = [
+        ("60.04 mm from the jaws to the tailstock", "0 mm of it in the chuck, 60.04 mm out of the jaws"),
+        ("60.04 mm between the jaws", "0 mm of it in the chuck, 0 mm of it in the second chuck, 60.04 mm between the jaws"),
+        ("58.04 mm out of the jaws", "2 mm of it in the chuck, 58.04 mm out of the jaws"),
+    ];
+    let held_then = |text: &str| {
+        free.iter().fold(text.to_string(), |text, (now, then)| {
+            text.replace(&format!("(Bar: rectangular, {now}, 44.03 wide, 16.02 thick)"), &format!("(Bar: rectangular, 60.04 mm long, 44.03 wide, 16.02 thick)\n({then})"))
+        })
+    };
+    // It said "deep" of the bar's width and nothing of the
     // soft limits, and its files went to the back and out from it in another
     // order: nothing else of a file differs from its.
     let soft_limits = format!("({SOFT_LIMITS})\n");
-    let as_then: Vec<String> = texts.iter().map(|t| in_the_order_before(t).replace(&soft_limits, "").replace(" mm long, 44.03 wide, ", " mm long, 44.03 deep, ").replace("least: None", "least: Some(0.0)")).collect();
+    let as_then: Vec<String> = texts.iter().map(|t| held_then(&in_the_order_before(t)).replace(&soft_limits, "").replace(" mm long, 44.03 wide, ", " mm long, 44.03 deep, ").replace("least: None", "least: Some(0.0)")).collect();
     assert_eq!((texts.len(), hash(&as_then)), (263, 0xaa1c_2add_01a8_1350));
 }

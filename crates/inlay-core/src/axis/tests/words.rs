@@ -67,8 +67,7 @@ fn the_header_says_how_the_bar_is_held_and_each_side() {
         [
             "(X0 at the Controller point by the headstock, Y0 and Z0 on the axis)",
             "(For the 4th axis. A0 is the bar as it first lay, the face first up level)",
-            "(Bar: rectangular, 60.04 mm long, 44.03 wide, 16.02 thick)",
-            "(2 mm of it in the chuck, 58.04 mm out of the jaws)",
+            "(Bar: rectangular, 60.04 mm out of the jaws, 44.03 wide, 16.02 thick)",
             "(Side 1: the bar at 0 degrees)",
             "(Side 2: the bar at 90 degrees)",
             "(Side 3: the bar at 180 degrees)",
@@ -121,12 +120,11 @@ fn with_the_sign_the_other_way_the_header_says_the_a_of_the_file() {
 #[test]
 fn the_header_says_the_bar_there_is() {
     let mut p = turned_bar(all_round());
-    p.base.held = Held::Axis(Bar { in_chuck: Some(15.5), ..Bar::default() });
-    assert!(header(&p, &[0]).contains(&"15.5 mm of it in the chuck, 44.54 mm out of the jaws".to_string()));
-    p.base.held = Held::Axis(Bar { in_chuck: Some(0.0), shape: BarShape::Round, ..Bar::default() });
+    let held = super::was::holding(p.clone(), 15.5);
+    assert!(header(&held, &[0]).contains(&"Bar: rectangular, 44.54 mm out of the jaws, 44.03 wide, 16.02 thick".to_string()));
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, ..Bar::default() });
     let said = header(&p, &[0]);
-    assert!(said.contains(&"Bar: round, 60.04 mm long, 16.02 across".to_string()), "{said:?}");
-    assert!(said.contains(&"0 mm of it in the chuck, 60.04 mm out of the jaws".to_string()), "{said:?}");
+    assert!(said.contains(&"Bar: round, 60.04 mm out of the jaws, 16.02 across".to_string()), "{said:?}");
     p.base.held = Held::Bed;
     assert!(header(&p, &[0]).is_empty());
 }
@@ -137,7 +135,7 @@ fn the_header_says_the_bar_there_is() {
 fn a_round_bar_is_told_of_a0_with_no_face() {
     let mut p = turned_bar(all_round());
     assert!(before_run(&p, &[0]).contains(&SET_A0.to_string()));
-    p.base.held = Held::Axis(Bar { in_chuck: Some(2.0), shape: BarShape::Round, ..Bar::default() });
+    p.base.held = Held::Axis(Bar { shape: BarShape::Round, ..Bar::default() });
     let said = header(&p, &[0]);
     assert!(said.contains(&"For the 4th axis. A0 is the bar as it first lay".to_string()), "{said:?}");
     let lines = before_run(&p, &[0]);

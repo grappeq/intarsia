@@ -1,4 +1,5 @@
 use super::*;
+use crate::axis::WholeStock;
 use crate::geom::boolean::union_by_twos;
 
 /// One outline a pocket clears down to the part: its part's levels, and the
@@ -13,8 +14,8 @@ pub(super) struct DownTo<'m> {
     levels: crate::levels::Levels<'m>,
     /// The outer edges of the outlines of the other parts.
     others: Vec<Region>,
-    /// The stock's size, mm: no area goes past its edge.
-    stock: (f64, f64),
+    /// No area goes past the edge of the stock.
+    stock: WholeStock,
     /// Of sloped or curved faces, what the areas are bounded to: the faces
     /// seen from above, grown by [`bound_past`] the widest of the step's
     /// tools. None for an outline.
@@ -139,7 +140,7 @@ impl DownTo<'_> {
                 .filter(|r| r.area() > SLIVER_AREA)
                 .collect()
         };
-        let kept = within_the_stock(&off, self.stock);
+        let kept = within_the_stock(&off, &self.stock);
         self.kept.insert((depth.to_bits(), within.to_bits()), kept.clone());
         kept
     }
@@ -167,15 +168,14 @@ fn surfaces_said(ids: &[u32]) -> String {
     }
 }
 
-/// `regions` within the stock `width` by `height`, each apart: past its edge
+/// `regions` within the stock, each apart: past its edge
 /// is air. What rounding leaves a hair outside is put on the edge, and what is
 /// left of less than [`SLIVER_AREA`] is none.
-fn within_the_stock(regions: &[Region], (width, height): (f64, f64)) -> Vec<Region> {
-    let stock = Region::new(vec![[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]]);
-    let on_the_stock = |q: &Point| [q[0].clamp(0.0, width), q[1].clamp(0.0, height)];
+fn within_the_stock(regions: &[Region], stock: &WholeStock) -> Vec<Region> {
+    let on_the_stock = |q: &Point| stock.on(q);
     regions
         .iter()
-        .flat_map(|r| intersection(r, std::slice::from_ref(&stock)))
+        .flat_map(|r| stock.keeps(r))
         .map(|r| {
             Region::with_holes(
                 r.outer.iter().map(on_the_stock).collect(),
@@ -207,6 +207,9 @@ pub(super) fn down_to_the_part_plan<'m>(
 ) -> Result<(Vec<DownTo<'m>>, Vec<Band>, Vec<String>), Vec<String>> {
     let Some(design) = &project.design else {
         return Err(vec!["Choose a part's outline to clear down to the part.".into()]);
+    };
+    let Some(stock) = WholeStock::of(project) else {
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
     let tie = step.from_model.clone().unwrap_or_default();
     let clearing = crate::levels::Clearing {
@@ -291,7 +294,7 @@ pub(super) fn down_to_the_part_plan<'m>(
             surfaces: false,
             levels: crate::levels::Levels::new(model, clearing),
             others: other_outlines(design, cut.shape),
-            stock: design.placed_size(),
+            stock: stock.clone(),
             bound: None,
             reach: 0.0,
             slack: None,
@@ -405,7 +408,7 @@ fn surfaces_down_to<'m>(
     to_model: &crate::project::ToModel,
     nothing: &mut Vec<String>,
 ) -> Option<(DownTo<'m>, Band)> {
-    let stock = design.placed_size();
+    let stock = WholeStock::of(project)?;
     let mut ids: Vec<u32> = Vec::new();
     let mut slopes = Vec::new();
     let mut lowest = f64::INFINITY;
@@ -415,7 +418,7 @@ fn surfaces_down_to<'m>(
             continue;
         }
         let placed = design.placed_regions(&[cut.shape]);
-        if within_the_stock(&placed, stock).is_empty() {
+        if within_the_stock(&placed, &stock).is_empty() {
             nothing.push(format!("Of {}, nothing lies within the stock, so it is not cut.", surfaces_said(&[cut.shape])));
             continue;
         }

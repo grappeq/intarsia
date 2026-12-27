@@ -27,11 +27,11 @@ fn the_slot_keeps_off_the_jaws() {
         let why = Scene::bar(BarShape::Rectangular, Far::Free).with(&part, low, [0.0; 2]).steps(vec![step]).why("x").join(" ");
         why.split(" mm too near the chuck's jaws").next().filter(|said| *said != why).map(|said| said.rsplit(' ').next().unwrap().parse::<f64>().unwrap())
     };
-    let slot = missing(10.0, part_off("x", |_| ())).unwrap();
-    let stretch = missing(10.0, super::turning_tasks::lathe("x", |_| ())).unwrap();
+    let slot = missing(0.0, part_off("x", |_| ())).unwrap();
+    let stretch = missing(0.0, super::turning_tasks::lathe("x", |_| ())).unwrap();
     assert!((slot - stretch - 1.25 * 3.175).abs() < 0.0101, "{slot} {stretch}");
-    assert!(missing(10.0 + slot - 0.02, part_off("x", |_| ())).is_some());
-    assert_eq!(missing(10.0 + slot + 0.001, part_off("x", |_| ())), None);
+    assert!(missing(slot - 0.02, part_off("x", |_| ())).is_some());
+    assert_eq!(missing(slot + 0.001, part_off("x", |_| ())), None);
 }
 
 /// The part's far end is not cut: what holds the bar there may be next to it.

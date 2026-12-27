@@ -159,7 +159,6 @@ fn over_both_chucks_at_once_the_larger_need_counts() {
 fn at_a_slant_the_jaws_stand_as_they_do_at_every_angle() {
     for degrees in [30.0, 101.5, 247.5] {
         let mut p = in_second(turned_bar(vec![to("t", degrees), facing("f", 2.0)]), 0.0);
-        p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
         (p.tools[0].flute_length, p.tools[0].length) = (None, Some(90.0));
         over_the_bit(&mut p, 3.0, 2.0, 3.0);
         (p.machine.spindle_left, p.machine.spindle_right) = (Some(30.0), Some(1.5));

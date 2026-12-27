@@ -103,7 +103,6 @@ impl Block {
         let p = if self.round {
             let r = ACROSS / 2.0;
             let mut p = round_bar(ACROSS, vec![corners([4.0, r - 4.0, 12.0, r + 5.0])], steps);
-            p.base.held.bar_mut().unwrap().in_chuck = Some(0.0);
             let axis = p.machine.axis.as_mut().unwrap();
             (axis.chuck_diameter, axis.clearance) = (Some(4.0), Some(0.5));
             p

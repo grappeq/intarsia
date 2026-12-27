@@ -34,7 +34,7 @@ pub struct Parted {
     /// How thick the neck is, mm across. 0: the part is free.
     pub neck: f64,
     /// Where the neck meets the part or the part is cut free, mm along the bar from
-    /// its end in the chuck.
+    /// the jaws' tips.
     pub at: f64,
 }
 
@@ -44,7 +44,7 @@ impl Parted {
         if self.neck > 0.0 {
             format!("The part hangs on a neck of {} mm. Stop the spindle, then saw it.", num(self.neck))
         } else {
-            format!("\"{name}\" is cut free, {} mm from the bar's end in the chuck: only the bar's far end holds it then.", hundredth(self.at))
+            format!("\"{name}\" is cut free, {} mm from the jaws' tips: only the bar's far end holds it then.", hundredth(self.at))
         }
     }
 }

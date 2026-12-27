@@ -4,17 +4,16 @@
 //!
 //! Each is a cylinder about the axis ([`Place`]), as wide as the machine's
 //! module says, or as the furthest corner of a chuck's jaws where those are typed
-//! and reach further: the chuck from the bar's end in it outward, and in as far as
-//! the bar is in the jaws; the tailstock from the bar's free end outward, as
+//! and reach further: the chuck from its jaws' tips outward; the tailstock from
+//! the bar's end on it outward, as
 //! wide as its body, its point not taken apart; a second chuck in its place
-//! from its jaws' tips outward, which lie in from the bar's far end by what it
-//! holds of the bar. They lie the same whichever side is up, in the frame a step is built in and its file is read back in:
-//! X from the bar's end in the chuck, the axis through the middle of the
+//! from its jaws' tips outward. They lie the same whichever side is up, in the frame a step is built in and its file is read back in:
+//! X from the first chuck's jaws' tips, the axis through the middle of the
 //! section ([`InFile::zero`]).
 //!
 //! Every move is held against both, rapids too, the tool as wide as its
-//! widest, shank and all, from its tip up. The stretch of the bar in the
-//! chuck, or in either of two, is material no step may cut, also where the
+//! widest, shank and all, from its tip up. What of the bar goes on in the jaws of
+//! the chuck, or of either of two, is no stock and is material no step may cut, also where the
 //! bar is wider than the chuck and the tool passes well over the jaws. It is cut where the tool
 //! reaches below the bar's own surface ([`Shape`]), which on a round bar
 //! falls away from the crown. Its neck and its shank reach into it the same,
@@ -113,14 +112,12 @@ impl Places {
         };
         let module = super::module_of(project);
         let tips = Tips::on(bar, module.far_end);
-        let first = tips.first().ok_or(super::IN_CHUCK)?;
+        let first = tips.first().ok_or(super::LENGTH_NOT_SAID)?;
         let [_, y, z] = file.zero(size);
         let place = |from: f64, to: f64, wide: f64| Place { from, to, middle: [y, z], radius: wide / 2.0 };
         if let Some(why) = far_end::unsaid(project) {
             return Err(why);
         }
-        // Only so much is asked here as says where the jaws reach: whether
-        // they let in as much of the bar as is said is the step's to say ([`super::refusal`]).
         let jaws = super::set_on(project);
         if module.jaws.is_some() && jaws.is_none() {
             return Err(super::NO_SUCH_FACE.into());
@@ -133,7 +130,7 @@ impl Places {
             Some(HousingOver::new(&jaws?, side, tips, z, wide / 2.0, housing))
         };
         let holder = crate::stick_out::round_on_axis(&project.machine);
-        let far = tips.far(size[0]).ok_or(super::IN_FAR_CHUCK)?;
+        let far = tips.far(size[0]).ok_or(super::LENGTH_NOT_SAID)?;
         let (mut tailstock, mut second_chuck, mut over_second) = (None, None, None);
         let mut walls = [Some(Wall::chuck(first)), None, None];
         match far_end::standing(bar, &module) {
@@ -251,7 +248,7 @@ impl Places {
     /// the nearest pass to.
     fn of_a_chuck(&self, stretch: &Stretch, reached: Reached, chuck: Option<Pass>) -> Option<String> {
         let hit = chuck.as_ref().is_some_and(|pass| pass.near <= SAME);
-        let held = format!("the {} mm of the bar that {} hold", said(stretch.long), stretch.jaws);
+        let held = format!("the bar that {} hold", stretch.jaws);
         let cut = |tool: &Tool| format!("\"{}\" would cut {held}, and no step may cut there.", tool.name);
         // What the edges cut is said before what the rest reaches into. A
         // shank of a tool that names neither length may begin higher than it
@@ -307,12 +304,8 @@ impl Places {
     /// Whether a cylinder `r` in radius, its underside `up` over the tip,
     /// goes below the bar's surface in `stretch` on the move `s`.
     fn reaches_the_held(&self, stretch: &Stretch, s: &Segment, up: f64, r: f64) -> bool {
-        if stretch.long <= SAME {
-            return false;
-        }
         // The stretch of the move, from 0 to 1, that is within every bound:
-        // over the stretch, past neither of its ends: none of the bar is before
-        // X 0, nor past its far end.
+        // over the stretch, which goes on without end behind the jaws' tips.
         let bounds = [
             (s.from[0], s.to[0], stretch.to + r),
             (-s.from[0], -s.to[0], r - stretch.from),
