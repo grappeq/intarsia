@@ -553,7 +553,7 @@ tailstock, or to its free end. Nothing is said of what the jaws hold.
 
 The app marks a length `lengthNotSaid` again when something changes it that says no length (a
 drawing replaced or scaled, the stock made larger), when a second chuck comes or goes, when a free end is put on the tailstock, when `heldOn` changes with the far end held
-(`farEnd` there), and when a fit of the stock to the shapes would need it longer than it was said.
+(`farEnd` there), and when a fit of the stock to the shapes would need it longer than it was said, or shortens it at a free far end.
 
 A file of version 28 or later may also have `base.jawsChecked`, a tick on a caliper's readings that no step
 waits on any more. It is read and dropped without a word, and is not written back; the format

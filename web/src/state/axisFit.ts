@@ -39,14 +39,17 @@ export function fitDesign(project: Project, design: Design, margin: number): Des
  * line. Null on the bed, and where there is nothing to say.
  *
  * A fit measures nothing: the jaws are where they were. So a bar whose length it makes longer than was said is to have it typed, and
- * one not said stays so; the line then gives what the shapes need. A shorter length, or the same, stays said.
+ * one not said stays so; the line then gives what the shapes need. A shorter one stays said where something holds the far end, whose
+ * limit then only comes nearer. At a free end it is to be typed too: a facing comes in from past the bar's end, and a bar that is
+ * really longer still has material there.
  */
 export function fitStock(project: Project, margin: number): { project: Project; said: string | null } | { refused: string } {
   const design = project.design;
   if (!design) return { project, said: null };
   const made = axisKept(project, { ...project, design: fitDesign(project, design, margin) });
   if ("refused" in made || project.base.held !== "axis") return "refused" in made ? made : { project: made.project, said: null };
-  const unsaid = project.base.lengthNotSaid || barLength(made.project)! > barLength(project)! + SAME;
+  const longer = barLength(made.project)! - barLength(project)!;
+  const unsaid = project.base.lengthNotSaid || longer > SAME || (longer < -SAME && project.base.farEnd === undefined);
   const fitted = unsaid ? { ...made.project, base: { ...made.project.base, lengthNotSaid: true as const } } : made.project;
   const size = (p: Project) => [p.design!.width * p.design!.scale, p.design!.height * p.design!.scale].map((v) => fmt(v));
   const [long, wide] = size(fitted);

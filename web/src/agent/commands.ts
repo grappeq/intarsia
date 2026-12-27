@@ -1774,7 +1774,7 @@ export const COMMANDS: Command[] = withFinishing([
         if ("refused" in made) throw new CommandError("invalid_input", made.refused);
         const drawn = "project" in made && made.project.design !== now.design;
         const update = (p: Project) => { const made = make(p); return "project" in made ? made.project : p; };
-        // A call that gives a length, or fits the stock, says it. Any other change of it leaves it to be said (`lengthAsked`).
+        // A call that gives a length says it, and one that fits the stock settles by itself whether it is said (`fitStock`). Any other change of it leaves it to be said (`lengthAsked`).
         const saysLength = input.width !== undefined || input.fitToShapes !== undefined;
         await change(host, { type: drawn ? "editDrawing" : "updateProject", update, saysLength });
         return { stock: describeProject(host.state()).stock, ...(await holdingSaid(host.state().project)), ...("fit" in made ? { fit: made.fit } : {}) };

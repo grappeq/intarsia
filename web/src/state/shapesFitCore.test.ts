@@ -161,6 +161,9 @@ describe.skipIf(!existsSync(wasmFile))("a part's shapes after a fit of the stock
       expect(a.now().project.design!.width).toBe(80);
       followed(a);
       await fit(a, margin);
+      // Shorter now, and its end is free: the length is to be typed before anything is cut.
+      expect(a.now().project.base.lengthNotSaid).toBe(true);
+      await a.cmd("stock_set", { width: a.now().project.design!.width });
       expect(a.now().project.base.held).toBe("axis");
       expect(a.now().project.design!.models![0].at).toEqual([margin, margin]);
       followed(a);

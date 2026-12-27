@@ -24,17 +24,17 @@ describe("fit stock to shapes on the 4th axis", () => {
   it("fits a round bar along its length only, and `stock_set` does what the button does", () => {
     const round = bar({ bar: "round", thickness: 60 });
     const made = fitStock(round, 5);
-    expect(made).toMatchObject({ said: "Out of the jaws is now 155 mm." });
+    expect(made).toMatchObject({ said: "The shapes need 155 mm out of the jaws: type the length." });
     if (!("project" in made)) throw new Error("refused");
     expect([made.project.design!.width, made.project.design!.height]).toEqual([155, 60]);
     expect(made.project.design!.regions[0].outer).toEqual(square(10, 10, 150, 50));
     expect(axisStock(round, { fitToShapes: 5 }, {} as never)).toEqual({ project: made.project, fit: made.said });
   });
 
-  it("shortens a rectangular bar and says the length it has now", () => {
+  it("shortens a rectangular bar and has the length typed at its free end", () => {
     const made = fitStock(bar(), 5);
     // No bit: the collet's half and the 2 mm kept off are left at the jaws, the margin at the free end.
-    expect(made).toMatchObject({ said: "Out of the jaws is now 155 mm, the width is now 50 mm." });
+    expect(made).toMatchObject({ said: "The shapes need 155 mm out of the jaws: type the length. The width is now 50 mm." });
     expect("project" in made && barLength(made.project)).toBe(155);
     expect(fitStock(bar({ lengthNotSaid: true }), 5)).toMatchObject({ said: "The shapes need 155 mm out of the jaws: type the length. The width is now 50 mm." });
   });
@@ -42,7 +42,8 @@ describe("fit stock to shapes on the 4th axis", () => {
   it("says nothing where no size changes, and nothing on the bed", () => {
     const fitted = fitStock(bar(), 5);
     if (!("project" in fitted)) throw new Error("refused");
-    expect(fitStock(fitted.project, 5)).toMatchObject({ said: null });
+    const { lengthNotSaid: _typed, ...base } = fitted.project.base;
+    expect(fitStock({ ...fitted.project, base }, 5)).toMatchObject({ said: null, project: { base } });
     const bed = bar({ held: undefined });
     expect(fitStock(bed, 5)).toMatchObject({ said: null });
   });

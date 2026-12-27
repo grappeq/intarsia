@@ -77,6 +77,11 @@ describe("undo and redo of a bar's length", () => {
     expect(said(run(once, redo))).toEqual([160, false]);
   });
 
+  it("do not give a redo's back as said after the set-up ended", () => {
+    const ended = run(open(bar("tailstock")), typed(170), undo, machineHas("chuck"), machineHas("tailstock"));
+    expect(said(run(ended, redo))).toEqual([170, true]);
+  });
+
   it("count a second chuck that came and went in the machine's settings alone", () => {
     expect(said(run(open(bar("tailstock")), typed(170), machineHas("chuck"), machineHas("tailstock"), undo))).toEqual([150, true]);
   });
@@ -194,6 +199,19 @@ describe("a fit of the stock on a bar", () => {
     const { project, said: line } = fitted(50);
     expect(project.base.lengthNotSaid).toBeUndefined();
     expect(line).toContain(`Between the jaws is now ${barLength(project)} mm`);
+  });
+
+  it("has one it shortens typed at a free end, where a facing comes in from past the bar's end, and leaves one it keeps", () => {
+    const free = bar("none", 100);
+    const shapes = (to: number): Project => ({ ...free, design: { ...free.design!, regions: [{ id: 0, outer: square(30, 10, to, 20), holes: [] }] } });
+    const out = fitStock(shapes(50), 5);
+    if ("refused" in out) throw new Error(out.refused);
+    expect(barLength(out.project)!).toBeLessThan(100);
+    expect(out.project.base.lengthNotSaid).toBe(true);
+    expect(out.said).toContain(`The shapes need ${barLength(out.project)} mm out of the jaws: type the length.`);
+    const typedIt = ok(setBarLength(out.project, barLength(out.project)));
+    const again = fitStock(typedIt, 5);
+    expect("project" in again && again.project.base.lengthNotSaid).toBeUndefined();
   });
 
   it("leaves one not said as it is and gives what the shapes need, also where no size changes", () => {
