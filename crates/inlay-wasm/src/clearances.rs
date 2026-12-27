@@ -33,7 +33,8 @@ struct Asked {
 /// holds for every one: no bit's middle comes nearer what holds the bar.
 /// `neverCut` is the stretches the bit's edge never reaches, one at each held end,
 /// or all of the bar where the bit has no place on it. `part` is where a part whose
-/// ends are cut round fits, the bit's width beside each end, and null with no bit
+/// ends are cut round fits, with the bit's width and the project's finishing allowance free
+/// beside each end, and at the low one the slot of a step that parts off with it; null with no bit
 /// and where none does, `noPart` being then the line that says why. `depth` is
 /// `{ cuts, boundBy }`, the least the bit cuts anywhere its middle may be, as
 /// `reachOnBar` gives it for each stretch: 0 where the housing or the collet keeps it off

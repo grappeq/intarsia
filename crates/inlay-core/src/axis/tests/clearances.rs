@@ -139,6 +139,40 @@ fn a_part_at_the_ring_is_taken_and_one_nearer_is_refused() {
     }
 }
 
+/// What a contour leaves for its finishing pass is room it needs at the ends too:
+/// the ring stands that much further in, where the file is made and none nearer.
+#[test]
+fn the_ring_leaves_room_for_the_finishing_allowance() {
+    for allowance in [0.1, 0.35] {
+        for far in FARS {
+            let made = |from: f64, to: f64| {
+                let mut p = bar_on(far, LONG, vec![part_from(from, to)]);
+                p.setup.finish_allowance = allowance;
+                (on(&p, 6.0).part.unwrap(), build(&p, "cut", Part::Pocket).map(|_| ()))
+            };
+            let (Along { from, to }, _) = made(40.0, 60.0);
+            assert!((from - 13.0 - allowance).abs() < 1e-9 && (to - if far == Far::Free { LONG } else { 137.0 - allowance }).abs() < 1e-9, "{far:?} {from} {to}");
+            assert_eq!(made(from, to).1, Ok(()), "{far:?} {allowance}");
+            assert!(made(from - 0.01, to).1.is_err(), "{far:?} {allowance}");
+            assert_eq!(made(from, to + 0.01).1.is_err(), far != Far::Free, "{far:?} {allowance}");
+        }
+    }
+}
+
+/// A mill that parts off in a step cuts a slot a quarter wider than itself at the
+/// part's low end, held to the check that step is refused by; another bit does not.
+#[test]
+fn the_ring_leaves_room_for_the_slot_of_a_parting_off() {
+    let mut p = bar_on(Far::Chuck, LONG, Vec::new());
+    let mill = p.tools[0].clone();
+    p.steps.push(step("off", Vec::new(), serde_json::from_value(serde_json::json!({ "type": "part_off", "model": 1, "toolId": mill.id })).unwrap()));
+    let Along { from, to } = of(&p, mill.clone()).part.unwrap();
+    assert_eq!((from, to), (14.5, 137.0));
+    let refused = |low: f64| !too_near_an_end(&p, &[&mill], [low - crate::build::SLOT * 6.0, low], "The slot").is_empty();
+    assert_eq!((refused(from), refused(from - 0.01)), (false, true));
+    assert_eq!(of(&p, Tool { id: "other".into(), ..mill }).part, one(13.0, 137.0));
+}
+
 /// An outline that ends at `from` and `to` in straight ends and is no rectangle.
 fn part_from(from: f64, to: f64) -> Vec<[f64; 2]> {
     vec![[from, 12.0], [to, 14.0], [to, 24.0], [from, 27.0]]

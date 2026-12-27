@@ -19,7 +19,7 @@ vi.mock("../state/useMaterialHeld", () => ({ useMaterialHeld: () => undefined, u
 
 import { ArrangePanel } from "../components/ArrangePanel";
 import { BarSizes } from "../components/BarFields";
-import type { MaterialHeld, Project, Tool } from "../core/types";
+import type { BarClearances, MaterialHeld, Project, Tool } from "../core/types";
 import { barLength, holdOn, setBarLength, setFarEnd, type AxisResult } from "./axis";
 import { endRoom, fitDesign, fitStock } from "./axisFit";
 import { isRecounted, readFrom, recountedFrom } from "./barRecounted";
@@ -166,6 +166,16 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
       const made = { ...project, machine: { ...project.machine, ...machine } };
       const said: MaterialHeld = JSON.parse(wasm.materialHeld(JSON.stringify({ ...made, tools: [] })));
       expect(endRoom(made)).toBe(Math.max(said.collet!.diameter.value, 6) / 2 + said.module.clearance.value + 3 + made.setup.finishAllowance);
+    }
+  });
+
+  it("leaves at a jaw just where the core's clearances say a part fits", () => {
+    for (const [diameter, finishAllowance] of [[6, 0.1], [3.175, 0.25], [20, 0]]) {
+      const made = bar("chuck", { tools: [{ id: "t", name: "Ø", kind: "flat_end", diameter, shankDiameter: diameter, flutes: 2, cutting: [] } as unknown as Tool] });
+      const project = { ...made, setup: { ...made.setup, finishAllowance } };
+      const said: BarClearances = JSON.parse(wasm.clearancesOnBar(JSON.stringify(project), JSON.stringify({ tool: "t" })));
+      expect(said.part!.from).toBeCloseTo(endRoom(project), 3);
+      expect(said.part!.to).toBeCloseTo(100 - endRoom(project), 3);
     }
   });
 

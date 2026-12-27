@@ -15,7 +15,7 @@ use crate::toolpath::ProgramTool;
 
 /// How wide the slot is, in widths of the mill: it goes down at two places in
 /// turn, so that it does not bind in a deep slot.
-pub(super) const SLOT: f64 = 1.25;
+pub(crate) const SLOT: f64 = 1.25;
 
 /// What refuses a cut right through with nothing to hold the part.
 pub const NOTHING_HOLDS: &str = "Nothing holds the part once it is cut free. Leave a neck.";

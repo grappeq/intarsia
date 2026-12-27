@@ -6,18 +6,18 @@
 //! [`super::near_an_end::off_the_ends`]'s to say, by the walls every file is held
 //! to, and how deep it cuts is [`super::reach`]'s. This only adds the tool's own
 //! radius: its edge cuts that much nearer an end than its middle goes, and a part
-//! it is to cut round the end of begins that much further off.
+//! it is to cut round the end of begins that much further off, and further by what
+//! the steps ask beside it ([`beside`]): the allowance the first passes of a
+//! contour leave for the finishing one, or the wider slot of a parting off.
 //!
-//! It shows, and refuses nothing. A cut that takes more room than the width of the
-//! bit beside the part is refused nearer the middle of the bar than the part fits
-//! here: a contour whose first passes leave an allowance, by that allowance, and a
-//! parting off, whose slot is a quarter of the mill wider.
+//! It shows, and refuses nothing.
 
 use serde::Serialize;
 
 use super::near_an_end::{any_off_the_ends, off_the_ends};
 use super::{reach, refused, said, BoundBy, FarEnd, ReachAsk, Tips};
-use crate::project::Project;
+use crate::build::SLOT;
+use crate::project::{Project, Task};
 use crate::tools::{Tool, ToolKind};
 
 /// The least a part is long, mm: a bar with less room for one is too short.
@@ -63,8 +63,8 @@ pub struct Clearances {
     /// or all of the bar where the bit has no place on it. None at a free far end.
     /// Empty with no bit: how far it is hangs on how wide the bit is.
     pub never_cut: Vec<Along>,
-    /// Where a part fits whose ends the bit cuts round, a width of the bit beside
-    /// each. At a free far end it goes to the bar's own end: the bit goes past
+    /// Where a part fits whose ends the bit cuts round, what the steps ask beside
+    /// each ([`beside`]) left free. At a free far end it goes to the bar's own end: the bit goes past
     /// that as far as it is to, and its edge may be anywhere up to there. None
     /// with no bit, and where `no_part` says why.
     pub part: Option<Along>,
@@ -116,7 +116,7 @@ pub fn clearances(project: &Project, ask: Option<&ReachAsk>) -> Option<Clearance
     // The stretches in which a tool goes at all lie where its middle may be.
     let cut = reached.stretches.iter().filter_map(|one| Some(Depth { cuts: one.cuts?, bound_by: one.bound_by? }));
     answer.depth = cut.reduce(|least, one| if one.cuts < least.cuts { one } else { least });
-    match part(&ask.tool, middle, long, answer.depth) {
+    match part(project, &ask.tool, middle, long, answer.depth) {
         Ok(part) => answer.part = Some(part),
         Err(why) => answer.no_part = Some(why),
     }
@@ -133,14 +133,25 @@ fn never_cut([low, high]: [f64; 2], radius: f64, long: f64) -> Vec<Along> {
     ends.into_iter().flatten().collect()
 }
 
+/// How much of the bar a step cuts beside the low end of a part and beside its high
+/// one with `tool`, mm: the width of the bit and the finishing allowance of the
+/// project, which the first passes of a contour stay off the part by; and at the
+/// low end the slot of a parting off, where a step of the project parts off with it.
+fn beside(project: &Project, tool: &Tool) -> [f64; 2] {
+    let round = tool.diameter + project.setup.finish_allowance;
+    let parts_off = project.steps.iter().any(|step| matches!(&step.task, Task::PartOff(off) if off.tool_id.as_deref() == Some(tool.id.as_str())));
+    [if parts_off { round.max(SLOT * tool.diameter) } else { round }, round]
+}
+
 /// Where a part fits in a bar `long` long whose ends `tool` cuts round, its middle
 /// staying within `low` and `high` and `depth` being how deep it cuts; or why none does.
-fn part(tool: &Tool, [low, high]: [f64; 2], long: f64, depth: Option<Depth>) -> Result<Along, String> {
+fn part(project: &Project, tool: &Tool, [low, high]: [f64; 2], long: f64, depth: Option<Depth>) -> Result<Along, String> {
     let name = &tool.name;
     if !cuts_round(tool.kind) {
         return Err(format!("\"{name}\" does not cut round the end of a part."));
     }
-    let (from, to) = (low + tool.diameter / 2.0, (high - tool.diameter / 2.0).min(long));
+    let ([near, far], radius) = (beside(project, tool), tool.diameter / 2.0);
+    let (from, to) = (low - radius + near, (high + radius - far).min(long));
     let fits = Along::of(from, to, LEAST).ok_or_else(|| format!("The bar is too short: \"{name}\" needs more than {} mm of it to cut round both ends of a part.", said(from + long - to)))?;
     match depth {
         Some(depth) if depth.cuts > 0.0 => Ok(fits),

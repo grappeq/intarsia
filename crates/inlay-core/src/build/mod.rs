@@ -87,6 +87,7 @@ mod driven;
 pub(crate) mod counts;
 pub use self::counts::counts_as_cut;
 mod part_off;
+pub(crate) use self::part_off::SLOT;
 mod turned_path;
 mod turning_file;
 pub use self::part_off::{Parted, NOTHING_HOLDS};

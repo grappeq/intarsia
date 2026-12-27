@@ -1388,7 +1388,7 @@ export interface BarClearances {
   middle: AlongBar | null;
   /** What the bit's edge never reaches: one stretch at each held end, or all of a bar too short for the bit. Empty with no bit. */
   neverCut: AlongBar[];
-  /** Where a part whose ends are cut round fits, a width of the bit beside each. Null with no bit, and where `noPart` says why. */
+  /** Where a part whose ends are cut round fits: beside each the bit's width and the finishing allowance are free, or a parting off's slot. Null with no bit, and where `noPart` says why. */
   part: AlongBar | null;
   noPart: string | null;
   /** The least the bit cuts anywhere it may go along the bar, from the top of the bar as it lies, and what that ends at. Null with no bit, and where it has no place. */

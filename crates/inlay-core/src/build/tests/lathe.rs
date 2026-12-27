@@ -169,7 +169,9 @@ fn a_part_a_little_off_the_axis_is_turned_and_said() {
 #[test]
 fn a_part_is_turned_wherever_the_clearances_say_it_fits() {
     for (far, long) in [(Far::Free, 80.0), (Far::Tailstock, 80.0), (Far::Chuck(8.0), 88.0)] {
-        let bar = Scene::bar_of(BarShape::Round, far, [long, 14.0]);
+        let mut bar = Scene::bar_of(BarShape::Round, far, [long, 14.0]);
+        // A contour's, which a profile does not ask for.
+        bar.p.setup.finish_allowance = 0.0;
         let tool = bar.p.tools.iter().find(|tool| tool.id == "t-endmill").unwrap().clone();
         let wide = tool.diameter;
         let ask = crate::axis::ReachAsk { tool, stick_out: None, angle: crate::axis::Angle::of(0.0).unwrap(), safe_height: None, pass: None };

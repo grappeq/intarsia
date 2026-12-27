@@ -32,7 +32,7 @@ fn the_clearances_of_a_bit_reach_the_page() {
         "farEnd": "chuck",
         "middle": { "from": 10.0, "to": 140.0 },
         "neverCut": [{ "from": 0.0, "to": 7.0 }, { "from": 143.0, "to": 150.0 }],
-        "part": { "from": 13.0, "to": 137.0 },
+        "part": { "from": 13.1, "to": 136.9 },
         "noPart": null,
         "depth": { "cuts": 7.5, "boundBy": "cuttingLength" }
     });
