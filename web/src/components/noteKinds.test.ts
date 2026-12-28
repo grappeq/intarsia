@@ -145,6 +145,10 @@ describe("the kind of a file's message", () => {
     expect(bare(own, names)).toBe(own);
     expect(bare(own)).toBe(own);
     expect(bare('The parts cannot follow the drawing exactly: "Ø6" rounds every corner.')).toBe('The parts cannot follow the drawing exactly: "Ø6" rounds every corner.');
+    // Nor is one in a mill's name taken for a step's.
+    const mill = '2 mm is left for the finish, more than the 0.3 mm "T1: Flat" goes down at a time: at a small step of the part it may take more than that at once.';
+    expect(bare(mill)).toBe(mill);
+    expect(bare(`Lathe 1: ${mill}`, ["Lathe 1"])).toBe(mill);
     // A name with a colon of its own, or a long one, is taken off whole.
     const long = "A very long name for an outline that goes on and on past sixty letters";
     expect(bare("Step 1: Outline: Put a spoilboard under the stock.", ["Step 1: Outline"])).toBe("Put a spoilboard under the stock.");

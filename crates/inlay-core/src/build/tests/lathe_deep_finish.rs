@@ -14,9 +14,7 @@ fn said(mills: &[[f64; 2]], allowance: f64) -> Vec<String> {
 #[test]
 fn more_left_than_the_row_goes_down_is_said_once() {
     let said = said(&[[6.0, 0.3]], 2.0);
-    assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].starts_with("2 mm is left for the finish, more than the 0.3 mm \""), "{said:?}");
-    assert!(said[0].ends_with("\" goes down at a time: at a small step of the part it may take more than that at once. Leave 0.3 mm or less for the finish."), "{said:?}");
+    assert_eq!(said, ["2 mm is left for the finish, more than the 0.3 mm \"flat 6\" goes down at a time: at a small step of the part it may take more than that at once. Leave 0.3 mm or less for the finish."]);
 }
 
 #[test]

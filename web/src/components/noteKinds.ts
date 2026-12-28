@@ -169,12 +169,13 @@ export function splitBeforeAxis(texts: string[], names: string[] = [], roundBar 
  * A joined file says each thing after the name of the step it is for:
  * `"Pocket 1: Put a spoilboard…"`. With the steps' names that is taken off
  * whatever the sentence begins with; without them, only before a capital,
- * as a sentence of its own may hold a colon early on.
+ * as a sentence of its own may hold a colon early on. What is left for a
+ * finish is said with a mill's name early on, which may hold one too.
  */
 export function bare(text: string, names: string[] = []): string {
   const name = names.filter((n) => n && text.startsWith(`${n}: `)).sort((a, b) => b.length - a.length)[0];
   if (name !== undefined) return text.slice(name.length + 2);
-  return text.replace(/^[^:]{1,60}: (?=[A-Z])/, "");
+  return text.replace(/^(?![\d.]+ mm is left for the finish)[^:]{1,60}: (?=[A-Z])/, "");
 }
 
 /** The kind a sentence is of, or `other`. */
