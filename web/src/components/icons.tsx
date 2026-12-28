@@ -124,6 +124,13 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M1 10h18" strokeDasharray="3 1.6" />
     </>
   ),
+  // A bar seen from the side, with grooves spiralling along it.
+  grooves: (
+    <>
+      <path d="M2 5h16v10H2z" />
+      <path d="M4 15 9 5M9 15l5-10M14 15l4-8" />
+    </>
+  ),
   // The same bar with a slot down to a neck.
   part_off: (
     <>

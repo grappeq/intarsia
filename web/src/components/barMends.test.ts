@@ -119,7 +119,7 @@ describe("the words for a bar", () => {
 
   it("do not call a turn on the axis one by hand", () => {
     expect(turnOffer(board()).group).toBe("By hand");
-    expect(turnOffer(bar()).group).toBe("By the machine, in the file");
+    expect(turnOffer(bar()).group).toBe("4th axis");
     expect(turnOffer(bar()).about).not.toContain("by hand");
   });
 

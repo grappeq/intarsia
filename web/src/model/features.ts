@@ -314,10 +314,10 @@ export function replaceWords(project: Pick<Project, "design" | "steps">): string
   return project.steps.some((step) => step.regionIds.some((id) => theirs.has(id))) ? " Those on the parts' shapes too." : "";
 }
 
-/** The part a step turns as it cuts (a lathe profile, a parting off), or null. Such a step names the part and holds no shapes of it. */
+/** The part a step turns as it cuts (a lathe profile, grooves, a parting off), or null. Such a step names the part and holds no shapes of it. */
 export function turnedPart(step: Pick<Project["steps"][number], "task">): number | null {
   const task = step.task;
-  return task?.type === "lathe" || task?.type === "part_off" ? task.model : null;
+  return task?.type === "lathe" || task?.type === "part_off" || task?.type === "grooves" ? task.model : null;
 }
 
 /** The steps that turn a part, which go when it does: its id would be given to the next part placed. */

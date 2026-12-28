@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { LatheStep, PartOffStep, TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, FinishOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { GroovesStep, LatheStep, PartOffStep, TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, FinishOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, unusedLines } from "../state/arrange";
 import { useFit } from "./useFit";
 import {
@@ -75,7 +75,9 @@ import { pickTextFile, pickTextFiles } from "../util/files";
 import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
 import { TurningButtons, TurningFields } from "./TurningFields";
-import { isTurningType } from "../model/turningNew";
+import { GrooveNumbers } from "./GrooveFields";
+import { GROOVE_MILLS } from "../model/grooves";
+import { turnedModel } from "../model/turningNew";
 import { isTurn, sideHeadings, tailHeading } from "../state/turn";
 import { addedTurn, largerStock } from "../state/axis";
 import { stockThrough, turnOffer } from "../state/axisWords";
@@ -391,6 +393,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
   turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
   lathe: "Turns a part's outline with a flat end mill, the bar turning as it cuts.",
+  grooves: "Cuts picked grooves of a part, the bar turning as the mill goes along.",
   part_off: "Cuts a part off the bar at its end by the chuck, the bar turning as the mill cuts.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
@@ -763,7 +766,7 @@ function OpEditor({ step }: { step: Step }) {
   const setup = stepSetup(step, project);
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
-  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp> | Partial<FinishOp> | Partial<LatheStep> | Partial<PartOffStep>) => update({ task: { ...step.task, ...change } as Task });
+  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp> | Partial<FinishOp> | Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep>) => update({ task: { ...step.task, ...change } as Task });
   // Where the step is cut: the stock as the material lies there is what a facing's depth, a contour's bit and a thread's length are held to.
   const where = useStepWhere(step);
   // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
@@ -778,7 +781,7 @@ function OpEditor({ step }: { step: Step }) {
     });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const inlay = step.task;
-  const turned = isTurningType(inlay.type);
+  const turned = turnedModel(inlay) !== null;
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
   const stepThickness = where.thickness;
@@ -845,7 +848,7 @@ function OpEditor({ step }: { step: Step }) {
 
         <section>
           <h3>The cut</h3>
-          {(inlay.type === "lathe" || inlay.type === "part_off") && (
+          {(inlay.type === "lathe" || inlay.type === "part_off" || inlay.type === "grooves") && (
             <TurningFields task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
           )}
           {offered && (
@@ -945,10 +948,16 @@ function OpEditor({ step }: { step: Step }) {
         </section>
 
         <section>
-          <h3>{inlay.type === "pocket" || inlay.type === "lathe" ? "Tools" : "Tool"}</h3>
+          <h3>{inlay.type === "pocket" || inlay.type === "lathe" || inlay.type === "grooves" ? "Tools" : "Tool"}</h3>
           <CutIn step={step} />
           {inlay.type === "pocket" && <ClearingTools label="End mills" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />}
           {inlay.type === "lathe" && <ClearingTools label="End mills" addLabel="Add a narrower end mill" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />}
+          {inlay.type === "grooves" && (
+            <>
+              <ClearingTools label="Mills, in the order used" addLabel="Add another mill" kind={[...GROOVE_MILLS]} noun="flat end mills, ball end mills or V-bits" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />
+              <GrooveNumbers task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
+            </>
+          )}
           {inlay.type === "part_off" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="contour" onChange={(id) => setInlay({ toolId: id })} />}
           {inlay.type === "facing" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="facing" onChange={(id) => setInlay({ toolId: id })} />}
           {inlay.type === "contour" && (
@@ -2129,7 +2138,7 @@ function CutOutTool({ step, onChange }: { step: InlayStep; onChange: (id: string
 }
 
 /** An ordered list of end mills: add, remove, and move up or down. */
-function ClearingTools(props: { label: string; addLabel?: string; ids: string[]; use: CutUse; depth?: number; onChange: (ids: string[]) => void }) {
+function ClearingTools(props: { label: string; addLabel?: string; kind?: ToolKind[]; noun?: string; ids: string[]; use: CutUse; depth?: number; onChange: (ids: string[]) => void }) {
   const { tools, lists, project, activeStepId } = useApp();
   const dispatch = useDispatch();
   const { ids } = props;
@@ -2138,7 +2147,8 @@ function ClearingTools(props: { label: string; addLabel?: string; ids: string[];
     props.onChange([...ids, id]);
     if (activeStepId !== null) dispatch({ type: "updateStep", id: activeStepId, update: (j) => withDefaultProfile(j, id, props.use, tools, lists, project) });
   };
-  const choices = toolChoices("flat_end", tools, project);
+  const kind = props.kind ?? "flat_end";
+  const choices = toolChoices(kind, tools, project);
   const free = choices.filter((t) => !ids.includes(t.id));
   const chosen = ids.map((id) => ({ id, tool: resolveTool(id, tools, project) }));
   const sizes = chosen.map((c) => c.tool?.diameter ?? 0);
@@ -2178,12 +2188,12 @@ function ClearingTools(props: { label: string; addLabel?: string; ids: string[];
       {(free.length > 0 || choices.length === 0) && (
         <ToolSelect
           label={props.label}
-          kind="flat_end"
-          noun="flat end mills"
+          kind={kind}
+          noun={props.noun ?? "flat end mills"}
           value={null}
           exclude={ids}
           depth={props.depth}
-          placeholder={chosen.length === 0 ? "Choose an end mill…" : `${props.addLabel ?? "Add another end mill"}…`}
+          placeholder={chosen.length === 0 ? (props.kind ? "Choose a mill…" : "Choose an end mill…") : `${props.addLabel ?? "Add another end mill"}…`}
           onPick={(id) => id !== null && add(id)}
         />
       )}

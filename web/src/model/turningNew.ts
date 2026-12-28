@@ -10,7 +10,7 @@ export type TurningType = "lathe" | "part_off";
 export const isTurningType = (type: string): type is TurningType => type === "lathe" || type === "part_off";
 
 /** The part a step turns as it cuts, or null for every other step. */
-export const turnedModel = (task: Task): number | null => (task.type === "lathe" || task.type === "part_off" ? task.model : null);
+export const turnedModel = (task: Task): number | null => (task.type === "lathe" || task.type === "part_off" || task.type === "grooves" ? task.model : null);
 
 /**
  * A step's task `after` a change that `named` these settings. A lathe profile's stretch is the part's own: given another part, it
@@ -18,6 +18,8 @@ export const turnedModel = (task: Task): number | null => (task.type === "lathe"
  * Picked faces are the part's own too: given another part, none are picked unless the change names them.
  */
 export function stretchForPart(before: Task, after: Task, named: object): Task {
+  // Picked grooves are the part's own.
+  if (after.type === "grooves" && before.type === "grooves" && after.model !== before.model && !("picked" in named)) return { ...after, picked: [] };
   if (after.type !== "lathe" || before.type !== "lathe" || after.model === before.model) return after;
   const { from, to, ...rest } = after;
   // Picked faces are of the other part: none are picked of this one.
@@ -57,7 +59,7 @@ export function turningPart(project: Pick<Project, "design">, named?: unknown): 
  * with the stock on the bed. A parting off goes at the end of the list, and so does a profile where no place is named, unless the list
  * ends in a parting off: then just above it (`abovePartOff`).
  */
-export function newTurningStep(type: TurningType, project: Pick<Project, "design" | "steps" | "base">, setup: Setup, named?: unknown): { step: Step } | { refused: string } {
+export function newTurningStep(type: TurningType | "grooves", project: Pick<Project, "design" | "steps" | "base">, setup: Setup, named?: unknown): { step: Step } | { refused: string } {
   if (project.base.held !== "axis") return { refused: NEEDS_THE_AXIS };
   const part = turningPart(project, named);
   if ("refused" in part) return part;

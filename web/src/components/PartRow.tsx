@@ -1,6 +1,7 @@
 // What the layers say of the parts of the 3D models: a part's row, opened, with its size, where it lies, its marks and what the list
 // came to for it; and the foot of the list, which says the state of the stock once for all of them.
 
+import { GrooveRows } from "./GrooveFields";
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import type { Design, PlacedModel } from "../core/types";
 import { featureNotes } from "../model/live";
@@ -124,6 +125,7 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
           ))}
         </ul>
       )}
+      <GrooveRows model={model} />
       <UnreachedRows model={model} />
     </div>
   );

@@ -15,6 +15,7 @@ import { withGiven } from "./given";
 import { forgetUnreadable } from "./maps";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
+import { createGrooveLists } from "./grooves";
 import { createUnreachedNotes } from "./unreached";
 import { createUndersideKeeper, facesAsked, projectForFaces, projectForReach, withFacesFound } from "./undersides";
 import { anglesAsked, createAngleKeeper, withAnglesFound } from "./angleShapes";
@@ -131,6 +132,12 @@ export const unreachedNotes = createUnreachedNotes(async (project, model) => {
   return withGiven((withPart) => core.call("modelUnreached", partName(model), bodyRange(part, model.body), projectForReach(project), model.id, sent(part, withPart)));
 });
 
+/** The grooves of the parts on the 4th axis: see `createGrooveLists`. */
+export const grooveLists = createGrooveLists(async (project, model) => {
+  const part = await partOf(model);
+  return withGiven((withPart) => core.call("modelGrooves", partName(model), bodyRange(part, model.body), { ...project, steps: [] }, model.id, sent(part, withPart)));
+});
+
 /** The shapes of a part's other faces, the underside's and the edges', through the core, for the keeper of them (`createUndersideKeeper`). */
 export const undersideKeeper = createUndersideKeeper(
   async (model, project, face) => (await faceNoted(await partOf(model), model, project, face)).shapes,
@@ -199,6 +206,7 @@ export function lookAgain(fingerprint: string): void {
   meshes.lookAgain(fingerprint);
   featureNotes.lookAgain(fingerprint);
   unreachedNotes.lookAgain();
+  grooveLists.lookAgain();
   undersideKeeper.again();
   angleKeeper.again();
 }

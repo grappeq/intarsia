@@ -21,7 +21,7 @@ export const stockThrough = (project: Project, thickness: number): string =>
 export function turnOffer(project: Project): { group: string; about?: string } {
   if (!barOf(project)) return { group: "By hand" };
   return {
-    group: "By the machine, in the file",
+    group: "4th axis",
     about: "Turn, on the 4th axis: by the machine, in the file. The bar is turned to another angle, and the steps below it are cut from the side that is then up.",
   };
 }

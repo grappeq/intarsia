@@ -1,0 +1,19 @@
+/* The row of picked grooves in a grooves step's panel. */
+.groove-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.groove-row.hot {
+  border-color: var(--focus);
+  outline: 1px solid var(--focus);
+}
+.groove-row .groove-more {
+  grid-column: 1;
+  justify-self: start;
+}

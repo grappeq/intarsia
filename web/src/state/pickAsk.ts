@@ -1,5 +1,5 @@
-// "Pick faces of the part in 3D" of a lathe profile: whether the open step asks for the 3D view to pick them in. While it does, the
-// view is the 3D one; a click on a face picks or takes it away there whether or not it asks. Free of the window.
+// Whether the open step asks for the 3D view to pick in, faces of a lathe profile or grooves. While it does, the
+// view is the 3D one; a click there picks or takes away whether or not it asks. Free of the window.
 
 import { useSyncExternalStore } from "react";
 
@@ -11,7 +11,7 @@ const set = (next: string | null) => {
   listeners.forEach((listener) => listener());
 };
 
-export const faceAsk = {
+export const pickAsk = {
   ask: (stepId: string) => set(stepId),
   stop: () => set(null),
   stepId: (): string | null => asked,
@@ -22,7 +22,7 @@ export const faceAsk = {
 };
 
 /** Whether the step `stepId` asks for the view. */
-export function useFaceAsked(stepId: string | null): boolean {
-  const waits = useSyncExternalStore(faceAsk.subscribe, faceAsk.stepId, () => null);
+export function usePickAsked(stepId: string | null): boolean {
+  const waits = useSyncExternalStore(pickAsk.subscribe, pickAsk.stepId, () => null);
   return stepId !== null && waits === stepId;
 }

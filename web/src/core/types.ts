@@ -994,6 +994,41 @@ export interface PickedFace {
   middle: [number, number, number];
 }
 
+/** Picked grooves of a part, cut while the bar turns (version 34). Its panel adds it. */
+export interface GroovesStep {
+  type: "grooves";
+  /** The placed part's id among the drawing's models. */
+  model: number;
+  /** A point of the middle of each groove, in the axes of the model's file, at the size the part is placed at. */
+  picked: [number, number, number][];
+  /** Flat end mills, ball end mills and V-bits, in the order they are used. */
+  clearingToolIds: string[];
+  /** The most that may stand between ways side by side, mm. */
+  ridge: number;
+  /** Whether the last pass of each way is run twice. */
+  twice?: boolean;
+}
+
+/** The grooves of a part on the 4th axis (`modelGrooves`). Lengths mm. */
+export interface GrooveList {
+  grooves: {
+    /** A point of its middle: what a step's `picked` holds of it. */
+    at: [number, number, number];
+    /** Where it lies along the bar, from the part's low end. */
+    from: number;
+    to: number;
+    length: number;
+    width: number;
+    depth: number;
+    /** The number of its kind, from 0: any grooves of one number are cut in one step. */
+    alike: number;
+  }[];
+  /** For each triangle the groove it is of, counted from 1, or 0 for none. */
+  of: number[];
+  /** The hollows that are not cut. */
+  cannot: { from: number; to: number; why: string }[];
+}
+
 /** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it. */
 export interface PartOffStep {
   type: "part_off";
@@ -1130,7 +1165,7 @@ export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
 export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp | FinishOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
-export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep | LatheStep | PartOffStep;
+export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep | LatheStep | PartOffStep | GroovesStep;
 export type StepType = Task["type"];
 
 /** The numbers of a tool's cutting row that one step changes. A number left out is the row's own. Lengths mm, feeds mm/min. */

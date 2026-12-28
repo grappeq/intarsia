@@ -6,7 +6,7 @@ import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
 import type { PartName } from "../model/scaledPart";
 import type { TurnedOutline } from "./turnedOutline";
-import type { AnglePage, Attention, BarClearances, BarReach, BroughtUp, Built, ClearancesAsk, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached } from "./types";
+import type { AnglePage, Attention, BarClearances, BarReach, BroughtUp, Built, ClearancesAsk, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached, GrooveList } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -77,6 +77,8 @@ export interface CoreApi {
    * does not place, and one with no triangles. `project` as for `modelFeaturesOfFace`. Asked as `modelOutline` is.
    */
   modelUnreached(name: PartName, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): Unreached | null;
+  /** The grooves of the project's part `modelId`, on the 4th axis; refused in the step's words. Asked as `modelOutline` is. */
+  modelGrooves(name: PartName, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): GrooveList;
   /**
    * A part placed for a new version of its file: `placed` as it is, for the old file's triangles `before` (those of the body
    * placed), made to be of the new file's `after`, with `size` said anew and `at` put so that the file's origin stays where it was

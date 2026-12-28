@@ -23,14 +23,19 @@ export const SLOT = 1.25;
 /** The shortest stretch a handle leaves between itself and the other, mm. */
 export const SHORTEST = 0.1;
 
+/** The part a button's step is of: the one a shape of which is selected, else the first; undefined with no part. */
+export function partForButton(project: Pick<Project, "design">, selection: readonly number[]): number | undefined {
+  const models = project.design?.models ?? [];
+  const selected = project.design?.regions.find((r) => r.feature && selection.includes(r.id))?.feature?.model;
+  return (models.find((m) => m.id === selected) ?? models[0])?.id;
+}
+
 /**
  * The step a button adds: of the part a shape of which is picked, else of the first part, which the panel can change; with the
  * only flat end mill of the tool list chosen, as for an agent.
  */
 export function addedByButton(type: TurningType, project: Project, setup: Setup, selection: readonly number[], tools: readonly Tool[]): { step: Step } | { refused: string } {
-  const models = project.design?.models ?? [];
-  const picked = project.design?.regions.find((r) => r.feature && selection.includes(r.id))?.feature?.model;
-  const made = newTurningStep(type, project, setup, models.length === 0 ? undefined : (models.find((m) => m.id === picked) ?? models[0]).id);
+  const made = newTurningStep(type, project, setup, partForButton(project, selection));
   if ("refused" in made) return made;
   const mills = tools.filter((t) => t.kind === "flat_end");
   const task = made.step.task;

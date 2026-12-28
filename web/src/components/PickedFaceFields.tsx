@@ -7,7 +7,7 @@ import { alikeFacesWords, alikeToAddCount, withAllAlike } from "../model/alikeFa
 import { facesWords, turnWords } from "../model/latheFaces";
 import { RANGES } from "../model/turningPanel";
 import { useBarFaces } from "../model/useBarFaces";
-import { faceAsk, useFaceAsked } from "../state/faceAsk";
+import { pickAsk, usePickAsked } from "../state/pickAsk";
 import { useApp } from "../state/store";
 import { formatMinutes } from "./fileStatus";
 import { NumberField } from "./NumberField";
@@ -30,14 +30,14 @@ export function PickedFaceFields({ task, built, onChange }: { task: LatheStep & 
   const model = project.design?.models?.find((m) => m.id === task.model);
   const { faces, why } = useBarFaces(project, model);
   const { moves, picked } = task.faces;
-  const asking = useFaceAsked(activeStepId);
+  const asking = usePickAsked(activeStepId);
   const more = faces ? alikeToAddCount(faces, picked) : 0;
   const setFaces = (change: Partial<NonNullable<LatheStep["faces"]>>) => onChange({ faces: { ...task.faces, ...change } });
   // Leaving the panel, or Escape, asks for the view no more.
-  useEffect(() => faceAsk.stop, []);
+  useEffect(() => pickAsk.stop, []);
   useEffect(() => {
     if (!asking) return;
-    const away = (e: KeyboardEvent) => e.key === "Escape" && faceAsk.stop();
+    const away = (e: KeyboardEvent) => e.key === "Escape" && pickAsk.stop();
     window.addEventListener("keydown", away);
     return () => window.removeEventListener("keydown", away);
   }, [asking]);
@@ -48,7 +48,7 @@ export function PickedFaceFields({ task, built, onChange }: { task: LatheStep & 
         <strong className="turning-count">{facesWords(faces, picked)}</strong>
         {why && <p className="hint warn">{why}</p>}
         <div className="turning-picks">
-          <button type="button" aria-pressed={asking} disabled={!faces || activeStepId === null} onClick={() => (asking ? faceAsk.stop() : faceAsk.ask(activeStepId!))}>
+          <button type="button" aria-pressed={asking} disabled={!faces || activeStepId === null} onClick={() => (asking ? pickAsk.stop() : pickAsk.ask(activeStepId!))}>
             Pick faces in 3D ◎
           </button>
           {more > 0 && (

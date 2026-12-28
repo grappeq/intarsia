@@ -15,7 +15,7 @@ import { howToDrag, shapeDragBegins, shapePress, type EmptyPress, type ShapePres
 import { keysOf } from "./modes/drag";
 import { flatSight, useDragHolder } from "./modes/Handle2D";
 import { useBringAsked } from "../state/bringAsk";
-import { faceAsk, useFaceAsked } from "../state/faceAsk";
+import { pickAsk, usePickAsked } from "../state/pickAsk";
 import { useMovePreview } from "../state/moveMode";
 import { nothingClicked } from "../model/pickFace";
 import { SideView } from "./SideView";
@@ -321,13 +321,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A turn that waits for a face to bring up is picked in 3D.
   const bringing = useBringAsked(activeStepId);
   // So are the faces of a lathe profile, where its panel asks for them.
-  const askingFaces = useFaceAsked(activeStepId);
+  const askingFaces = usePickAsked(activeStepId);
   const solid = askingFaces ? true : turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, isBar, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
   const onEdgePage = edgePicked && !solid;
   const solid3d = solid && solidOffered({ arranging, hasModels, isBar });
   const reach = useReach(!solid3d && !onEdgePage);
   const setSolid = (on: boolean) => {
-    if (!on) faceAsk.stop();
+    if (!on) pickAsk.stop();
     MODES.forEach((mode) => mode.viewed?.(on));
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
     if (edgePicked) return setEdgeSolid(on);

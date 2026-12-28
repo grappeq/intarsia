@@ -9,7 +9,8 @@ import { isTurningType, newTurningStep, partRefused, turnedModel, type TurningTy
 export { isTurningType };
 
 /** The types an agent may add. */
-export const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
+// Grooves are picked in 3D: no command adds them yet.
+export const STEP_TYPES = (Object.keys(STEP_LABELS) as StepType[]).filter((type) => type !== "grooves");
 
 /** The settings a default of theirs does not have. */
 export const TURNING_KEYS = { lathe: ["from", "to", "faces"], part_off: [] as string[] };

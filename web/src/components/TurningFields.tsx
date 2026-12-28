@@ -1,10 +1,15 @@
 // What the panel of a step that turns the bar holds besides what every operation's does: the two buttons that add one, the part, the
 // picture and the numbers of a lathe profile and of a parting off, and what a made file came to.
 
-import type { Built, LatheStep, PartOffStep, StepType } from "../core/types";
+import { useRef } from "react";
+import type { Built, GroovesStep, LatheStep, PartOffStep, StepType } from "../core/types";
 import { NOT_TAKEN } from "./numberEntry";
 import { useTurnedOutline } from "../model/useTurnedOutline";
 import { addedByButton, neckTaken, NOTHING_HOLDS, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
+import { addedGrooves } from "../model/grooves";
+import { grooveLists } from "../model/live";
+import { grooveChoice } from "../state/grooveChoice";
+import { GrooveFields } from "./GrooveFields";
 import { insertNew } from "../model/newStepPlace";
 import { cutChanged } from "../model/latheFaces";
 import { partWords } from "../model/partName";
@@ -22,22 +27,28 @@ import "./turningFields.css";
 /** The mill a parting off is drawn with while none is chosen, mm. */
 const PICTURED_MILL = 3.175;
 
-/** The buttons that add a lathe profile and a parting off: of a bar on the 4th axis alone. */
+/** The buttons that add a lathe profile, grooves and a parting off: of a bar on the 4th axis alone. */
 export function TurningButtons({ about }: { about: (type: StepType | null) => void }) {
   const { project, defaults, tools, selection } = useApp();
   const dispatch = useDispatch();
+  // Grooves are asked of the core before their step is added: not twice over.
+  const adding = useRef(false);
   if (project.base.held !== "axis") return null;
   const none = (project.design?.models?.length ?? 0) === 0;
-  const add = (type: TurningType) => {
-    const made = addedByButton(type, project, defaults, selection, tools);
+  const add = async (type: TurningType | "grooves") => {
+    if (adding.current) return;
+    adding.current = true;
+    const made = type === "grooves" ? await addedGrooves(project, defaults, selection, tools, grooveChoice.get(), (model) => grooveLists.ask(project, model)) : addedByButton(type, project, defaults, selection, tools);
+    adding.current = false;
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertNew(p.steps, undefined, made.step) }) });
     dispatch({ type: "setActiveStep", id: made.step.id });
+    if (type === "grooves") grooveChoice.clear();
   };
   return (
     <>
-      {(["lathe", "part_off"] as const).map((type) => (
-        <button key={type} className="choice" disabled={none} title={none ? "Bring a STEP or STL part in first: this step turns a part." : undefined} onClick={() => add(type)} onPointerEnter={() => about(type)} onPointerLeave={() => about(null)} onFocus={() => about(type)} onBlur={() => about(null)}>
+      {(["lathe", "grooves", "part_off"] as const).map((type) => (
+        <button key={type} className="choice" disabled={none} title={none ? "Bring a STEP or STL part in first: this step turns a part." : undefined} onClick={() => void add(type)} onPointerEnter={() => about(type)} onPointerLeave={() => about(null)} onFocus={() => about(type)} onBlur={() => about(null)}>
           <StepIcon type={type} />
           <strong>{STEP_LABELS[type]}</strong>
         </button>
@@ -47,11 +58,11 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
 }
 
 /** `built` is the step's made file while it matches the project, else undefined. */
-export function TurningFields({ task, built, onChange }: { task: LatheStep | PartOffStep; built: Built | undefined; onChange: (change: Partial<LatheStep> | Partial<PartOffStep>) => void }) {
+export function TurningFields({ task, built, onChange }: { task: LatheStep | PartOffStep | GroovesStep; built: Built | undefined; onChange: (change: Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep>) => void }) {
   const { project, tools } = useApp();
   const models = project.design?.models ?? [];
   const model = models.find((m) => m.id === task.model);
-  const outline = useTurnedOutline(project, model);
+  const outline = useTurnedOutline(project, task.type === "grooves" ? undefined : model);
   const drawn = outline && !outline.error ? outline : null;
   const farEnd = farEndOf(project.machine.axis);
   const held = drawn ? drawn.bar.farHeld : farEnd !== "none" && project.base.farEnd !== undefined;
@@ -61,7 +72,7 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
       <label className="field">
         <span className="field-label">Part</span>
         {/* The stretch is the part's own: another part is turned from end to end. */}
-        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined, ...(task.faces ? { faces: { ...task.faces, picked: [] } } : {}) } : { model: Number(e.target.value) })}>
+        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined, ...(task.faces ? { faces: { ...task.faces, picked: [] } } : {}) } : task.type === "grooves" ? { model: Number(e.target.value), picked: [] } : { model: Number(e.target.value) })}>
           {!model && <option value="">No longer in the drawing</option>}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
@@ -71,7 +82,7 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
         </select>
       </label>
       {outline?.error && <p className="hint warn">{outline.error}</p>}
-      {task.type === "lathe" ? <ProfileFields task={task} outline={drawn} held={held} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
+      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} outline={drawn} held={held} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
     </>
   );
 }
