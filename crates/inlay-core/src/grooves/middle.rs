@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use super::skin::RimPoint;
+use super::{skin::RimPoint, No};
 use crate::geom::medial::medial_axis;
 use crate::geom::simplify::simplify_ring;
 use crate::geom::{distance, Point, Region, Ring};
@@ -18,30 +18,23 @@ const OFF: f64 = 0.001;
 /// The way goes on towards an end while the room beside it shrinks by less than this
 /// for each mm: into a run-out, and not into the corner of a flat end.
 const SHRINKS: f64 = 0.25;
+/// Towards an end a hollow narrows where it has less than this of the room it has a
+/// quarter of its width before.
+const FULL: f64 = 0.995;
 
 pub(super) struct Middle {
     /// In the sheet, both in mm, X rising.
     pub line: Vec<Point>,
     pub width: f64,
-    /// Towards each end, where it is last as wide as that, after a point a width before.
-    pub full: [[Point; 2]; 2],
     pub open: [bool; 2],
 }
 
-pub(super) enum Shape {
-    Strip(Middle),
-    /// Less than twice as long as wide.
-    Short,
-    /// Long, but no strip that goes along the bar.
-    Tangled,
-}
-
 /// The middle of the hollow with this rim, the angles of it times `radius`.
-pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Shape {
+pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Result<Middle, No> {
     let mut rim: Vec<(Point, bool)> = rim.iter().map(|([x, angle, _], open)| ([*x, angle * radius], *open)).collect();
     let ends = [run_on(&mut rim, 1.0), run_on(&mut rim, -1.0)];
     let ring: Ring = rim.iter().map(|(p, _)| *p).collect();
-    let Ok(edges) = medial_axis(&Region::new(simplify_ring(&ring, OFF))) else { return Shape::Tangled };
+    let Ok(edges) = medial_axis(&Region::new(simplify_ring(&ring, OFF))) else { return Err(No::Tangled) };
 
     let mut nodes: Vec<(Point, f64)> = Vec::new();
     let mut known = HashMap::new();
@@ -57,7 +50,7 @@ pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Shape {
         next[a].push(b);
         next[b].push(a);
     }
-    let Some(widest) = (0..nodes.len()).max_by(|a, b| nodes[*a].1.total_cmp(&nodes[*b].1)) else { return Shape::Short };
+    let Some(widest) = (0..nodes.len()).max_by(|a, b| nodes[*a].1.total_cmp(&nodes[*b].1)) else { return Err(No::Groove) };
     let from = furthest(&nodes, &next, &[widest]).0;
     let (_, _, way) = furthest(&nodes, &next, &[from]);
     let (_, beside, _) = furthest(&nodes, &next, &way);
@@ -73,36 +66,34 @@ pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Shape {
     }
     let width = 2.0 * middling(&way);
     for end in &ends {
-        if let Some([a, b]) = end {
-            cut_at(&mut way, *a, *b);
+        match end {
+            Some([a, b]) => cut_at(&mut way, *a, *b),
+            None => straighten(&mut way, width),
         }
         way.reverse();
     }
-    let long: f64 = way.windows(2).map(|w| distance(w[0].0, w[1].0)).sum();
+    let long = walk(&way)[way.len() - 1];
     // With half a width past each closed end of it.
     if long + ends.iter().filter(|end| end.is_none()).count() as f64 * width / 2.0 <= 2.0 * width {
-        return Shape::Short;
+        return Err(No::Groove);
     }
-    let full = [0, 1].map(|_| {
-        let wide = way.iter().position(|(_, room)| *room > 0.995 * width / 2.0).unwrap_or(0);
-        let full = [walked(way[wide..].iter().map(|p| p.0), width), way[wide].0];
-        way.reverse();
-        full
-    });
     let mut line: Vec<Point> = Vec::new();
     for p in thin(&way.iter().map(|(p, _)| *p).collect::<Vec<_>>(), OFF) {
         match line.last() {
-            Some(last) if p[0] < last[0] - 0.01 => return Shape::Tangled,
+            Some(last) if p[0] < last[0] - 0.01 => return Err(No::Tangled),
             Some(last) if p[0] <= last[0] => {}
             _ => line.push(p),
         }
     }
     // An arm off to the side that is longer than the hollow is wide belongs to another.
-    let rises = way[way.len() - 1].0[0] - way[0].0[0];
-    if beside > 1.5 * width || rises < 0.01 * long || line.len() < 2 {
-        return Shape::Tangled;
+    if beside > 1.5 * width {
+        return Err(No::Tangled);
     }
-    Shape::Strip(Middle { line, width, full, open: ends.map(|end| end.is_some()) })
+    // Straight round the bar, as a short flat lies.
+    if way[way.len() - 1].0[0] - way[0].0[0] < 0.01 * long {
+        return Err(No::Groove);
+    }
+    Ok(Middle { line, width, open: ends.map(|end| end.is_some()) })
 }
 
 /// Draws the hollow on past its lowest end (`way` 1) or its highest (-1) where that is
@@ -171,6 +162,13 @@ fn furthest(nodes: &[(Point, f64)], next: &[Vec<usize>], from: &[usize]) -> (usi
     (most.0, most.1, way)
 }
 
+/// How far along the way each of its points is.
+fn walk(way: &[(Point, f64)]) -> Vec<f64> {
+    let mut far = 0.0;
+    let on = way.windows(2).map(|w| { far += distance(w[0].0, w[1].0); far });
+    [0.0].into_iter().chain(on).collect()
+}
+
 /// The room beside the way that half of its length has less of.
 fn middling(way: &[(Point, f64)]) -> f64 {
     let mut pieces: Vec<(f64, f64)> = way.windows(2).map(|w| ((w[0].1 + w[1].1) / 2.0, distance(w[0].0, w[1].0))).collect();
@@ -183,19 +181,32 @@ fn middling(way: &[(Point, f64)]) -> f64 {
 /// Takes off the first of the way, where it only goes on into a corner or a tip.
 /// What comes after a stretch as long as `room` with nothing better is not its end.
 fn end_well(way: &mut Vec<(Point, f64)>, room: f64) {
-    let (mut far, mut best) = (0.0, (f64::MIN, 0, 0.0));
+    let far = walk(way);
+    let mut best = (f64::MIN, 0);
     for i in 0..way.len() {
-        if i > 0 {
-            far += distance(way[i - 1].0, way[i].0);
-        }
-        let worth = way[i].1 - SHRINKS * far;
+        let worth = way[i].1 - SHRINKS * far[i];
         if worth > best.0 {
-            best = (worth, i, far);
-        } else if far - best.2 > room {
+            best = (worth, i);
+        } else if far[i] - far[best.1] > room {
             break;
         }
     }
     way.drain(..best.1);
+}
+
+/// Has the first of the way, where the hollow narrows, go straight on from before that,
+/// but from no more than two widths back. A slanted groove narrows at a chamfer to one
+/// side first, and turns the way aside.
+fn straighten(way: &mut Vec<(Point, f64)>, width: f64) {
+    let far = walk(way);
+    let before = |i: usize| (i..far.len()).find(|j| far[*j] > far[i] + width / 4.0);
+    let narrows = |i: usize| before(i).is_some_and(|before| way[i].1 < FULL * way[before].1);
+    let full = (0..way.len()).find(|i| !narrows(*i)).map_or(0.0, |i| far[i]).min(2.0 * width);
+    if full > 0.0 {
+        let [from, back] = [full, full + width].map(|far| walked(way.iter().map(|p| p.0), far));
+        let end = [0, 1].map(|k| from[k] + (from[k] - back[k]) * full / distance(from, back));
+        way.splice(..far.partition_point(|far| *far < full), [end, from].map(|p| (p, width / 2.0)));
+    }
 }
 
 /// Cuts off the first of the way, up to where it crosses the line through `a` and `b`.

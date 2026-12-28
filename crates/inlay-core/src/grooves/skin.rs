@@ -12,6 +12,8 @@ use crate::toolpath::P3;
 
 /// How far under the land the skin counts as a hollow.
 pub(super) const UNDER: f64 = 0.05;
+/// How far a groove dips at least under a straight line from land to land, mm.
+const DIPS: f64 = 0.01;
 /// A face looks out, or climbs, when it does so by more than this (the sine): walls
 /// that stand upright come out of a file leaning a little.
 const LEANS: f64 = 0.01;
@@ -28,6 +30,9 @@ pub(super) type Rolled = [f64; 3];
 /// A point of a piece's rim, and whether the hollow is open past the side that leaves
 /// it: the part goes on level there, or falls away, and nothing stops a mill.
 pub(super) type RimPoint = (Rolled, bool);
+
+/// A point of the part, and how far under the land it lies.
+type Deep = [f64; 4];
 
 pub(super) struct Skin<'a> {
     triangles: &'a [Triangle],
@@ -130,18 +135,29 @@ impl Skin<'_> {
         places.fold((f64::MAX, f64::MIN), |(low, high), x| (low.min(x), high.max(x)))
     }
 
-    /// Whether the piece is bent inwards along the bar, at its walls or within, and not
-    /// only at a shoulder across its end. A flat is bent outwards everywhere.
-    pub fn is_bent_in(&self, piece: &Piece) -> bool {
-        let sides = piece.triangles.iter().flat_map(|(t, _)| [0, 1, 2].map(|k| 3 * t + k));
-        let inwards = sides.filter_map(|side| {
-            let (a, b) = (self.triangles[side / 3][side % 3], self.triangles[side / 3][(side + 1) % 3]);
-            let [one, other] = [side, self.joined[side]].map(|side| normal(&self.triangles[side / 3]));
-            let turn = dot(cross(one, other), less(b, a)) / (norm(one) * norm(other) * norm(less(b, a)));
-            (turn < -LEANS).then_some((b[0] - a[0]).abs())
-        });
-        let (from, to) = self.along(piece);
-        inwards.sum::<f64>() > (to - from) / 2.0
+    /// Whether the skin dips under a straight line from land to land, across the piece at
+    /// a place of the sheet: a groove does, a flat does not. Across is round the bar, all
+    /// at one X, or along it, all at one angle. The line begins where the skin comes up to
+    /// [`UNDER`], or on top of the upright wall that stands there.
+    pub fn dips(&self, piece: &Piece, [x, turned]: [f64; 2], round: bool) -> bool {
+        let (sin, cos) = turned.sin_cos();
+        // Off the plane across, beside the place in it, and out from the axis: the point, and
+        // the land over it.
+        let seen = |([px, y, z, under], _): (Deep, bool)| {
+            let (beside, out) = (z * cos - y * sin, y * cos + z * sin);
+            let land = out * (1.0 + under / y.hypot(z));
+            if round { [px - x, beside, out, land] } else { [beside, px, out, land] }
+        };
+        let mut across: Vec<[f64; 4]> = Vec::new();
+        for (t, _) in piece.triangles.iter().filter(|(_, angles)| (angles[0] - turned).abs() < PI / 2.0) {
+            let ring: Vec<[f64; 4]> = self.cut_off(*t).into_iter().map(seen).collect();
+            let sides = ring.iter().zip(ring.iter().cycle().skip(1));
+            across.extend(sides.filter(|(p, q)| (p[0] > 0.0) != (q[0] > 0.0)).map(|(p, q)| between(*p, *q, p[0] / (p[0] - q[0]))));
+        }
+        across.sort_by(|p, q| p[1].total_cmp(&q[1]));
+        let [Some(a), Some(b)] = [across.first(), across.last()] else { return false };
+        let [from, to] = [a, b].map(|p| if p[3] - p[2] > UNDER + HAIR { p[3] } else { p[2] });
+        across.iter().any(|p| from + (to - from) * (p[1] - a[1]) / (b[1] - a[1]) - p[2] > DIPS)
     }
 
     /// The walls that climb from the piece to the land, with all that is joined to them
@@ -168,18 +184,15 @@ impl Skin<'_> {
         walls.into_iter().collect()
     }
 
-    /// How far from the axis the piece lies at a place of the sheet, and how far under
-    /// the land.
-    pub fn floor_at(&self, piece: &Piece, [x, at]: [f64; 2]) -> Option<(f64, f64)> {
+    /// How far under the land the piece lies at a place of the sheet.
+    pub fn depth_at(&self, piece: &Piece, [x, at]: [f64; 2]) -> Option<f64> {
         piece.triangles.iter().find_map(|(t, angles)| {
-            let corners = &self.triangles[*t];
-            let [a, b, c] = [0, 1, 2].map(|k| [corners[k][0] - x, angles[k] - at]);
+            let [a, b, c] = [0, 1, 2].map(|k| [self.triangles[*t][k][0] - x, angles[k] - at]);
             let parts = [[b, c], [c, a], [a, b]].map(|[p, q]| p[0] * q[1] - p[1] * q[0]);
             let all: f64 = parts.iter().sum();
             let inside = all != 0.0 && parts.iter().all(|part| part / all >= 0.0);
             let under = self.under[*t].filter(|_| inside)?;
-            let mean = |of: [f64; 3]| (0..3).map(|k| parts[k] / all * of[k]).sum();
-            Some((mean(corners.map(|p| p[1].hypot(p[2]))), mean(under)))
+            Some((0..3).map(|k| parts[k] / all * under[k]).sum())
         })
     }
 
@@ -190,7 +203,7 @@ impl Skin<'_> {
         let mut sides: Vec<Option<[RimPoint; 2]>> = Vec::new();
         let mut single = HashMap::new();
         for (t, angles) in triangles {
-            let ring = self.cut_off(*t, angles[0]);
+            let ring: Vec<RimPoint> = self.cut_off(*t).into_iter().map(|([x, y, z, _], open)| ([x, angle([x, y, z], angles[0]), y.hypot(z)], open)).collect();
             for (i, from) in ring.iter().enumerate() {
                 let to = ring[(i + 1) % ring.len()];
                 if let Some(other) = single.remove(&[key(to.0), key(from.0)]) {
@@ -226,23 +239,21 @@ impl Skin<'_> {
         widest.1
     }
 
-    /// The part of a triangle that lies deep enough, rolled out near an angle.
-    fn cut_off(&self, t: usize, near: f64) -> Vec<RimPoint> {
-        let (corners, under) = (self.triangles[t], self.under[t].unwrap_or_default());
-        let roll = |p: P3| [p[0], angle(p, near), p[1].hypot(p[2])];
+    /// The part of a triangle that lies deep enough, and past which of its sides it is open.
+    fn cut_off(&self, t: usize) -> Vec<(Deep, bool)> {
+        let under = self.under[t].unwrap_or_default();
+        let corners = [0, 1, 2].map(|k| (self.triangles[t][k], under[k])).map(|([x, y, z], under)| [x, y, z, under]);
         let mut ring = Vec::with_capacity(4);
         for k in 0..3 {
-            let (a, b) = ((corners[k], under[k]), (corners[(k + 1) % 3], under[(k + 1) % 3]));
+            let (a, b) = (corners[k], corners[(k + 1) % 3]);
             let open = !self.climbs(self.joined[3 * t + k]);
-            if a.1 > UNDER {
-                ring.push((roll(a.0), open));
+            if a[3] > UNDER {
+                ring.push((a, open));
             }
-            if (a.1 > UNDER) != (b.1 > UNDER) {
+            if (a[3] > UNDER) != (b[3] > UNDER) {
                 // From the same end in both triangles of the side.
-                let (p, q) = if a.0 <= b.0 { (a, b) } else { (b, a) };
-                let s = (UNDER - p.1) / (q.1 - p.1);
-                let at = [0, 1, 2].map(|i| p.0[i] + s * (q.0[i] - p.0[i]));
-                ring.push((roll(at), open && b.1 > UNDER));
+                let (p, q) = if a <= b { (a, b) } else { (b, a) };
+                ring.push((between(p, q, (UNDER - p[3]) / (q[3] - p[3])), open && b[3] > UNDER));
             }
         }
         ring
@@ -257,6 +268,11 @@ impl Skin<'_> {
         let away = [0, 1, 2].map(|i| off[i] - s * along[i]);
         !looks_out(t) && leans_to(away, [0.0, a[1] + b[1], a[2] + b[2]])
     }
+}
+
+/// The point at a share of the way from one to another.
+fn between(p: Deep, q: Deep, share: f64) -> Deep {
+    [0, 1, 2, 3].map(|i| p[i] + share * (q[i] - p[i]))
 }
 
 fn leans_to(way: P3, out: P3) -> bool {
