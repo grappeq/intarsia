@@ -127,14 +127,13 @@ fn legs(to: &[Place], mut stands: Vec<f64>, &Into { slope, width, .. }: &Into) -
 fn follow(path: &mut TurnedPath, places: &[Place], furthest: f64) {
     let places = straight(places);
     let first = places[0];
-    let mut angle = within_a_turn(first.angle);
+    let angle = within_a_turn(first.angle);
     path.face(angle);
     path.over(first.x);
     path.straight(first.x, first.low);
     let turns = first.angle - angle;
     for place in &places[1..] {
-        path.wind(place.x, place.low, place.angle - turns - angle, furthest);
-        angle = place.angle - turns;
+        path.sweep(place.x, place.low, 0.0, place.angle - turns, furthest, true);
     }
     path.up();
 }

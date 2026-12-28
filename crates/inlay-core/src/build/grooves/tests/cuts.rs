@@ -1,9 +1,10 @@
 //! The file held against the part and the bar, over parts of many shapes.
 
-use super::super::lathe_roughed::whole;
+use super::super::lathe_roughed::{moves_of, whole};
 use super::super::turning_tasks::lathe;
 use super::judged::stands;
 use super::*;
+use crate::axis::module_of;
 use crate::build::turning_tasks::OnTheAxis;
 
 const NONE: [&str; 0] = [];
@@ -214,4 +215,23 @@ fn the_last_pass_twice() {
     task.twice = true;
     let twice = whole(&scene, "x").stats.cutting_length;
     assert!(twice > once * 1.2 && twice < once * 1.5, "{once} {twice}");
+}
+
+/// Along the bar, down and round together: the outside of the bar goes by at the row's feed and no
+/// faster, but for what the thousandths of the file add to a short move.
+#[test]
+fn a_groove_is_cut_at_the_rows_feed() {
+    for lead in [8.0, 60.0] {
+        let scene = scene(&wound(Section::Ball(1.0), 0.4, lead), 12.0, &["ball 2"]);
+        let (feed, plunge) = scene.p.tools.iter().find(|tool| tool.id == "ball 2").map(|tool| (tool.cutting[0].feed, tool.cutting[0].plunge)).unwrap();
+        let (module, mut fastest) = (module_of(&scene.p), 0.0f64);
+        for m in moves_of(&scene.p, &file_of(&scene).unwrap(), module.a_sign) {
+            let ([from, _, high], [to, _, low], [before, after]) = (m.stroke.from, m.stroke.to, m.stroke.turned);
+            let Some(minutes) = m.minutes(module.turn_rate).filter(|_| before != after) else { continue };
+            let against = (to - from).hypot(high - low).hypot((after - before).to_radians() * 6.0);
+            assert!((against - 0.002) / minutes <= feed * 1.002 && (high - low - 0.001) / minutes <= plunge * 1.002, "{lead}: {against} in {minutes} min, line {}", m.line);
+            fastest = fastest.max((against - 0.002) / minutes);
+        }
+        assert!(fastest > feed * 0.95, "{lead}: {fastest} of {feed}");
+    }
 }

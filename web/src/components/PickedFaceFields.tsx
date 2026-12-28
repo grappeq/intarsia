@@ -76,7 +76,7 @@ export function PickedFaceFields({ task, built, onChange }: { task: LatheStep & 
       </div>
       <div className="row">
         <NumberField label="Left for the finish" unit="mm" min={RANGES.allowance[0]} max={RANGES.allowance[1]} value={task.allowance} help="turnAllowance" onChange={(v) => v !== undefined && onChange({ allowance: v })} />
-        {moves === "along" && <NumberField label="Ridge on curves" unit="mm" min={RANGES.ridge[0]} max={RANGES.ridge[1]} value={task.ridge} onChange={(v) => v !== undefined && onChange({ ridge: v })} />}
+        <NumberField label="Ridge on curves" unit="mm" min={RANGES.ridge[0]} max={RANGES.ridge[1]} value={task.ridge} onChange={(v) => v !== undefined && onChange({ ridge: v })} />
       </div>
       <dl className="stats">
         <dt>Bar turns</dt>

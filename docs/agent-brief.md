@@ -78,7 +78,7 @@ a fault.
 A `lathe` can cut picked faces of its part alone, the bar turned only as far as they need. List
 them with `model_faces`, then give their ids: `task: { faces: { picked: [0, 2] } }`, with
 `addAllAlike: true` for all those alike the last one, `moves` `along` (the default: no cut turns
-the bar; `round`, where the bar would rock as it cuts, is not built yet and is refused), and
+the bar) or `round` (the bar rocks as it cuts over curved faces; it can take several times as long), and
 `faces: null` to go back to all round. After `step_build`, report `barTurns` and the minutes. It
 has not been tried on the machine: in air first, then on scrap material.
 

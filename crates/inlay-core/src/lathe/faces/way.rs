@@ -11,6 +11,7 @@
 //!   edge and not into the hole.
 
 use super::foot::{feet, Mills, MAY_STAY};
+use super::groups::Member;
 use super::look::{turned_by, Piece};
 use super::reached::{places, OFF, STAYS};
 use super::tip::{Stand, Tip};
@@ -22,9 +23,9 @@ use crate::toolpath::P3;
 const GRID: f64 = 0.001;
 /// How much higher than the faces under it the mill may stand and still cut them, mm: a place
 /// counts as reached with [`STAYS`] left on it.
-const HIGHER: f64 = STAYS + 0.01;
+pub(super) const HIGHER: f64 = STAYS + 0.01;
 /// How far from straight up a face may look and still be cut from above, degrees.
-const UP: f64 = 85.0;
+pub(super) const UP: f64 = 85.0;
 /// How often a line is asked at least, as a share of the mill's radius.
 const ASKED: f64 = 1.0 / 8.0;
 
@@ -46,6 +47,13 @@ pub struct Place {
     pub may: f64,
 }
 
+/// The places of a face as [`Over::places`] has them, each with the triangle it is on.
+pub(super) fn places_of<'a>(tip: &Tip, face: &'a Face, [narrowest, widest]: [f64; 2], along: [f64; 2]) -> Vec<(&'a Piece, Place)> {
+    let mut out: Vec<_> = places(face).into_iter().map(|(piece, at)| (piece, Place { at, may: STAYS })).collect();
+    out.extend(feet(tip, face, Mills { narrowest, widest, along }).into_iter().map(|(piece, at)| (piece, Place { at, may: MAY_STAY })));
+    out
+}
+
 /// A line that was cut: where the mill went.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cut {
@@ -56,7 +64,7 @@ pub struct Cut {
 }
 
 /// To the thousandth, and never less: a height already on it stays.
-fn up(value: f64) -> f64 {
+pub(super) fn up(value: f64) -> f64 {
     (value / GRID - 1e-3).ceil() * GRID
 }
 
@@ -80,7 +88,7 @@ pub fn height_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
 
 /// How low a way is at `x` along the bar, the lower of the two at a step: the mill stood there.
 /// None off its ends.
-fn lowest_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
+pub(super) fn lowest_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
     let after = way.partition_point(|p| p[0] < x - SAME);
     let here = way[after..].iter().take_while(|p| p[0] <= x + SAME).map(|p| p[1]).reduce(f64::min);
     here.or_else(|| height_at(way, x))
@@ -106,10 +114,13 @@ impl<'a> Over<'a> {
     /// Places all over the faces, for [`Cut::leaves`], and closer together at the foot of what
     /// stands beside them: of mills from the narrowest of `radii` to the widest, whose middles
     /// may be anywhere in `along` the bar.
-    pub fn places(&self, [narrowest, widest]: [f64; 2], along: [f64; 2]) -> Vec<Place> {
-        let mills = Mills { narrowest, widest, along };
-        let of = |places: Vec<(&Piece, P3)>, may: f64| places.into_iter().map(move |(_, at)| Place { at, may }).collect::<Vec<_>>();
-        self.faces.iter().flat_map(|face| [of(places(face), STAYS), of(feet(self.tip, face, mills), MAY_STAY)]).flatten().collect()
+    pub fn places(&self, radii: [f64; 2], along: [f64; 2]) -> Vec<Place> {
+        self.faces.iter().flat_map(|face| places_of(self.tip, face, radii, along)).map(|(_, place)| place).collect()
+    }
+
+    /// The same of some of the faces.
+    pub fn places_of(&self, members: &[Member], radii: [f64; 2], along: [f64; 2]) -> Vec<Place> {
+        members.iter().flat_map(|member| places_of(self.tip, &self.faces[member.face], radii, along)).map(|(_, place)| place).collect()
     }
 
     /// The ways of a mill of `radius` with its middle `across` the bar, turned to `angle`,

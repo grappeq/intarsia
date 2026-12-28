@@ -2,7 +2,7 @@
 
 What is open, and where each plan stands. An item that belongs to a plan is a line of that
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
-[done.md](done.md). Next id: W223.
+[done.md](done.md). Next id: W224.
 
 ## The plans
 
@@ -216,8 +216,8 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W181 `web/src/agent/commands.ts` is near its size limit.
 - W182 Thicker and longer bars were not timed.
 - W183 A faint real thread of material past the part's end.
-- W221 Milling picked faces round the bar is refused as not built yet.
 - W222 A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
+- W223 Round the bar with two mills, what the sweeps do not come to on a curved face goes to the last mill alone: beside a wall the larger one can cut nothing. With 6 and 3 mm one such face took 6.9 min, with the 6 alone 2.9. The step's note says so.
 - W? Very wide or very shallow grooves that go a little slower round the bar than along it are not offered, and nothing says so: left by the owner, 2026-12-28.
 - W? A steep groove with upright walls may be offered in pieces: left by the owner, 2026-12-28.
 
