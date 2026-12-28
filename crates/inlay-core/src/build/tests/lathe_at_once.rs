@@ -6,7 +6,7 @@
 //! asked: what is cut else takes long and is asked elsewhere.
 
 use super::lathe_roughed::{cut, furthest_under, mill_of, moves_of, outline, reads_back, whole, CELL, LOW};
-use super::taken_at_once::taken;
+use super::taken_at_once::taken_by;
 use super::turning_tasks::{lathe, part_off, to, Far, Scene};
 use super::*;
 use crate::around::{Around, RoundMove};
@@ -78,12 +78,13 @@ fn as_it_was(scene: &Scene) -> Built {
     file
 }
 
-/// The most over a row's depth and a tenth of the mill wide that a file takes, `along` the bar
+/// The most over its row's depth and a tenth of it wide that the last mill of a file takes, `along` the bar
 /// from the part's low end.
 pub(super) fn most(case: &Case, scene: &Scene, file: &Built, along: [f64; 2]) -> f64 {
-    let [[diameter, stepdown]] = case.mills[..] else { panic!("one mill") };
+    let [diameter, stepdown] = case.mills[case.mills.len() - 1];
     let along = [LOW + along[0], (LOW + along[1]).min(case.long())];
-    taken(scene, file, along, &[0.1 * diameter], stepdown + NO_MORE)[0].0.by
+    let last = file.program.tools.last().unwrap().number;
+    taken_by(scene, file, Some(last), along, &[0.1 * diameter], stepdown + NO_MORE)[0].0.by
 }
 
 /// Where a cut goes from and to, and how far the bar turns.

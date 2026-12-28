@@ -3,8 +3,8 @@
 //! made of.
 //!
 //! **The bar turns once wherever the mill stood**: where it went down, before it
-//! goes up a wall, and where the pass ends. So no strip is left on part of the
-//! way round.
+//! goes up a wall, at a lowest place between two slopes, and where the pass ends. So
+//! no strip is left on part of the way round.
 
 use super::super::turned_path::TurnedPath;
 use crate::lathe::{FlatMill, Heights, Outline};
@@ -56,10 +56,18 @@ impl Along<'_> {
             whole = true;
         }
         self.stop(out, &points[0], left, &mut whole);
+        // How often the bar has turned since the way came down a slope, at the height it ended at.
+        let mut lowest: Option<f64> = None;
         for w in points.windows(2) {
             let [from, to] = [w[0].0, w[1].0];
             if from[0] - to[0] >= ONE {
-                out.turn(to[0], to[1], turns(from, to), self.furthest(left, from, to));
+                // Up a slope from the lowest place between two, the bar turned once there.
+                if to[1] > from[1] && !whole && lowest.is_some_and(|turned| turned < 1.0) {
+                    out.turn(from[0], from[1], 1.0, self.furthest(left, from, from));
+                }
+                let turned = turns(from, to);
+                out.turn(to[0], to[1], turned, self.furthest(left, from, to));
+                lowest = if to[1] < from[1] { Some(0.0) } else if to[1] == from[1] { lowest.map(|before| before + turned) } else { None };
                 whole = false;
             } else if to[1] < from[1] {
                 self.down(out, to, left);
