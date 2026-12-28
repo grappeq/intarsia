@@ -201,7 +201,7 @@ fn a_file_of_version_30_holds_a_finishing_step_and_none_that_turns_the_bar() {
     let part = p.design.as_ref().unwrap().models[0].id;
     p.steps.push(lathe("round", |task| task.model = part));
     let now = project_to_file_json(&p);
-    assert!(now.contains("\"formatVersion\": 33"));
+    assert!(now.contains("\"formatVersion\": 34"));
     assert_eq!(project_from_file_json(&now).unwrap(), p);
 }
 

@@ -1,7 +1,7 @@
 # Grooves round a bar: the plan
 
 How the grooves that wind round a part on the 4th axis are found, picked and cut. It stands on
-[the turning plan](turning-plan.md). Being built: the first of its three slices, the finding, is in.
+[the turning plan](turning-plan.md). Being built: two of its three slices, the finding and the cut, are in.
 
 ## The idea
 
@@ -67,7 +67,10 @@ in no groove after the file has changed is said.
 - **Never deeper than the groove** (the owner, 2026-12-27: "B: never deeper"). Whatever is deeper, a hole
   too, is left and said: "Up to 1.6 mm is left from 26 to 28 mm: the part is deeper there than its grooves."
 - **Each mill** cuts to its full depth before the next. Down by the row's depth a pass, in at the
-  material's angle, from the far end towards the chuck. The last pass may be run twice.
+  material's angle, from the far end towards the chuck. The last pass may be run twice. A mill after the
+  first goes only where over 0.05 mm is left.
+- **A mill as wide as its groove** is taken 0.004 mm narrower to either side, and goes up to 0.02 mm beside
+  the middle where the walls hold it up less there. If they hold it up all the same, what stays is said.
 - **Past every end** the mill goes straight on until the part holds it up at the land, or it is clear of
   the part, as far as what holds the bar lets it. At a chamfer it runs out so; at a wall it goes no further.
 - **A step below grooves that are in another file** warns so, as below every step that turns the bar.
@@ -79,7 +82,7 @@ in no groove after the file has changed is said.
 | | What | Done when |
 |---|---|---|
 | 1, built | Finding: triangles in, grooves out | The made parts and the shapes the old search failed on are found whole, middle within 0.02 mm; under a second for 150,000 triangles |
-| 2 | The step, its cut and its file | No mill over 0.005 mm into the part, tried apart; every warning above has a test |
+| 2, built | The step, its cut and its file | No mill over 0.005 mm into the part, tried apart; every warning above has a test |
 | 3 | Picking and the panel | As drawn for the owner, tried in the browser |
 
 The thread on the bar is a piece of work of its own after this, on the same sheet.

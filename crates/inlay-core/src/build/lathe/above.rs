@@ -237,7 +237,7 @@ pub(in super::super) fn sticks_out_past(profiles: &[Profile], counted: &Counted,
 
 /// What each of the `profiles` whose part is at hand leaves of the bar, which sweeps
 /// `sweeps` from its axis.
-pub(super) fn left_by<'p>(project: &Project, profiles: &[&Profile], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, sweeps: f64) -> Vec<Outline> {
+pub(in super::super) fn left_by<'p>(project: &Project, profiles: &[&Profile], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, sweeps: f64) -> Vec<Outline> {
     profiles.iter().filter_map(|profile| left_of(project, profile, at_hand(profile.placed.id)?, sweeps)).collect()
 }
 

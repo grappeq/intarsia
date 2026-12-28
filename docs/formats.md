@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 33 and the tool library format at version 4. They may still change until the
+is at version 34 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,11 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 33** is the current one. A lathe profile may be of picked faces alone (`faces` of its
+**Version 34** is the current one. A step may cut picked grooves of a part while the bar turns
+(`task.type` `grooves`, below). Nothing in an older file changes: it has no such step. The version
+is raised so that an older app says the file is from a newer version, in place of a fault in it.
+
+**Version 33.** A lathe profile may be of picked faces alone (`faces` of its
 `task`, below). Nothing in an older file changes: its profiles have none, and turn the part all
 round. The version is raised so that an older app does not leave the faces out and turn the part
 all round.
@@ -1338,10 +1342,24 @@ Since version 31. It holds no shapes either.
 | `toolId` | A flat end mill, or `null` when not chosen yet. |
 | `neck` | How thick the bar is left at the part's end face, mm across: 0.5 to 50, or 0, which cuts right through and is refused where nothing holds the bar's far end. Default 2. |
 
+`task` for a cut along grooves: picked grooves that wind round a part, cut while the bar turns. Since
+version 34. It holds no shapes either. No lead, hand or number of starts is said: a groove is found in
+the part each time.
+
+| Field | Meaning |
+|---|---|
+| `type` | `grooves` |
+| `model` | The id of the placed part, as for a lathe profile. |
+| `picked` | A point `[x, y, z]` of the middle of each groove, at any depth, in the axes of the model's file, the part at the size it is placed at (`scale`). Default empty, which is read and refused where the step is built, as are a point that lies in no groove and grooves that are not alike in length, width and depth. |
+| `clearingToolIds` | Flat end mills, ball end mills and V-bits, in the order they are used: each goes only where those before it left something. Default empty, which gives no file. |
+| `ridge` | The most that may stand between ways side by side, mm, 0.005 to 0.5. Default 0.02. |
+| `twice` | `true` where the last pass of each way is run twice. Missing, and not written, for once. |
+
 A number outside these ranges is refused as the file is read, in words. Speeds and depths come
 from each mill's cutting row, and `rowProfiles` and `cutOverrides` apply as to any step. Of the
-step's `setup` only `safeHeight` and `plungeClearance` touch a cut made while the bar turns.
-Both need the stock held on the 4th axis: with it on the bed the file is read and the step is
+step's `setup` only `safeHeight` and `plungeClearance` touch a cut made while the bar turns, and
+along grooves the angle a mill goes into the material at.
+All three need the stock held on the 4th axis: with it on the bed the file is read and the step is
 refused. A list that holds one of them not suppressed is laid from the axis from its first
 stock, every step of it: what is left between sides, what still joins and the tabs held are not
 worked out for it.

@@ -142,15 +142,15 @@ fn an_origin_on_a_turn_that_is_not_a_turn_over_is_refused_in_words() {
 #[test]
 fn a_file_from_a_newer_version_is_refused_in_words() {
     let v28 = include_str!("../../../tests/fixtures/project-v28-quarter-turns.json");
-    let v34 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 34");
-    assert_ne!(v34, v28);
-    match project_from_file_json(&v34) {
-        Err(e @ FileError::NewerVersion { found: 34, supported: 33 }) => assert_eq!(
+    let v35 = v28.replace("\"formatVersion\": 28", "\"formatVersion\": 35");
+    assert_ne!(v35, v28);
+    match project_from_file_json(&v35) {
+        Err(e @ FileError::NewerVersion { found: 35, supported: 34 }) => assert_eq!(
             e.to_string(),
-            "This file was written by a newer version of the app (format 34; this version reads up to 33)."
+            "This file was written by a newer version of the app (format 35; this version reads up to 34)."
         ),
         other => panic!("{other:?}"),
     }
-    let plain = include_str!("../../../tests/fixtures/project-v28.json").replace("\"formatVersion\": 28", "\"formatVersion\": 34");
-    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 34, supported: 33 })));
+    let plain = include_str!("../../../tests/fixtures/project-v28.json").replace("\"formatVersion\": 28", "\"formatVersion\": 35");
+    assert!(matches!(project_from_file_json(&plain), Err(FileError::NewerVersion { found: 35, supported: 34 })));
 }

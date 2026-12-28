@@ -47,7 +47,7 @@ pub(super) struct OnFaces {
 
 /// Where along the bar the middle of `mill` may be, so that it comes neither to what holds the
 /// bar nor to another part than `placed` that begins past the faces, which are at `span`.
-fn within(project: &Project, placed: &PlacedModel, span: [f64; 2], mill: &Tool) -> Result<[f64; 2], Vec<String>> {
+pub(in super::super) fn within(project: &Project, placed: &PlacedModel, span: [f64; 2], mill: &Tool) -> Result<[f64; 2], Vec<String>> {
     let [mut low, mut high] = off_the_ends(project, mill).map_err(|why| vec![why])?;
     let reach = mill.diameter / 2.0 + OFF;
     for other in others_within(project, placed, [f64::NEG_INFINITY, f64::INFINITY]) {
@@ -59,7 +59,7 @@ fn within(project: &Project, placed: &PlacedModel, span: [f64; 2], mill: &Tool) 
 
 /// What refuses a part whose surface has gaps `from` one place along the bar `to` another, its low
 /// end at `low`.
-fn open(name: &str, low: f64, ends: [f64; 2]) -> String {
+pub(in super::super) fn open(name: &str, low: f64, ends: [f64; 2]) -> String {
     let [from, to] = ends.map(|x| hundredth(x - low));
     let place = if from == to { format!("{from} mm") } else { format!("from {from} to {to} mm") };
     format!("The surface of \"{name}\" has gaps {place} from the part's low end: nothing would hold the mill up there. Mend the part's file, and place the part again.")

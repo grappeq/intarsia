@@ -14,13 +14,14 @@
 //!   triangles at hand, and those of the parts that the steps above it turn
 //!   ([`crate::parts::wanted_by`]).
 //!
-//! Their moves are made in [`lathe`] and [`part_off`]. Their part is asked for as the bar first lies, at whatever angle the
+//! Their moves are made in [`lathe`] and [`part_off`], those of the third, along picked grooves, in
+//! [`grooves`]. Their part is asked for as the bar first lies, at whatever angle the
 //! step begins: turned all the way round, the angle is of no account.
 
 use serde::{Deserialize, Serialize};
 
 use super::counts::may_be_cut;
-use super::{checked_tool, lathe, num, part_off, Built, Part};
+use super::{checked_tool, grooves, lathe, num, part_off, Built, Part};
 use crate::lathe::faces::Faces;
 use crate::lathe::Outline;
 use crate::model::Triangle;
@@ -148,6 +149,7 @@ impl Task {
         match self {
             Task::Lathe(lathe) => Some(lathe.model),
             Task::PartOff(part_off) => Some(part_off.model),
+            Task::Grooves(grooves) => Some(grooves.model),
             _ => None,
         }
     }
@@ -212,6 +214,7 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
         all.extend(match &step.task {
             Task::Lathe(task) => lathe::refusals(project, task, ends),
             Task::PartOff(task) => part_off::refusals(project, task, ends),
+            Task::Grooves(task) => grooves::refusals(project, task),
             _ => Vec::new(),
         });
     }
@@ -254,6 +257,7 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts, 
     match task {
         Task::Lathe(task) => lathe::built(project, index, task, placed, &part, parts, not_run),
         Task::PartOff(task) => part_off::built(project, index, task, placed, &part, parts, not_run),
+        Task::Grooves(task) => grooves::built(project, index, task, placed, &part, parts),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
 }

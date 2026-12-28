@@ -67,6 +67,12 @@ impl<'a> Turned<'a> {
     /// asks for them, with what is said of them.
     #[allow(clippy::type_complexity)]
     pub(super) fn mills(&self, ids: &[String]) -> Result<(Vec<(&'a Tool, CuttingSettings)>, Vec<String>, Vec<String>), Vec<String>> {
+        self.mills_of(ids, |_| (ToolKind::FlatEnd, "a flat end mill"))
+    }
+
+    /// The same, `kind` saying of each what kind it is to be, in words too.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn mills_of(&self, ids: &[String], kind: impl Fn(&str) -> (ToolKind, &'static str)) -> Result<(Vec<(&'a Tool, CuttingSettings)>, Vec<String>, Vec<String>), Vec<String>> {
         let project = self.project;
         let mut ctx = Context {
             project,
@@ -90,7 +96,10 @@ impl<'a> Turned<'a> {
             tabs_given: None,
             tabs_laid: Vec::new(),
         };
-        let mills: Vec<_> = ids.iter().filter_map(|id| ctx.tool(Some(id), ToolKind::FlatEnd, "a flat end mill")).collect();
+        let mills: Vec<_> = ids.iter().filter_map(|id| {
+            let (kind, what) = kind(id);
+            ctx.tool(Some(id), kind, what)
+        }).collect();
         for (tool, row) in &mills {
             for (what, value) in [("feed", row.feed), ("plunge", row.plunge), ("stepover", row.stepover)] {
                 if !(value.is_finite() && value > 0.0) {
