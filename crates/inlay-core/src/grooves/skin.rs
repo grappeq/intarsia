@@ -8,6 +8,7 @@ use crate::finish::less;
 use crate::holes::{cross, dot, norm};
 use crate::lathe::Outline;
 use crate::model::Triangle;
+use crate::surface::joined;
 use crate::toolpath::P3;
 
 /// How far under the land the skin counts as a hollow.
@@ -52,41 +53,12 @@ pub(super) struct Piece {
     pub rim: Option<Vec<RimPoint>>,
 }
 
-/// Where a part's surface has gaps, from and to along the bar: sides that one triangle
-/// only has. None for a surface that is closed.
-pub fn gaps(part: &[Triangle]) -> Option<(f64, f64)> {
-    joined(part).err()
-}
-
-/// Of each side of each triangle, the side of another that it is joined to; or where
-/// the gaps are. Side `k` of triangle `t` is `3 * t + k`, from its corner `k` to the
-/// next. A triangle without area is passed over.
-fn joined(part: &[Triangle]) -> Result<Vec<usize>, (f64, f64)> {
-    let mut joined = vec![usize::MAX; part.len() * 3];
-    let mut single = HashMap::new();
-    for (t, corners) in part.iter().enumerate() {
-        let sides = [0, 1, 2].map(|k| in_order(corners[k], corners[(k + 1) % 3]).map(|p| p.map(bits)));
-        if sides.iter().any(|[p, q]| p == q) {
-            continue;
-        }
-        for (k, side) in sides.into_iter().enumerate() {
-            if let Some(other) = single.remove(&side) {
-                joined[3 * t + k] = other;
-                joined[other] = 3 * t + k;
-            } else {
-                single.insert(side, 3 * t + k);
-            }
-        }
-    }
-    let places = single.values().flat_map(|side| [side % 3, (side + 1) % 3].map(|k| part[side / 3][k][0]));
-    let (from, to) = places.fold((f64::MAX, f64::MIN), |(low, high), x| (low.min(x), high.max(x)));
-    if single.is_empty() { Ok(joined) } else { Err((from, to)) }
-}
-
 impl Skin<'_> {
     /// Refused where the surface has gaps.
     pub fn of(part: &[Triangle]) -> Result<Skin<'_>, String> {
-        let joined = joined(part).map_err(|(from, to)| format!("The surface has gaps from {from:.1} to {to:.1} mm: nothing would hold the mill up there. Mend the part's file."))?;
+        let mut joined = joined(part).map_err(|(from, to)| format!("The surface has gaps from {from:.1} to {to:.1} mm: nothing would hold the mill up there. Mend the part's file."))?;
+        // A side too short to matter that has no other is taken for its own.
+        joined.iter_mut().enumerate().filter(|(_, other)| **other == usize::MAX).for_each(|(side, other)| *other = side);
         let outline = Outline::of(part);
         let under = part.iter().map(|t| under_the_land(t, &outline)).collect();
         Ok(Skin { triangles: part, outline, joined, under })
@@ -319,8 +291,4 @@ fn angle(p: P3, near: f64) -> f64 {
 /// A number to the bit, 0 and -0 as one.
 fn bits(v: f64) -> u64 {
     (v + 0.0).to_bits()
-}
-
-fn in_order(p: P3, q: P3) -> [P3; 2] {
-    if p <= q { [p, q] } else { [q, p] }
 }

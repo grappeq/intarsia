@@ -233,8 +233,22 @@ fn a_surface_with_a_gap_is_refused_with_where_it_is() {
     let mut part = three(20.0);
     part.retain(|t| !(t.iter().all(|p| p[0] > 6.9 && p[0] < 8.1) && t[0][2] > 0.0));
     let said = grooves_of(&part).unwrap_err();
-    assert_eq!((gaps(&three(20.0)), gaps(&part).map(|(from, to)| (from.round(), to.round()))), (None, Some((7.0, 8.0))));
     assert!(said.starts_with("The surface has gaps from 7.0 to 8.0 mm"), "{said}");
+}
+
+#[test]
+fn a_sliver_missing_from_a_groove_changes_nothing() {
+    // One corner of a floor's triangle a hair off what the others have for it, and a sliver there.
+    let mut part = three(20.0);
+    let whole = grooves_of(&part).unwrap();
+    let t = whole.of.iter().position(|groove| *groove == 1).unwrap();
+    let [a, b, c] = part[t];
+    let beside = [a[0] + 0.0005, a[1], a[2]];
+    part[t] = [beside, b, c];
+    part.push([a, b, beside]);
+    let grooves = grooves_of(&part).unwrap().grooves;
+    assert_eq!(grooves.len(), 3);
+    assert!(grooves.iter().zip(&whole.grooves).all(|(a, b)| a.is_like(b)));
 }
 
 #[test]

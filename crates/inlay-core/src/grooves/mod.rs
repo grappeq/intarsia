@@ -17,7 +17,6 @@ use crate::holes::{cross, dot};
 use crate::model::Triangle;
 use crate::toolpath::P3;
 use middle::{middle, Middle};
-pub use skin::gaps;
 use skin::{Piece, Skin};
 
 /// A part whose middle lies further than this off the axis is not on it, mm.
