@@ -104,8 +104,8 @@ fn groove(skin: &Skin, piece: &Piece) -> Result<Groove, No> {
     let middle: Vec<[f64; 2]> = line.iter().map(|[x, y]| [*x, y / radius]).collect();
     let dips = [0.25, 0.5, 0.75].into_iter().filter(|share| {
         let [a, b] = [-0.05, 0.05].map(|by| at(&middle, share + by));
-        // Across a middle that goes far more round the bar than along it, along the bar.
-        let round = (b[1] - a[1]).abs() * radius < 3.0 * (b[0] - a[0]);
+        // Across a middle that goes more round the bar than along it, along the bar.
+        let round = (b[1] - a[1]).abs() * radius < b[0] - a[0];
         skin.dips(piece, at(&middle, *share), round)
     });
     if dips.count() < 2 {

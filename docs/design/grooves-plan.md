@@ -31,15 +31,15 @@ The part comes as its triangles about the bar's axis, all of them, those that st
    axis turns aside there. Its **depth** is the one most of the middle has.
 6. **A groove or a flat**: a groove dips more than 0.01 mm under a straight line from land to land, at two
    of three places along its middle. The line lies across the piece at one X, or at one angle where the
-   middle goes more than three times as fast round the bar as along it.
+   middle goes faster round the bar than along it.
 
 A groove is over twice as long as wide. A flat, a hole and what lies straight round the bar are none;
 grooves that cross say why they are not cut.
 
-**Not found, and not said:** a groove that goes faster round the bar than along it, but less than three
-times as fast. At one X it is cut so slantwise that the bar's own roundness can hide the dip. On a bar of
-10 mm: 0.4 mm deep with a 1 mm ball, a turn in 10.5 to 13.5 mm; with a 2 mm ball, up to 20 mm. A shallow one,
-0.1 mm deep with a 3 mm ball, is lost up to a turn in 40 mm.
+**Where the rule errs** (the owner, 2026-12-28: a groove lost is worse than a flat offered), on a bar of 10 mm:
+
+- The flats of a hexagon twisted a turn in 30 mm or less are offered as grooves.
+- A groove 0.1 mm deep of a 6 mm ball, a turn in 35 to 40 mm, is not found, and nothing says so.
 
 | Said instead of grooves | When |
 |---|---|

@@ -77,6 +77,18 @@ fn each_section_has_its_width_and_depth() {
 }
 
 #[test]
+fn a_shallow_groove_is_found_however_steeply_it_goes_round() {
+    for (ball, deep) in [(0.5, 0.4), (1.0, 0.4), (1.0, 0.2), (1.5, 0.1)] {
+        for lead in [6.0, 10.5, -13.5, 20.0, 31.0, 40.0] {
+            let along = |x: f64| x * TAU / lead;
+            let square = (1.0 + (TAU * R / lead).powi(2)).sqrt();
+            let g = one(&bar(LONG, ROUND, along, |_, a| cut(Section::Ball(ball), deep, R, from_nearest(1, a) * R / square)));
+            assert!(near(g.depth, deep, 0.01) && off_by(&g, R, along) < 0.02, "{ball} {deep} a turn in {lead}: {}", g.depth);
+        }
+    }
+}
+
+#[test]
 fn a_groove_that_bends_near_its_end_or_follows_the_end_is_found_from_the_very_end() {
     let bends = |x: f64| if x < 2.0 { x * TAU / 30.0 } else { 2.0 * TAU / 30.0 + (x - 2.0) * TAU / 60.0 };
     let steady = |x: f64| x * TAU / 25.0;
@@ -186,7 +198,7 @@ fn the_flats_of_a_hexagon_a_d_and_a_taper_are_no_grooves() {
         assert_eq!(found(&bar(long, HEXAGON, |_| 0.0, |x, a| hexagon(a).min(fall(3.0 - x)).min(fall(x - 27.0)))), [], "{lean} at the ends");
         assert_eq!(found(&bar(long, HEXAGON, |_| 0.0, |x, a| hexagon(a).max(fall(x - 4.0)).max(fall(26.0 - x)).min(R))), [], "{lean} up to the land");
     }
-    for lead in [30.0, -60.0, 400.0] {
+    for lead in [32.0, -60.0, 400.0] {
         assert_eq!(found(&bar(&[(0.0, 30.0, 300)], HEXAGON, |x| x * TAU / lead, |_, a| hexagon(a))), [], "a turn in {lead}");
     }
     for far in [4.5, 3.0, 2.0] {
