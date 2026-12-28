@@ -67,7 +67,15 @@ fn cut_to_the_foot(part: &Shape3, picked: &[[usize; 2]], diameter: f64, stepover
 }
 
 fn cut_to_the_foot_within(part: &Shape3, picked: &[[usize; 2]], diameter: f64, stepover: f64, ridge: f64) -> Built {
-    let mut scene = scene(part, picked, BarShape::Round, 15.0, |task| task.clearing_tool_ids = vec!["own".into()]);
+    cut_to_the_foot_after(part, picked, diameter, stepover, ridge, None)
+}
+
+/// The same with so much left for the finish, where that is said.
+fn cut_to_the_foot_after(part: &Shape3, picked: &[[usize; 2]], diameter: f64, stepover: f64, ridge: f64, allowance: Option<f64>) -> Built {
+    let mut scene = scene(part, picked, BarShape::Round, 15.0, |task| {
+        task.clearing_tool_ids = vec!["own".into()];
+        task.allowance = allowance.unwrap_or(task.allowance);
+    });
     let mut mill = mill_of("own", diameter);
     mill.cutting.iter_mut().for_each(|row| row.stepover = diameter * stepover);
     scene.p.tools.push(mill);
@@ -219,5 +227,10 @@ fn a_foot_where_a_cell_of_the_bar_ends() {
     // The bar's low end is 30 before the part's, and a cell is 0.3.
     for (diameter, turned) in [(4.0, 77.0), (4.0, -41.0), (6.0, -41.0)] {
         cut_to_the_foot_within(&part(turned), &[[0, 0]], diameter, 0.4, STAYS);
+    }
+    // With next to nothing left for the finish the roughing's lines come to the places too, but the
+    // mill goes only over parts of them.
+    for allowance in [0.0, 0.03] {
+        cut_to_the_foot_after(&part(77.0), &[[0, 0]], 4.0, 0.4, STAYS, Some(allowance));
     }
 }

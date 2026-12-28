@@ -12,7 +12,8 @@
 //!   as reached, and past that by its radius and a little.
 //! - **What stays all the same** is said: every place of the faces is held against all the ways
 //!   of the finish. So a line of it with nothing to cut by the bar's cells is left out only where
-//!   others came to all the places it does: a tip at the foot of a wall may be thinner than a cell.
+//!   others of it came to all the places it does, or the bar never stood there: a tip at the foot
+//!   of a wall may be thinner than a cell.
 
 use super::super::super::turned_path::{thousandth, TurnedPath};
 use super::super::super::turning_file::{Made, Turned};
@@ -93,7 +94,8 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
         let number = project.machine.first_tool + used.len() as u32;
         let mut mill = OneMill { tool, row, number, within: *within, started: false };
         let mut done: Vec<Cut> = Vec::new();
-        // Where this mill went, in the roughing too.
+        // The lines of its finish that it went along. The roughing goes only where the bar's cells
+        // stand over it, so that its lines do not say where it came.
         let mut gone: Vec<Cut> = Vec::new();
         for (group, turned_to) in turned_to.iter_mut().enumerate() {
             for goes in [Goes::Rough, Goes::Finish] {
@@ -102,7 +104,9 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
                     if let Some(went) = job.cut(&mut path, &mut mill, &mut bar, &line, goes, needed) {
                         plunged += went;
                         turned_to.push(line.angle);
-                        gone.push(line.cut.clone());
+                        if goes == Goes::Finish {
+                            gone.push(line.cut.clone());
+                        }
                     }
                     if goes == Goes::Finish {
                         done.push(line.cut);
