@@ -322,12 +322,16 @@ impl Cut {
         places.iter().filter(|p| self.leaves_turned(turned.of(p.at), STAYS) > p.may).copied().collect()
     }
 
+    /// The others of them: those it comes to.
+    pub fn come_to(&self, places: &[Place]) -> Vec<Place> {
+        let turned = Turned::to(self.angle);
+        places.iter().filter(|p| self.leaves_turned(turned.of(p.at), STAYS) <= p.may).copied().collect()
+    }
+
     /// Where along the bar the mill has to go for those of `places` it comes to: from the first
     /// to the last, and past them by its radius. None where it comes to none.
     pub fn wanted(&self, places: &[Place]) -> Option<[f64; 2]> {
-        let turned = Turned::to(self.angle);
-        let come_to = places.iter().filter(|p| self.leaves_turned(turned.of(p.at), STAYS) <= p.may).map(|p| p.at[0]);
-        let [low, high] = come_to.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], x| [low.min(x), high.max(x)]);
+        let [low, high] = self.come_to(places).iter().map(|p| p.at[0]).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], x| [low.min(x), high.max(x)]);
         (low <= high).then_some([low - self.radius - OFF, high + self.radius + OFF])
     }
 

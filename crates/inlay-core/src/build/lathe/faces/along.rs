@@ -11,7 +11,8 @@
 //! - **Of several mills** each goes only where those before it left more of a face than counts
 //!   as reached, and past that by its radius and a little.
 //! - **What stays all the same** is said: every place of the faces is held against all the ways
-//!   of the finish.
+//!   of the finish. So a line of it with nothing to cut by the bar's cells is left out only where
+//!   others came to all the places it does: a tip at the foot of a wall may be thinner than a cell.
 
 use super::super::super::turned_path::{thousandth, TurnedPath};
 use super::super::super::turning_file::{Made, Turned};
@@ -92,12 +93,16 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
         let number = project.machine.first_tool + used.len() as u32;
         let mut mill = OneMill { tool, row, number, within: *within, started: false };
         let mut done: Vec<Cut> = Vec::new();
+        // Where this mill went, in the roughing too.
+        let mut gone: Vec<Cut> = Vec::new();
         for (group, turned_to) in turned_to.iter_mut().enumerate() {
             for goes in [Goes::Rough, Goes::Finish] {
                 for line in job.planned(group, &mill, goes, &left, cuts.is_empty()) {
-                    if let Some(went) = job.cut(&mut path, &mut mill, &mut bar, &line, goes) {
+                    let needed = |bar: &Standing| goes == Goes::Finish && comes_to_more(&line.cut, &gone, &left, bar);
+                    if let Some(went) = job.cut(&mut path, &mut mill, &mut bar, &line, goes, needed) {
                         plunged += went;
                         turned_to.push(line.angle);
+                        gone.push(line.cut.clone());
                     }
                     if goes == Goes::Finish {
                         done.push(line.cut);
@@ -177,9 +182,9 @@ impl Job<'_> {
         out
     }
 
-    /// Cuts a line, or nothing where nothing stands over it: how often the mill went straight
-    /// down into material.
-    fn cut(&self, path: &mut TurnedPath, mill: &mut OneMill, bar: &mut Standing, line: &Planned, goes: Goes) -> Option<usize> {
+    /// Cuts a line, or nothing where nothing stands over it by the bar's cells and it is not
+    /// `needed` all the same: how often the mill went straight down into material.
+    fn cut(&self, path: &mut TurnedPath, mill: &mut OneMill, bar: &mut Standing, line: &Planned, goes: Goes, needed: impl Fn(&Standing) -> bool) -> Option<usize> {
         let Planned { angle, cut } = line;
         let at = At { angle: *angle, across: cut.across, radius: cut.radius };
         let places = places(&cut.way, bar.cell());
@@ -189,7 +194,7 @@ impl Job<'_> {
             Goes::Rough => most_over(&cut.way, &places, &tops) <= NONE[0],
             Goes::Finish => most_over(&cut.way, &places, &tops) <= NONE[1] && most_over(&cut.way, &places, &bar.tops(at, &places, true)) <= NONE[1],
         };
-        if nothing {
+        if nothing && !needed(bar) {
             return None;
         }
         if !mill.started {
@@ -219,6 +224,13 @@ impl Job<'_> {
         bar.cut(mill.tool, at, &went.pieces);
         Some(went.plunged)
     }
+}
+
+/// Whether a line comes to any of the places `left` that none of those `gone` along did, and that
+/// lay within the bar as it was put in.
+fn comes_to_more(line: &Cut, gone: &[Cut], left: &[Place], bar: &Standing) -> bool {
+    let come_to: Vec<Place> = line.come_to(left).into_iter().filter(|p| bar.was_over(p.at) > SAID).collect();
+    !gone.iter().fold(come_to, |left, cut| if left.is_empty() { left } else { cut.left_of(&left) }).is_empty()
 }
 
 /// How far the bar turns over a group cut at these `angles`, from the first to the last of them.
