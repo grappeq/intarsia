@@ -136,7 +136,7 @@ fn adds_nothing_under(case: &Case, scene: &Scene, was: &Built, is: &Built) {
 }
 
 /// The case takes more than the row says as it was built, and no more as it is.
-fn is_held(case: &Case, along: [f64; 2]) {
+pub(super) fn is_held(case: &Case, along: [f64; 2]) {
     let scene = case.scene();
     let (was, is) = (as_it_was(&scene), whole(&scene, "x"));
     let [before, after] = [&was, &is].map(|file| most(case, &scene, file, along));

@@ -141,17 +141,8 @@ impl Along<'_> {
         out.turn(to[0], to[1], 1.0, furthest);
     }
 
-    /// The bar as it is `left`, cut besides at the places a pass along `way` goes down to depth
-    /// by depth: where it begins, and down a wall.
-    pub(super) fn gone_down(&self, way: &Heights, left: &Outline) -> Outline {
-        let points = way.points();
-        let begins = points.last().filter(|last| !self.past_the_end(last[0]));
-        let walls = points.windows(2).filter(|w| w[1][0] - w[0][0] < ONE && w[0][1] < w[1][1]).map(|w| &w[0]);
-        walls.chain(begins).fold(left.clone(), |left, [x, height]| self.mill.left_along(&Heights::level(*x, *x, *height), &left))
-    }
-
     /// Whether the mill is past the bar's end all over.
-    fn past_the_end(&self, x: f64) -> bool {
+    pub(super) fn past_the_end(&self, x: f64) -> bool {
         x - self.mill.radius > self.long
     }
 

@@ -4,7 +4,6 @@
 
 use super::lathe_at_once::{most, round_at, Case};
 use super::lathe_roughed::{outline, whole, CELL, LOW};
-use super::*;
 use crate::lathe::tests::shapes::{about_the_axis, turned};
 
 /// A V of 45 degrees, from a radius of 6 down to 3 and up again.

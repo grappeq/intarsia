@@ -10,11 +10,13 @@
 //! - **Where that is too much** the same way is gone first at heights a depth apart, from the top
 //!   down; a short place is gone down to in one spiral. A turn onto the axis is made at each
 //!   height. The pass that was planned comes last and is not changed.
+//! - **Not counted** are the ridges the roughing leaves on a slope: where one still stands, a
+//!   cut takes more by up to that, half of what is left for the finish at the most.
 //! - **Nothing added is under the way that was planned**, so it cuts nothing the finish does not,
 //!   and what stays at the end is the same.
 
 use super::super::turned_path::TurnedPath;
-use super::along::{Along, LEAST};
+use super::along::{Along, LEAST, ONE};
 use super::finish::{joined, Finish};
 use super::rough::BEFORE;
 use crate::lathe::{FlatMill, Heights, Outline};
@@ -34,11 +36,30 @@ impl Finish<'_> {
         mill.lowest_at(left, x) + self.rough.max(self.cutting.stepdown / 4.0) + BEFORE
     }
 
-    /// How high the bar stands under the mill along a pass, where that does not go down to it
-    /// depth by depth itself, with the strip left out.
+    /// How high the bar stands under the mill along a pass, with the strip left out.
+    ///
+    /// Where the pass begins, and down a wall, it goes depth by depth itself, and what it cuts
+    /// there is gone for all that comes after. It is not for what comes before: on top of a wall
+    /// the mill meets all that stands, and the bar is asked anew from the foot on. A step of a
+    /// thousandth in the way is a wall too.
     fn stands(&self, along: &Along, way: &Heights, left: &Outline) -> Heights {
         let points = way.points();
-        along.mill.stands_along(&along.gone_down(way, left), points[0][0], points[points.len() - 1][0], 2.0 * STRIP * along.mill.radius)
+        let mut end = points.len() - 1;
+        let down_to = |[x, height]: [f64; 2], left: &Outline| along.mill.left_along(&Heights::level(x, x, height), left);
+        let mut left = if along.past_the_end(points[end][0]) { left.clone() } else { down_to(points[end], left) };
+        // From the end the pass begins at, wall by wall.
+        let mut found: Vec<Heights> = Vec::new();
+        for i in (0..=end).rev() {
+            let foot = i.checked_sub(1).map(|i| points[i]).filter(|foot| points[i][0] - foot[0] < ONE && foot[1] < points[i][1]);
+            if i == 0 || foot.is_some() {
+                found.push(along.mill.stands_along(&left, points[i][0], points[end][0], 2.0 * STRIP * along.mill.radius));
+            }
+            if let Some(foot) = foot {
+                left = down_to(foot, &left);
+                end = i - 1;
+            }
+        }
+        Heights::along(found.iter().rev().flat_map(|one| one.points().iter().copied()).collect())
     }
 
     /// One pass besides those planned, and what it leaves.
