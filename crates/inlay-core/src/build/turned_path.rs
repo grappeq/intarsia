@@ -107,6 +107,8 @@ impl Under {
         let Under { across: [front, back], low, furthest } = *self;
         let round = |y: f64| (furthest * furthest - y * y).max(0.0).sqrt();
         let mut places = vec![[front, low], [back, low], [front, round(front)], [back, round(back)]];
+        // With the tip under the axis the material goes round below that too.
+        places.extend([[front, -round(front)], [back, -round(back)]]);
         places.extend([-round(low), round(low)].map(|y| [y.clamp(front, back), low]));
         let own = across.hypot(up);
         if own > 0.0 {
@@ -292,7 +294,8 @@ impl TurnedPath {
             return;
         }
         if let Some(furthest) = furthest {
-            let speed = degrees / 360.0 * round / minutes;
+            // Where the mill's own way adds to it, by what the two come to.
+            let speed = (degrees / 360.0 * round).max(least * feed) / minutes;
             let kept = usize::from(furthest < self.mill().radius);
             if self.slowest[kept].as_ref().is_none_or(|slowest| speed / feed < slowest.share) {
                 self.slowest[kept] = Some(Slowest { share: speed / feed, speed, feed, tool: self.mill().name.clone(), but_the_axis: false });
