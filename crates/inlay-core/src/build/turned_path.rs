@@ -17,7 +17,8 @@
 //!   ([`TurnedPath::face`]): then the mill is wherever across the bar it is put
 //!   ([`TurnedPath::across`]), and cuts straight ([`TurnedPath::cut`]).
 //! - **Or it rocks to and fro** within one turn, the mill going across it meanwhile
-//!   ([`TurnedPath::sweep`]).
+//!   ([`TurnedPath::sweep`]). What the two come to together is no faster than the row's feed
+//!   either ([`Under`]).
 
 use crate::axis::{against_material, module_of, Angle, InFile};
 use crate::project::{Project, Setup};
@@ -85,6 +86,36 @@ pub(super) fn thousandth(value: f64) -> f64 {
 /// The same, and never less.
 pub(super) fn thousandth_up(value: f64) -> f64 {
     (value * 1000.0 - 1e-6).ceil() / 1000.0 + 0.0
+}
+
+/// What of the bar is under a mill on its way: from where to where across it, no lower than the
+/// tip and no further from the axis than the material that is cut.
+struct Under {
+    across: [f64; 2],
+    low: f64,
+    furthest: f64,
+}
+
+impl Under {
+    /// The furthest any of it goes against the mill while that goes `way` and the bar turns by
+    /// `turned`, plus as [`crate::lathe::faces::Turned`] has it: what is up then goes to the front.
+    ///
+    /// A place goes `turned` times as far as it is from the axis, square to the way out to it. With
+    /// the mill's own way that is the longest at one of the corners of what is under the mill, or
+    /// on its round side where the two go straight against one another.
+    fn longest(&self, [along, across, up]: P3, turned: f64) -> f64 {
+        let Under { across: [front, back], low, furthest } = *self;
+        let round = |y: f64| (furthest * furthest - y * y).max(0.0).sqrt();
+        let mut places = vec![[front, low], [back, low], [front, round(front)], [back, round(back)]];
+        places.extend([-round(low), round(low)].map(|y| [y.clamp(front, back), low]));
+        let own = across.hypot(up);
+        if own > 0.0 {
+            let out = furthest * turned.signum() / own;
+            places.push([-up * out, across * out]);
+        }
+        let there = places.into_iter().filter(|[y, z]| (front..=back).contains(y) && *z >= low && y.hypot(*z) <= furthest + 1e-9);
+        there.map(|[y, z]| along.hypot(across + turned * z).hypot(up - turned * y)).fold(0.0, f64::max)
+    }
 }
 
 impl TurnedPath {
@@ -227,20 +258,27 @@ impl TurnedPath {
     }
 
     /// To a place while the bar turns to `degrees`, as [`TurnedPath::face`] counts them, and the
-    /// mill's middle goes to `across` the bar, plus to the back. `furthest` is as for
-    /// [`TurnedPath::turn`].
-    pub(super) fn sweep(&mut self, x: f64, height: f64, across: f64, degrees: f64, furthest: Option<f64>) {
-        self.turn_to(x, height, thousandth(across), self.said(degrees), furthest);
+    /// mill's middle goes to `across` the bar, plus to the back. `furthest` is how far out from
+    /// the axis the material reaches that is cut on the way, and `counts` whether the cut is one
+    /// by which the slowest is told.
+    pub(super) fn sweep(&mut self, x: f64, height: f64, across: f64, degrees: f64, furthest: f64, counts: bool) {
+        let (across, a) = (thousandth(across), self.said(degrees));
+        let to = [thousandth(x), thousandth_up(height)];
+        let way = [to[0] - self.at[0], across - self.beside, to[1] - self.at[1]];
+        let turned = self.path.angle().map_or(0.0, |from| (a - from) / (-self.turn / 360.0)).to_radians();
+        let under = Under { across: [self.beside.min(across) - self.mill().radius, self.beside.max(across) + self.mill().radius], low: to[1].min(self.at[1]), furthest };
+        let least = under.longest(way, turned) / self.mill().feed;
+        self.turn_to(x, height, across, a, counts.then_some(furthest), least);
     }
 
     /// As [`TurnedPath::turn`], the mill's middle going to `beside` the axis.
     fn turn_across(&mut self, x: f64, height: f64, beside: f64, turns: f64, furthest: Option<f64>) {
         let Some(from) = self.path.angle() else { return };
-        self.turn_to(x, height, beside, thousandth(from + self.turn * turns), furthest);
+        self.turn_to(x, height, beside, thousandth(from + self.turn * turns), furthest, 0.0);
     }
 
-    /// The same, the bar turning to where the file says `a`.
-    fn turn_to(&mut self, x: f64, height: f64, beside: f64, a: f64, furthest: Option<f64>) {
+    /// The same, the bar turning to where the file says `a`, in no less than `least` minutes.
+    fn turn_to(&mut self, x: f64, height: f64, beside: f64, a: f64, furthest: Option<f64>, least: f64) {
         let to = [thousandth(x), thousandth_up(height)];
         let Some(from) = self.path.angle() else { return };
         let degrees = (a - from).abs();
@@ -249,7 +287,7 @@ impl TurnedPath {
         let rate = self.rate.min(feed / round * 360.0);
         let down = (self.at[1] - to[1]).max(0.0);
         let way = (to[0] - self.at[0]).hypot(to[1] - self.at[1]).hypot(beside - self.beside);
-        let minutes = (degrees / rate).max(down / plunge).max(way / feed);
+        let minutes = (degrees / rate).max(down / plunge).max(way / feed).max(least);
         if minutes <= 0.0 {
             return;
         }
@@ -293,3 +331,6 @@ impl TurnedPath {
         (self.path.finish(), slowest)
     }
 }
+
+#[cfg(test)]
+mod tests;

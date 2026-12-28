@@ -371,7 +371,7 @@ impl Go<'_, '_> {
         let round = (from - to).abs().to_radians() * furthest > (across - was).abs();
         for two in way.windows(2) {
             let [[.., before], [along, across, height, angle]] = [two[0], two[1]];
-            self.path.sweep(along, height, across, angle, (angle != before && round).then_some(furthest));
+            self.path.sweep(along, height, across, angle, furthest, angle != before && round);
         }
         Some(takes)
     }
@@ -420,11 +420,11 @@ impl Goes for OnSweep<'_> {
     }
 
     fn cut(&mut self, angle: f64, z: f64) {
-        for [[was, ..], [angle, across, height]] in turning(self.sweep, [self.angle, self.path.height()], [angle, z]) {
+        for [[was, beside, _], [angle, across, height]] in turning(self.sweep, [self.angle, self.path.height()], [angle, z]) {
             // No material under the mill is further out than under its rim, as high as it stands,
             // nor than the bar.
-            let furthest = (across.abs() + self.sweep.radius).hypot(height.max(self.path.height()) + self.stands).min(self.sweeps);
-            self.path.sweep(self.sweep.along, height, across, angle, (angle != was).then_some(furthest));
+            let furthest = (across.abs().max(beside.abs()) + self.sweep.radius).hypot(height.max(self.path.height()) + self.stands).min(self.sweeps);
+            self.path.sweep(self.sweep.along, height, across, angle, furthest, angle != was);
         }
         self.angle = angle;
     }

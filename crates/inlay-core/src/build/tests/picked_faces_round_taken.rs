@@ -94,9 +94,10 @@ fn a_cone_further_on_again() {
 }
 
 /// By the file's own lines under G93, whose F is one over the minutes of a line and whose Y and Z
-/// are from the bar's axis: no place under
-/// the mill's rim goes by faster than the row's feed, as far out as the bar goes there, the mill
-/// comes down no faster than the row's plunge, and both are come up to.
+/// are from the bar's axis: no place under the mill's rim goes by faster than the row's feed, as far
+/// out as the bar goes there, nor goes against the mill faster where that goes across the bar too, as
+/// at the corners of a hexagon, by 1071 mm/min where the row said 1000. The mill comes down no
+/// faster than the row's plunge, and both feed and plunge are come up to.
 #[test]
 fn sweeps_go_at_the_rows_feed_and_plunge() {
     let part = along(&[(0.0, round(5.0, 60)), (6.0, round(3.6, 60))]);
@@ -140,10 +141,18 @@ fn sweeps_go_at_the_rows_feed_and_plunge() {
             assert!((round - close * 0.2) / minutes <= feed * 1.001, "{line}: {} round, the row says {feed}", round / minutes);
             let long = (at[0] - was[0]).hypot(at[1] - was[1]).hypot(at[2] - was[2]);
             assert!((long - close) / minutes <= feed * 1.001, "{line}: {} along, the row says {feed}", long / minutes);
+            // The same of both together, at the height of the tip. What is up goes to the front.
+            let turns = (at[3] - was[3]).to_radians() * module_of(&scene.p).a_sign as f64;
+            let goes = |[y, z]: [f64; 2]| if y.hypot(z) > 7.0 + 1e-9 { 0.0 } else { (at[0] - was[0]).hypot(at[1] - was[1] + turns * z).hypot(at[2] - was[2] - turns * y) };
+            let [front, back] = [was[1].min(at[1]) - r, was[1].max(at[1]) + r];
+            let across = (0..=100).map(|i| f64::from(i) / 100.0);
+            let against = across.clone().map(|share| goes([(was[1] + at[1]) / 2.0 + r * (2.0 * share - 1.0), (was[2] + at[2]) / 2.0])).fold(0.0, f64::max);
+            assert!((against - close) / minutes <= feed * 1.001, "{line}: {} against the mill, the row says {feed}", against / minutes);
             let falls = was[2] - at[2];
             assert!((falls - close) / minutes <= plunge * 1.001, "{line}: {} down, the row says {plunge}", falls / minutes);
-            // Not slower than the slowest of the three asks, by what is as far out as the bar goes.
-            let asked = (turned * 7.0 / feed).max(long / feed).max(falls.max(0.0) / plunge).max(turned.to_degrees() / module_of(&scene.p).turn_rate);
+            // Not slower than the slowest of the four asks, by what is as far out as the bar goes.
+            let furthest = across.map(|share| front + (back - front) * share).flat_map(|y| [[y, at[2].min(was[2])], [y, (49.0 - y * y).max(0.0).sqrt()]]).map(goes).fold(0.0, f64::max);
+            let asked = (turned * 7.0 / feed).max(long / feed).max(furthest / feed).max(falls.max(0.0) / plunge).max(turned.to_degrees() / module_of(&scene.p).turn_rate);
             assert!(minutes <= asked * 1.002 + close / plunge, "{line}: {minutes} min, {asked} asked");
             if turned > 0.05 {
                 fastest = fastest.max(round / minutes);
