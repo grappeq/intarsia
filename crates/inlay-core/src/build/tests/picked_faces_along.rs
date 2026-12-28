@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use super::lathe_roughed::{mill_of, moves_of, whole};
 use super::picked_faces::{hexagon_with, pick};
+use super::taken_at_once::straight_down;
 use super::turning_tasks::{lathe, to, Far, Scene};
 use super::*;
 use crate::around::{cut_into, lines_of, run_meaning, Around, RoundMove};
@@ -307,8 +308,12 @@ fn a_taper() {
     let picked = [[0, 4], [0, 5]];
     let scene = scene(&part, &picked, BarShape::Round, 14.0, |_| ());
     let (file, _) = hold(&scene, &part, &picked, RIDGE);
-    let [along, down] = at_once(&scene, &file);
-    assert!(along <= file.program.tools[0].tool.cutting[0].stepdown + 0.06 && down <= 0.1, "{along} {down}");
+    let along = at_once(&scene, &file)[0];
+    assert!(along <= file.program.tools[0].tool.cutting[0].stepdown + 0.06, "{along}");
+    // Asked of the finer lines: the round stock takes what is left of one cut through its middle
+    // for all of it.
+    let down = straight_down(&scene, &file, [25.0, 65.0], 0.05);
+    assert!(down.by <= 0.1, "{down:?}");
 }
 
 /// A flat 9 wide under a mill of 3.175.

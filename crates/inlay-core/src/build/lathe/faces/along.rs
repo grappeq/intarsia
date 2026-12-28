@@ -18,7 +18,7 @@ use super::super::super::turning_file::{Made, Turned};
 use super::super::super::turning_tasks::Lathe;
 use super::super::super::{num, Means, Setup};
 use super::super::hundredth;
-use super::depths::{most_over, places, Into, Line};
+use super::depths::{most_over, places, Dry, Into, Line};
 use super::stock::{At, Standing};
 use super::OnFaces;
 use crate::lathe::faces::{lines, Cut, Group, Mill, Over, Place};
@@ -122,6 +122,7 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
         notes.push(format!("The mill goes straight down into material {plunged} times: there is no room for a ramp."));
     }
     warnings.extend(stays(&cuts, &left, on));
+    notes.extend(bar.said());
     let bar_turns = on.groups.iter().zip(turned_to).filter_map(|(group, angles)| Some((bar_turns(group, angles)? * 100.0).round() / 100.0)).collect();
     let (moves, slowest) = path.finish();
     Ok(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing: Vec::new(), parted: None, means: Means::default(), as_laid: true, bar_turns })
@@ -197,8 +198,24 @@ impl Job<'_> {
         }
         path.face(*angle);
         path.across(cut.across);
-        let into = Into { stepdown: mill.row.stepdown, slope: self.slope };
-        let went = Line::new(path, into, &cut.way, &places, tops).cut(goes == Goes::Finish);
+        let into = Into { stepdown: mill.row.stepdown, slope: self.slope, mm: 1.0 };
+        let whole = goes == Goes::Finish;
+        // By what the bar says of itself, and where that hides more than the row's depth from a
+        // cut by what stands under all of the mill.
+        let clear = bar.clear();
+        let dry = |tops: Vec<f64>, strips: bool| {
+            let mut dry = Dry { clear, at: [0.0; 2] };
+            let line = Line::new(&mut dry, into, &cut.way, &places, tops.clone());
+            let went = if strips { line.of_strips() } else { line }.cut(whole);
+            ((tops, strips), went.pieces.iter().map(|ends| ends.map(|[x, z]| [x, cut.across, z, *angle])).collect())
+        };
+        let known = tops.clone();
+        let (tops, strips) = bar.least_at_once(cut.radius, into.stepdown, &mut [
+            &mut |_| dry(known.clone(), false),
+            &mut |stands| dry(places.iter().map(|x| stands.highest(cut.radius, [*x, cut.across, 0.0, *angle])).collect(), true),
+        ]).unwrap_or((tops, false));
+        let line = Line::new(path, into, &cut.way, &places, tops);
+        let went = if strips { line.of_strips() } else { line }.cut(whole);
         bar.cut(mill.tool, at, &went.pieces);
         Some(went.plunged)
     }
