@@ -3,8 +3,8 @@
 
 import { useEffect } from "react";
 import type { PlacedModel, Project, Step } from "../core/types";
-import { grooveChoice, useGrooveChoice, useGroovePointed } from "../state/grooveChoice";
-import { useDispatch } from "../state/store";
+import { grooveChoice, pickFree, useGrooveChoice, useGroovePointed } from "../state/grooveChoice";
+import { useApp, useDispatch } from "../state/store";
 import { choiceFor } from "./grooves";
 import { toggledFace } from "./latheFaces";
 import { facesPicking, groovePicking, type PartPicking } from "./partPicking";
@@ -15,6 +15,7 @@ const NONE: PlacedModel[] = [];
 
 export function usePartPicking(project: Project, active: Step | undefined, models: PlacedModel[], arranging: boolean): PartPicking | null {
   const dispatch = useDispatch();
+  const { selection, selectedParts } = useApp();
   const stored = useGrooveChoice();
   const pointed = useGroovePointed();
   const onFaces = !arranging && active?.task.type === "lathe" && active.task.faces ? { id: active.id, task: active.task, faces: active.task.faces } : null;
@@ -57,7 +58,7 @@ export function usePartPicking(project: Project, active: Step | undefined, model
     lit: pointed === "row",
     set: (part, next) => {
       if (onGrooves) dispatch({ type: "updateStep", id: onGrooves.id, update: (j) => (j.task.type === "grooves" ? { ...j, task: { ...j.task, picked: next } } : j) });
-      else grooveChoice.set({ project: project.id, model: part, picked: next });
+      else pickFree({ project: project.id, model: part, picked: next }, selection.length + selectedParts.length, () => dispatch({ type: "setSelection", ids: [] }));
     },
     onPicked: (on) => grooveChoice.point(on && onGrooves ? "groove" : null),
   });

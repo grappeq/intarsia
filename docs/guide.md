@@ -2252,6 +2252,7 @@ A **Grooves** step cuts picked grooves of a part, the bar turning as the mill go
 - **The list may not be complete.** A groove that is not offered is not cut by this step, or has to
   be cut another way. Look at the part before you cut. The flats of a twisted bar may be offered as
   grooves too.
+- A part a few hundredths of a mm off the axis may be offered no groove at all: put it on the axis.
 - **Mills.** Flat end mills, ball end mills and V-bits, used in the order listed. Each cuts to its
   full depth before the next, and a later one goes only where something is left.
 - **Ridge between passes** (0.02 mm) is the most left between ways side by side. **Last pass

@@ -220,7 +220,7 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W223 Round the bar with two mills, what the sweeps do not come to on a curved face goes to the last mill alone: beside a wall the larger one can cut nothing. With 6 and 3 mm one such face took 6.9 min, with the 6 alone 2.9. The step's note says so.
 - W? Very wide or very shallow grooves that go a little slower round the bar than along it are not offered, and nothing says so: left by the owner, 2026-12-28.
 - W? A steep groove with upright walls may be offered in pieces: left by the owner, 2026-12-28.
-- W? A part nearly 0.1 mm off the axis may have its grooves broken up.
+- W? A part 0.05 mm or more off the axis may have its grooves broken up, or none offered.
 
 ## Further out
 

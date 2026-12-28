@@ -202,7 +202,8 @@ Looked at, and left for the reason given. None is waiting to be built.
   - The flats of a hexagon twisted a turn in 30 mm or less are offered as grooves.
   - At the foot of a wall up to 0.07 mm, on a slanted one 0.11 mm, stays without a word, as do the
     corners a flat mill as wide as its groove leaves on a round floor.
-  - A part nearly 0.1 mm off the axis may have its grooves broken into more kinds.
+  - A part 0.05 mm or more off the axis may have its grooves broken into more kinds, or none
+    offered.
 - W214 **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
 - W142 **Holes.** An end mill plunged for a hole is not checked for cutting at its centre: the

@@ -11,14 +11,22 @@ export type P3 = [number, number, number];
 /** A part's list, or why the core would not have the part. */
 export type GrooveAnswer = { list: GrooveList } | { refused: string };
 
-/** A picked point is a groove's where it lies within this of the groove's `at`, mm. */
-const SAME = 0.05;
-
 /** What the pointer says of a groove of another kind than those picked: one step holds one kind. */
 export const ANOTHER_KIND = "Another kind of groove: add a step for it";
 
-/** The groove a picked point is of, by its place in the list, or -1 where that groove is not there any more. */
-export const grooveOfPick = (list: GrooveList, point: P3): number => list.grooves.findIndex((groove) => Math.hypot(...groove.at.map((v, k) => v - point[k])) <= SAME);
+/**
+ * The groove a picked point is of, by its place in the list: the one whose `at` is the nearest, if within half that groove's width.
+ * -1 where the groove is not there any more. The core takes a picked point by the same rule.
+ */
+export function grooveOfPick(list: GrooveList, point: P3): number {
+  let nearest = -1;
+  let least = Infinity;
+  list.grooves.forEach((groove, i) => {
+    const off = Math.hypot(...groove.at.map((v, k) => v - point[k]));
+    if (off < least) [nearest, least] = [i, off];
+  });
+  return nearest >= 0 && least <= list.grooves[nearest].width / 2 ? nearest : -1;
+}
 
 /** The grooves of the list that are picked, by their places in it, in the order picked. */
 export const pickedGrooves = (list: GrooveList, picked: readonly P3[]): number[] => [...new Set(picked.map((point) => grooveOfPick(list, point)).filter((i) => i >= 0))];
@@ -121,6 +129,12 @@ export function grooveLines(project: Pick<Project, "id" | "design" | "steps">, m
 /** The kinds of mill that cut a groove. */
 export const GROOVE_MILLS = ["flat_end", "ball_end", "v_bit"] as const;
 
+/** The mills of `tools` that can cut a groove. */
+export const grooveMills = (tools: readonly Tool[]): Tool[] => tools.filter((t) => (GROOVE_MILLS as readonly string[]).includes(t.kind));
+
+/** What a step's panel says of a part whose list has no groove: the part is chosen above it, and the hollows are listed below. */
+export const NO_GROOVE_HERE = "No groove was found on this part.";
+
 /** Why no step of grooves is added for a part whose list has none, with the first hollow that is not cut. */
 export function noGrooveWords(project: Pick<Project, "design">, model: PlacedModel, list: GrooveList): string {
   const why = list.cannot[0]?.why;
@@ -129,7 +143,8 @@ export function noGrooveWords(project: Pick<Project, "design">, model: PlacedMod
 
 /**
  * The step the Grooves button adds: with what was picked in 3D, of its part, else empty, of the part a shape of which is selected or
- * of the first one; with the only mill that can cut a groove chosen. Refused where the part has no groove at all.
+ * of the first one; with the only mill that can cut a groove chosen. Refused where the part has no groove at all. What was picked
+ * counts as nothing picked where none of it is there any more.
  */
 export async function addedGrooves(
   project: Project,
@@ -148,12 +163,20 @@ export async function addedGrooves(
   const model = models.find((m) => m.id === task.model)!;
   const answer = await listOf(model);
   if ("list" in answer) {
-    if (chosen) task.picked = withoutGone(answer.list, chosen.picked);
-    else if (answer.list.grooves.length === 0) return { refused: noGrooveWords(project, model, answer.list) };
+    if (chosen) {
+      task.picked = withoutGone(answer.list, chosen.picked);
+      if (task.picked.length === 0) return addedGrooves(project, setup, selection, tools, null, listOf);
+    } else if (answer.list.grooves.length === 0) return { refused: noGrooveWords(project, model, answer.list) };
   } else if (chosen) task.picked = chosen.picked;
-  const mills = tools.filter((t) => (GROOVE_MILLS as readonly string[]).includes(t.kind));
+  const mills = grooveMills(tools);
   if (mills.length === 1) task.clearingToolIds = [mills[0].id];
   return made;
+}
+
+/** What `making` comes to, or null where another project than `asked` is open by then: it is not for that one. */
+export async function whereAsked<T>(asked: string, openNow: () => string, making: Promise<T>): Promise<T | null> {
+  const made = await making;
+  return openNow() === asked ? made : null;
 }
 
 /** What a list depends on, as a text: the part as placed, the bar and the machine's axis. Not the steps, so that picking asks nothing. */

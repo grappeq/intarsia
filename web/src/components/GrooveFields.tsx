@@ -3,7 +3,7 @@
 
 import { useEffect } from "react";
 import type { Built, GroovesStep, PlacedModel } from "../core/types";
-import { along, grooveLines, grooveRow, groovesWords, withAllGrooves, withoutGone } from "../model/grooves";
+import { along, grooveLines, grooveRow, groovesWords, NO_GROOVE_HERE, withAllGrooves, withoutGone } from "../model/grooves";
 import { RANGES } from "../model/turningPanel";
 import { useGrooveLists } from "../model/useGrooveLists";
 import { grooveChoice, useGrooveChoice, useGroovePointed } from "../state/grooveChoice";
@@ -11,7 +11,7 @@ import { pickAsk, usePickAsked } from "../state/pickAsk";
 import { fmt } from "../state/model";
 import { useApp } from "../state/store";
 import { formatMinutes } from "./fileStatus";
-import { HelpTip } from "./HelpTip";
+import { HelpTip, Tip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 import "./grooveFields.css";
 
@@ -41,52 +41,50 @@ export function GrooveFields({ task, onChange }: { task: GroovesStep; onChange: 
     return () => window.removeEventListener("keydown", away);
   }, [asking]);
   return (
-    <>
-      <div className="field">
-        <span className="field-label">Grooves</span>
-        {row && row.count > 0 && (
-          <div className={lit ? "groove-row hot" : "groove-row"} onPointerEnter={() => grooveChoice.point("row")} onPointerLeave={() => grooveChoice.point(null)}>
-            <strong>{groovesWords(row.count)}</strong>
-            <span>
-              From {along(row.from!)} to {along(row.to!)} mm
-            </span>
-            <button type="button" className="small" title="Take all out" aria-label="Take all grooves out" onClick={() => onChange({ picked: [] })}>
-              ×
-            </button>
-            {row.more > 0 && (
-              <button type="button" className="groove-more" title={`Add the ${groovesWords(row.more)} like the one picked last`} onClick={() => onChange({ picked: withAllGrooves(list!, task.picked) })}>
-                + {row.more} alike
-              </button>
-            )}
-          </div>
-        )}
-        {row && row.gone > 0 && (
-          <p className="hint warn groove-gone">
-            {groovesWords(row.gone)} {row.gone === 1 ? "is" : "are"} not there any more{" "}
-            <button type="button" className="small" title="Take out what is not there" aria-label="Take out what is not there" onClick={() => onChange({ picked: withoutGone(list!, task.picked) })}>
-              ×
-            </button>
-          </p>
-        )}
-        {row && row.count === 0 && row.gone === 0 && <strong className="turning-count">Click grooves on the part</strong>}
-        {said && "refused" in said && (
-          <p className="hint warn" title={said.refused}>
-            This part's grooves cannot be listed
-          </p>
-        )}
-        {list?.cannot.map((one) => (
-          <p className="hint warn" key={`${one.from}-${one.to}-${one.why}`} title={one.why}>
-            Not cut: {along(one.from)} to {along(one.to)} mm
-          </p>
-        ))}
-        {model && !said && <p className="hint">Looking for grooves…</p>}
-        <div className="turning-picks">
-          <button type="button" aria-pressed={asking} disabled={!list || activeStepId === null} onClick={() => (asking ? pickAsk.stop() : pickAsk.ask(activeStepId!))}>
-            Pick grooves in 3D ◎
+    <div className="field">
+      <span className="field-label">Grooves</span>
+      {row && row.count > 0 && (
+        <div className={lit ? "groove-row hot" : "groove-row"} onPointerEnter={() => grooveChoice.point("row")} onPointerLeave={() => grooveChoice.point(null)}>
+          <strong>{groovesWords(row.count)}</strong>
+          <span>
+            From {along(row.from!)} to {along(row.to!)} mm
+          </span>
+          <button type="button" className="small" title="Take all out" aria-label="Take all grooves out" onClick={() => onChange({ picked: [] })}>
+            ×
           </button>
+          {row.more > 0 && (
+            <button type="button" className="groove-more" title={`Add the ${groovesWords(row.more)} like the one picked last`} onClick={() => onChange({ picked: withAllGrooves(list!, task.picked) })}>
+              + {row.more} alike
+            </button>
+          )}
         </div>
+      )}
+      {row && row.gone > 0 && (
+        <p className="hint warn groove-gone">
+          {groovesWords(row.gone)} {row.gone === 1 ? "is" : "are"} not there any more{" "}
+          <button type="button" className="small" title="Take out what is not there" aria-label="Take out what is not there" onClick={() => onChange({ picked: withoutGone(list!, task.picked) })}>
+            ×
+          </button>
+        </p>
+      )}
+      {row && row.count === 0 && row.gone === 0 && <strong className="turning-count">{list!.grooves.length === 0 ? NO_GROOVE_HERE : "Click grooves on the part"}</strong>}
+      {said && "refused" in said && (
+        <p className="hint warn">
+          This part's grooves cannot be listed <Tip entry={{ title: "Why they cannot be listed", text: said.refused }} />
+        </p>
+      )}
+      {list?.cannot.map((one) => (
+        <p className="hint warn" key={`${one.from}-${one.to}-${one.why}`}>
+          Not cut: {along(one.from)} to {along(one.to)} mm <Tip entry={{ title: "Why it is not cut", text: one.why }} />
+        </p>
+      ))}
+      {model && !said && <p className="hint">Looking for grooves…</p>}
+      <div className="turning-picks">
+        <button type="button" aria-pressed={asking} disabled={!list || activeStepId === null} onClick={() => (asking ? pickAsk.stop() : pickAsk.ask(activeStepId!))}>
+          Pick grooves in 3D ◎
+        </button>
       </div>
-    </>
+    </div>
   );
 }
 

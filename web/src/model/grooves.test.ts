@@ -3,17 +3,25 @@ import { describe, expect, it, vi } from "vitest";
 // The store is loaded for new steps alone: its client of the core starts no worker here.
 vi.mock("../core/client", () => ({ core: { call: async () => [] } }));
 import type { GrooveList, PlacedModel, Project, Step, Tool } from "../core/types";
+import { grooveChoice, pickFree, shapesSelected } from "../state/grooveChoice";
 import { newProject, newStep } from "../state/model";
-import { addedGrooves, ANOTHER_KIND, choiceFor, clickGroove, createGrooveLists, grooveLines, grooveOfPick, grooveRow, withAllGrooves, withoutGone, type P3 } from "./grooves";
+import { addedGrooves, ANOTHER_KIND, choiceFor, clickGroove, createGrooveLists, grooveLines, grooveOfPick, grooveRow, whereAsked, withAllGrooves, withoutGone, type P3 } from "./grooves";
 
 const groove = (i: number, alike = 0): GrooveList["grooves"][number] => ({ at: [10, i, 0], from: 4 + i, to: 70 - i, length: 66, width: 1, depth: 0.4, alike });
 const LIST: GrooveList = { grooves: [groove(0), groove(1), groove(2), groove(3, 1)], of: [0, 1, 2, 3, 4], cannot: [] };
 const at = (i: number): P3 => LIST.grooves[i].at;
 
 describe("a picked groove", () => {
-  it("is found within 0.05 mm of where the list has it, and is gone further off", () => {
-    expect(grooveOfPick(LIST, [10, 1.03, 0])).toBe(1);
-    expect(grooveOfPick(LIST, [10, 1.08, 0])).toBe(-1);
+  it("is found within half its width of where the list has it, and is gone further off", () => {
+    expect(grooveOfPick(LIST, [10.3, 1, 0])).toBe(1);
+    expect(grooveOfPick(LIST, [10.6, 1, 0])).toBe(-1);
+    expect(grooveOfPick({ grooves: [], of: [], cannot: [] }, at(0))).toBe(-1);
+  });
+
+  it("is of the nearest where two are near", () => {
+    const wide = { ...LIST, grooves: [{ ...groove(0), width: 2 }, { ...groove(1), at: [10, 0.6, 0] as P3, width: 2 }] };
+    expect(grooveOfPick(wide, [10, 0.4, 0])).toBe(1);
+    expect(grooveOfPick(wide, [10, 0.2, 0])).toBe(0);
   });
 
   it("is added by a click and taken out by another", () => {
@@ -82,6 +90,21 @@ describe("the step the Grooves button adds", () => {
     expect(task(made)!.picked).toEqual([at(1)]);
   });
 
+  it("takes a choice none of which is there any more as nothing picked", async () => {
+    const project = bar();
+    const gone = { project: project.id, model: 1, picked: [[50, 0, 0] as P3] };
+    expect(task(await addedGrooves(project, setup, [], [], gone, listOf))!.picked).toEqual([]);
+    expect(await addedGrooves(project, setup, [], [], gone, async () => ({ list: { grooves: [], of: [], cannot: [] } }))).toEqual({ refused: 'No groove was found on "peg.stl".' });
+  });
+
+  it("is dropped where another project is open by the time the list has come", async () => {
+    let open = "a";
+    expect(await whereAsked("a", () => open, Promise.resolve(1))).toBe(1);
+    const late = whereAsked("a", () => open, Promise.resolve(1));
+    open = "b";
+    expect(await late).toBeNull();
+  });
+
   it("is not added for a part with no groove, and is for one the core refuses", async () => {
     const none = await addedGrooves(bar(), setup, [], [], null, async () => ({ list: { grooves: [], of: [], cannot: [] } }));
     expect(none).toEqual({ refused: 'No groove was found on "peg.stl".' });
@@ -91,6 +114,27 @@ describe("the step the Grooves button adds", () => {
   it("is refused with the material on the bed", async () => {
     const onBed = { ...bar(), base: { thickness: 12, material: "hardwood" } } as Project;
     expect(await addedGrooves(onBed, setup, [], [], null, listOf)).toHaveProperty("refused");
+  });
+});
+
+describe("grooves picked with no step open and selected shapes", () => {
+  const choice = { project: "p", model: 1, picked: [at(0)] };
+
+  it("are one selection: picking a groove lets the shapes go", () => {
+    const letGo = vi.fn();
+    pickFree(choice, 0, letGo);
+    expect(letGo).not.toHaveBeenCalled();
+    pickFree(choice, 2, letGo);
+    expect(letGo).toHaveBeenCalledOnce();
+    expect(grooveChoice.get()).toBe(choice);
+  });
+
+  it("are one selection: selecting shapes lets the grooves go, and letting shapes go does not", () => {
+    grooveChoice.set(choice);
+    shapesSelected(0);
+    expect(grooveChoice.get()).toBe(choice);
+    shapesSelected(1);
+    expect(grooveChoice.get()).toBeNull();
   });
 });
 

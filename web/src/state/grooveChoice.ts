@@ -31,5 +31,18 @@ export const grooveChoice = {
   subscribe,
 };
 
+// Grooves picked with no step open and selected shapes are lit alike: they are one selection, and the later one takes the other out.
+
+/** A groove is picked with no step open: `selected` shapes or parts are let go by `letGo`. */
+export function pickFree(next: GrooveChoice, selected: number, letGo: () => void): void {
+  if (selected > 0) letGo();
+  grooveChoice.set(next);
+}
+
+/** The selection of shapes and parts has changed, to `selected` of them. */
+export function shapesSelected(selected: number): void {
+  if (selected > 0 && choice) grooveChoice.clear();
+}
+
 export const useGrooveChoice = (): GrooveChoice | null => useSyncExternalStore(subscribe, grooveChoice.get, () => null);
 export const useGroovePointed = (): GroovePointed => useSyncExternalStore(subscribe, grooveChoice.pointed, () => null);

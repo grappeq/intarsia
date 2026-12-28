@@ -3,7 +3,7 @@
 
 import type { Built, LeftStanding, Project, Setup, Step, StepType, Tool } from "../core/types";
 import { defaultInlay, insertAfter, STEP_LABELS } from "../state/model";
-import { GROOVE_MILLS } from "../model/grooves";
+import { grooveMills } from "../model/grooves";
 import { abovePartOff, insertAt } from "../model/newStepPlace";
 import { isTurningType, newTurningStep, partRefused, turnedModel, type TurningType } from "../model/turningNew";
 
@@ -109,7 +109,7 @@ export function turningAdded(type: TurningType, input: { shapeIds?: number[]; ta
   const made = newTurningStep(type, project, setup, input.task?.model);
   if ("refused" in made) throw refused(made.refused);
   const task = made.step.task;
-  const mills = tools.filter((t) => (GROOVE_MILLS as readonly string[]).includes(t.kind));
+  const mills = grooveMills(tools);
   if (task.type === "grooves" && mills.length === 1) task.clearingToolIds = [mills[0].id];
   return made.step;
 }

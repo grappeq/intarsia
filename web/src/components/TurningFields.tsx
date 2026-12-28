@@ -6,7 +6,7 @@ import type { Built, GroovesStep, LatheStep, PartOffStep, StepType } from "../co
 import { NOT_TAKEN } from "./numberEntry";
 import { useTurnedOutline } from "../model/useTurnedOutline";
 import { addedByButton, neckTaken, NOTHING_HOLDS, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
-import { addedGrooves } from "../model/grooves";
+import { addedGrooves, whereAsked } from "../model/grooves";
 import { grooveLists } from "../model/live";
 import { grooveChoice } from "../state/grooveChoice";
 import { GrooveFields } from "./GrooveFields";
@@ -16,7 +16,7 @@ import { partWords } from "../model/partName";
 import type { TurningType } from "../model/turningNew";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
 import { fmt, resolveTool, STEP_LABELS } from "../state/model";
-import { useApp, useDispatch } from "../state/store";
+import { useApp, useDispatch, useStateNow } from "../state/store";
 import { formatMinutes } from "./fileStatus";
 import { StepIcon } from "./icons";
 import { NumberField } from "./NumberField";
@@ -31,6 +31,7 @@ const PICTURED_MILL = 3.175;
 export function TurningButtons({ about }: { about: (type: StepType | null) => void }) {
   const { project, defaults, tools, selection } = useApp();
   const dispatch = useDispatch();
+  const now = useStateNow();
   // Grooves are asked of the core before their step is added: not twice over.
   const adding = useRef(false);
   if (project.base.held !== "axis") return null;
@@ -38,8 +39,9 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
   const add = async (type: TurningType) => {
     if (adding.current) return;
     adding.current = true;
-    const made = type === "grooves" ? await addedGrooves(project, defaults, selection, tools, grooveChoice.get(), (model) => grooveLists.ask(project, model)) : addedByButton(type, project, defaults, selection, tools);
+    const made = type === "grooves" ? await whereAsked(project.id, () => now().project.id, addedGrooves(project, defaults, selection, tools, grooveChoice.get(), (model) => grooveLists.ask(project, model))) : addedByButton(type, project, defaults, selection, tools);
     adding.current = false;
+    if (!made) return;
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertNew(p.steps, undefined, made.step) }) });
     dispatch({ type: "setActiveStep", id: made.step.id });

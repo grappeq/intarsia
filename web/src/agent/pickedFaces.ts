@@ -131,7 +131,7 @@ type StepInput = { task?: Record<string, unknown> };
  * A step_add's or step_update's input with its `task.faces`, given by ids, made what the step keeps, and with it the ridge the
  * panel's switch of **Cut** would set, unless the call names one. Any other input is as it was. `step` is the step before the call.
  */
-export async function facesGiven<I extends StepInput>(input: I, step: Step, project: Project, refuse: Refuse): Promise<I> {
+export async function picksGiven<I extends StepInput>(input: I, step: Step, project: Project, refuse: Refuse): Promise<I> {
   // Grooves are picked by ids too.
   if (step.task.type === "grooves") return groovesGiven(input, step, project, refuse);
   const given = input.task?.faces;
@@ -180,7 +180,7 @@ export async function facesGiven<I extends StepInput>(input: I, step: Step, proj
  * A step as an agent is told of it, with a lathe profile's picked faces by their ids in place of what the step keeps of them;
  * `stale` where one is not as the part is read now. Any other step is as it was.
  */
-export async function withPickedFaces<D extends { id: string }>(described: D, project: Project): Promise<D> {
+export async function withPicks<D extends { id: string }>(described: D, project: Project): Promise<D> {
   const task = project.steps.find((one) => one.id === described.id)?.task as LatheStep | undefined;
   if (task?.type !== "lathe" || !task.faces) return withPickedGrooves(described, project);
   const { moves, picked } = task.faces;

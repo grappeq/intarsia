@@ -1164,9 +1164,15 @@ export function toolsAsLoaded(
 
 const StateContext = createContext<AppState>(initial);
 const DispatchContext = createContext<Dispatch<Action>>(() => {});
+const NowContext = createContext<() => AppState>(() => initial);
 
 export function useApp(): AppState {
   return useContext(StateContext);
+}
+
+/** The state as last drawn, asked for by work that finishes later than the render it began in. */
+export function useStateNow(): () => AppState {
+  return useContext(NowContext);
 }
 
 export function useDispatch(): Dispatch<Action> {
@@ -1786,10 +1792,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useAddress(state, dispatch, loadStoredProject);
 
   const value = useMemo(() => state, [state]);
+  const stateNow = useCallback(() => live.current, []);
   return (
     <StateContext.Provider value={value}>
       <DispatchContext.Provider value={dispatch}>
-        {children}
+        <NowContext.Provider value={stateNow}>{children}</NowContext.Provider>
       </DispatchContext.Provider>
     </StateContext.Provider>
   );
