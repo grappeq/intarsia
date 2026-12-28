@@ -1,7 +1,7 @@
 # Grooves round a bar: the plan
 
 How the grooves that wind round a part on the 4th axis are found, picked and cut. It stands on
-[the turning plan](turning-plan.md). Being built: two of its three slices, the finding and the cut, are in.
+[the turning plan](turning-plan.md). Built: all three of its slices, the finding, the cut and the picking with its panel, are in.
 
 ## The idea
 
@@ -56,7 +56,9 @@ grooves that cross say why they are not cut.
 As a pocket's shapes: a click in the 3D view, and "+ N alike" for those of the same length, width and
 depth. One step holds one kind (the owner, 1A). A step holds a point of each groove's middle, in the
 axes of the part's own file: so it goes with the part when that is moved or turned, and a point that lies
-in no groove after the file has changed is said.
+in no groove after the file has changed is said. The panel's **+ N alike**, the part's card for grooves no
+step cuts, and an agent's `model_faces`, `step_add` and `step_update` (grooves by their ids) go by the same
+list, which may not be complete.
 
 ## The cut
 
@@ -93,6 +95,6 @@ in no groove after the file has changed is said.
 |---|---|---|
 | 1, built | Finding: triangles in, grooves out | The made parts and the shapes the old search failed on are found whole, middle within 0.02 mm; under a second for 150,000 triangles |
 | 2, built | The step, its cut and its file | No mill over 0.005 mm into the part, tried apart; every warning above has a test |
-| 3 | Picking and the panel | As drawn for the owner, tried in the browser |
+| 3, built | Picking and the panel | As drawn for the owner, tried in the browser |
 
 The thread on the bar is a piece of work of its own after this, on the same sheet.

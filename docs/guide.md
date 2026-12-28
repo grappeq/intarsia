@@ -1955,7 +1955,7 @@ A project opened here takes this browser's machine, not the one in its file. A b
 where what it was set up on is what the machine has there: on a machine with a second chuck its far
 end is held in it, and otherwise each step that cuts says why.
 
-**Turns.** **Turn** adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
+**Turns.** **Turn**, under "4th axis" where inlays and operations are added, adds a turn on the axis, to the next quarter. In its panel, **Turn to** takes
 any angle, counted from how the bar first lay, the chips give 0°, 90°, 180° and 270°, and **Bring a
 face up** takes a face of a part clicked in 3D. A face that leans along the bar is refused with the
 nearest angle. The list says "On the axis, to 30°". The machine makes the turn inside the file, so
@@ -1966,7 +1966,8 @@ an inlay and locating holes are cut with the material on the bed.
 **At a slant** (any angle but those four):
 
 - Built: a facing of all of the bar, and a drilling or a pocket on a part's shapes seen at that
-  angle, with depths from the part. **Lathe profile** and **Part off** turn the bar themselves, so
+  angle, with depths from the part. **Lathe profile**, **Grooves** and **Part off** turn the bar
+  themselves, so
   the angle it stands at is no matter to them. Every other step is refused in words.
 - A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
   reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
@@ -2117,11 +2118,12 @@ that is not given out is listed in `notGivenOut` with the line that says why.
 
 ### Turning a part on the 4th axis
 
-Two steps cut while the bar turns. Both are offered only for a bar on the 4th axis, and each is
-of one part of a 3D model.
+Three steps cut while the bar turns. They are offered only for a bar on the 4th axis, under
+"4th axis", and each is of one part of a 3D model.
 
 - **Lathe profile** turns the part's outline: cylinders, cones, square shoulders, grooves and
   domed ends.
+- **Grooves** cuts grooves that wind round the part: see [Grooves](#grooves).
 - **Part off** cuts the slot that takes the part off the bar, at its end by the chuck.
 
 **What you set.** In a lathe profile: the part, the stretch (**From**, **To**, counted from the
@@ -2239,6 +2241,30 @@ does not count as turning the part all round.
 
 **It has not been tried on the machine.** Run the file in air first, with nothing in the
 chuck and a hand on the stop, then on scrap material, and measure it.
+
+#### Grooves
+
+A **Grooves** step cuts picked grooves of a part, the bar turning as the mill goes along each one.
+
+- **Picking.** Click grooves on the part in 3D, with or without a step open; a second click takes
+  one out. **+ N alike** adds those of the same kind (length, width and depth). One step holds one
+  kind: add a step for each.
+- **The list may not be complete.** A groove that is not offered is not cut by this step, or has to
+  be cut another way. Look at the part before you cut. The flats of a twisted bar may be offered as
+  grooves too.
+- **Mills.** Flat end mills, ball end mills and V-bits, used in the order listed. Each cuts to its
+  full depth before the next, and a later one goes only where something is left.
+- **Ridge between passes** (0.02 mm) is the most left between ways side by side. **Last pass
+  twice** runs each way's last pass again. Speeds and depths come from each mill's cutting row.
+- **Depth.** The file takes a groove whole and never deeper than the groove. What the part has
+  deeper than that, and hollows that are not cut, are said.
+- **What stays.** Where more than 0.05 mm is left, the step says how much, where and why: a mill
+  too wide, or walls it cannot come to.
+- The part's card says which grooves no step cuts.
+
+**It has not been tried on the machine.** As with the other cuts that turn the bar, run the file
+in air first, with nothing in the chuck and a hand on the stop, then on scrap material, and measure
+it.
 
 ### The stock, step by step
 

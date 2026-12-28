@@ -1,13 +1,13 @@
-// A new step that turns the bar as it cuts, a lathe profile or a parting off: which part it is of, what it starts with and where in
+// A new step that turns the bar as it cuts, a lathe profile, grooves or a parting off: which part it is of, what it starts with and where in
 // the list it goes, for the page's panel and for an agent's command alike. Free of the window and of the core.
 
 import type { PlacedModel, Project, Setup, Step, Task } from "../core/types";
 import { newStep } from "../state/model";
 import { partWords, type Named } from "./partName";
 
-export type TurningType = "lathe" | "part_off";
+export type TurningType = "lathe" | "grooves" | "part_off";
 
-export const isTurningType = (type: string): type is TurningType => type === "lathe" || type === "part_off";
+export const isTurningType = (type: string): type is TurningType => type === "lathe" || type === "grooves" || type === "part_off";
 
 /** The part a step turns as it cuts, or null for every other step. */
 export const turnedModel = (task: Task): number | null => (task.type === "lathe" || task.type === "part_off" || task.type === "grooves" ? task.model : null);
@@ -27,7 +27,7 @@ export function stretchForPart(before: Task, after: Task, named: object): Task {
   return { ...rest, ...("from" in named && from !== undefined ? { from } : {}), ...("to" in named && to !== undefined ? { to } : {}) };
 }
 
-/** The core's line for either step with the stock on the bed (`NEEDS_THE_AXIS`). */
+/** The core's line for such a step with the stock on the bed (`NEEDS_THE_AXIS`). */
 export const NEEDS_THE_AXIS = "This step turns the bar as it cuts, and the stock is held on the bed: hold it on the 4th axis.";
 
 const partsOfProject = (project: Pick<Project, "design">): PlacedModel[] => project.design?.models ?? [];
@@ -55,11 +55,11 @@ export function turningPart(project: Pick<Project, "design">, named?: unknown): 
 }
 
 /**
- * A new lathe profile or parting off of the part named, or of the only one, with the core's defaults and no mill chosen; refused
+ * A new lathe profile, step of grooves or parting off of the part named, or of the only one, with the core's defaults and no mill chosen; refused
  * with the stock on the bed. A parting off goes at the end of the list, and so does a profile where no place is named, unless the list
  * ends in a parting off: then just above it (`abovePartOff`).
  */
-export function newTurningStep(type: TurningType | "grooves", project: Pick<Project, "design" | "steps" | "base">, setup: Setup, named?: unknown): { step: Step } | { refused: string } {
+export function newTurningStep(type: TurningType, project: Pick<Project, "design" | "steps" | "base">, setup: Setup, named?: unknown): { step: Step } | { refused: string } {
   if (project.base.held !== "axis") return { refused: NEEDS_THE_AXIS };
   const part = turningPart(project, named);
   if ("refused" in part) return part;

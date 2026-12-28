@@ -35,7 +35,7 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
   const adding = useRef(false);
   if (project.base.held !== "axis") return null;
   const none = (project.design?.models?.length ?? 0) === 0;
-  const add = async (type: TurningType | "grooves") => {
+  const add = async (type: TurningType) => {
     if (adding.current) return;
     adding.current = true;
     const made = type === "grooves" ? await addedGrooves(project, defaults, selection, tools, grooveChoice.get(), (model) => grooveLists.ask(project, model)) : addedByButton(type, project, defaults, selection, tools);

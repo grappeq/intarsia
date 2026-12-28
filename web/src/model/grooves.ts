@@ -121,6 +121,12 @@ export function grooveLines(project: Pick<Project, "id" | "design" | "steps">, m
 /** The kinds of mill that cut a groove. */
 export const GROOVE_MILLS = ["flat_end", "ball_end", "v_bit"] as const;
 
+/** Why no step of grooves is added for a part whose list has none, with the first hollow that is not cut. */
+export function noGrooveWords(project: Pick<Project, "design">, model: PlacedModel, list: GrooveList): string {
+  const why = list.cannot[0]?.why;
+  return `No groove was found on "${partWords((project.design?.models ?? []) as Named[], model.id, model.name)}".${why ? ` ${why}` : ""}`;
+}
+
 /**
  * The step the Grooves button adds: with what was picked in 3D, of its part, else empty, of the part a shape of which is selected or
  * of the first one; with the only mill that can cut a groove chosen. Refused where the part has no groove at all.
@@ -143,10 +149,7 @@ export async function addedGrooves(
   const answer = await listOf(model);
   if ("list" in answer) {
     if (chosen) task.picked = withoutGone(answer.list, chosen.picked);
-    else if (answer.list.grooves.length === 0) {
-      const why = answer.list.cannot[0]?.why;
-      return { refused: `No groove was found on "${partWords(models as Named[], model.id, model.name)}".${why ? ` ${why}` : ""}` };
-    }
+    else if (answer.list.grooves.length === 0) return { refused: noGrooveWords(project, model, answer.list) };
   } else if (chosen) task.picked = chosen.picked;
   const mills = tools.filter((t) => (GROOVE_MILLS as readonly string[]).includes(t.kind));
   if (mills.length === 1) task.clearingToolIds = [mills[0].id];

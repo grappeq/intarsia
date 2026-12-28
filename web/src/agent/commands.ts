@@ -156,6 +156,7 @@ import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { stretchForPart } from "../model/turningNew";
+import { GROOVE_MILLS } from "../model/grooves";
 import { isTurn } from "../state/turn";
 import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
 import { isFolderPath } from "../state/folders";
@@ -1221,13 +1222,13 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
       );
     }
   };
-  const list = (value: unknown, what: string) => {
+  const list = (value: unknown, what: string, kinds: ToolKind[] = ["flat_end"]) => {
     if (!Array.isArray(value))
       throw new CommandError(
         "invalid_input",
         `${what} must be a list of tool ids.`,
       );
-    for (const id of value) need(id, ["flat_end"], what);
+    for (const id of value) need(id, kinds, what);
   };
   const numbers = taskSettingsProblem(task, only);
   if (numbers) throw new CommandError("invalid_input", `task.${numbers}`);
@@ -1236,6 +1237,7 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
     need(task.vbitToolId, ["v_bit"], "task.vbitToolId");
   } else if (task.type === "flat" || task.type === "pocket" || task.type === "lathe")
     list(task.clearingToolIds, "task.clearingToolIds");
+  else if (task.type === "grooves") list(task.clearingToolIds, "task.clearingToolIds", [...GROOVE_MILLS]);
   else if (task.type === "facing" || task.type === "part_off")
     need(task.toolId, ["flat_end"], "task.toolId");
   else if (task.type === "contour") {
@@ -2300,7 +2302,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "model_remove",
     title: "Take a model's part away",
     description:
-      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe, grooves or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
     inputSchema: object(
       { id: { type: "integer", description: "The model's id, from project_get." } },
       ["id"],
@@ -3376,7 +3378,7 @@ export const COMMANDS: Command[] = withFinishing([
         const placed = project.design ? placeNewStep(type, project.design, project.steps, (await sidesFor(project)).sides, shapeIds, after) : {};
         if ("refused" in placed) throw new CommandError("invalid_input", placed.refused);
         index = placed.index;
-        step = isTurningType(type) ? turningAdded(type, input, project, state.defaults, (why) => new CommandError("invalid_input", why)) : newStep(type, shapeIds, project.steps, state.defaults, stockColor(project, state.lists));
+        step = isTurningType(type) ? turningAdded(type, input, project, state.defaults, state.tools, (why) => new CommandError("invalid_input", why)) : newStep(type, shapeIds, project.steps, state.defaults, stockColor(project, state.lists));
       }
       // Where the tool list leaves no choice, make it, as the app does.
       const only = (kind: ToolKind) => {

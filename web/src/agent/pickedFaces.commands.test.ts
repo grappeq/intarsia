@@ -195,7 +195,7 @@ describe.skipIf(!built)("a lathe profile on picked faces, by an agent", () => {
   it("says of a part from an STL that it has no faces", async () => {
     const { faces: _none, ...stl } = block;
     const { host } = await project(stl, "stl");
-    expect((await run(host, "model_faces")).refused).toBe(NO_FACES_STL);
+    expect(await ok(host, "model_faces")).toMatchObject({ faceCount: 0, faces: [], noFaces: NO_FACES_STL });
     expect((await run(host, "step_add", { type: "lathe", task: { faces: { picked: [0] } } })).refused).toBe(NO_FACES_STL);
     expect(host.now().project.steps).toEqual([]);
   }, undefined);
