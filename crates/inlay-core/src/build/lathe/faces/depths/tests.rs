@@ -54,12 +54,12 @@ fn a_stretch_between_walls_begins_at_the_foot_of_each() {
     assert_eq!(along(&vec![[0.0, 1.0], [0.0, 1.5], [9.0, 4.0]], 0.0, 9.0), vec![[0.0, 1.0], [0.0, 1.5], [9.0, 4.0]]);
     assert_eq!(low_at(&way, 4.0), 1.0);
     // A floor too short for a ramp is not made longer up a wall.
-    assert_eq!(widened(&way, [5.0, 5.0], ANY), [4.0, 6.0]);
-    assert_eq!(widened(&vec![[0.0, 4.0], [5.0, 1.0], [9.0, 4.0]], [5.0, 5.0], ANY), [4.0, 6.0]);
+    assert_eq!(widened(&way, [5.0, 5.0], ANY, 2.0), [4.0, 6.0]);
+    assert_eq!(widened(&vec![[0.0, 4.0], [5.0, 1.0], [9.0, 4.0]], [5.0, 5.0], ANY, 2.0), [4.0, 6.0]);
     // At the end of a way, beside a wall on one side alone.
-    assert_eq!(widened(&vec![[0.0, 1.0], [0.0, 1.5], [9.0, 4.0]], [0.0, 0.0], ANY), [0.0, 0.0]);
-    assert_eq!(widened(&vec![[0.0, 1.5], [0.0, 1.0], [9.0, 4.0]], [0.0, 0.0], ANY), [0.0, 1.0]);
+    assert_eq!(widened(&vec![[0.0, 1.0], [0.0, 1.5], [9.0, 4.0]], [0.0, 0.0], ANY, 2.0), [0.0, 0.0]);
+    assert_eq!(widened(&vec![[0.0, 1.5], [0.0, 1.0], [9.0, 4.0]], [0.0, 0.0], ANY, 2.0), [0.0, 1.0]);
     // A step lower than what stands is no wall.
-    assert_eq!(widened(&vec![[0.0, 1.0], [0.0, 1.5], [9.0, 4.0]], [0.0, 0.0], 1.6), [0.0, 1.0]);
-    assert_eq!(widened(&way, [5.0, 5.0], 4.9), [4.0, 6.0]);
+    assert_eq!(widened(&vec![[0.0, 1.0], [0.0, 1.5], [9.0, 4.0]], [0.0, 0.0], 1.6, 2.0), [0.0, 1.0]);
+    assert_eq!(widened(&way, [5.0, 5.0], 4.9, 2.0), [4.0, 6.0]);
 }

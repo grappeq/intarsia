@@ -24,7 +24,7 @@ fn shouldered() -> Shape3 {
 
 /// The most that stays at the rims of the faces `picked`, asked every 0.01, by how far a place
 /// is from the mill.
-fn tips(scene: &Scene, file: &Built, part: &Shape3, picked: &[[usize; 2]]) -> f64 {
+pub(super) fn tips(scene: &Scene, file: &Built, part: &Shape3, picked: &[[usize; 2]]) -> f64 {
     let radius: HashMap<u32, f64> = file.program.tools.iter().map(|t| (t.number, t.tool.diameter / 2.0)).collect();
     let cuts: Vec<RoundMove> = moves_of(&scene.p, file, module_of(&scene.p).a_sign).into_iter().filter(|m| !m.rapid).collect();
     let mut most = 0.0f64;
@@ -67,7 +67,15 @@ fn cut_to_the_foot(part: &Shape3, picked: &[[usize; 2]], diameter: f64, stepover
 }
 
 fn cut_to_the_foot_within(part: &Shape3, picked: &[[usize; 2]], diameter: f64, stepover: f64, ridge: f64) -> Built {
-    let mut scene = scene(part, picked, BarShape::Round, 15.0, |task| task.clearing_tool_ids = vec!["own".into()]);
+    cut_to_the_foot_after(part, picked, diameter, stepover, ridge, None)
+}
+
+/// The same with so much left for the finish, where that is said.
+fn cut_to_the_foot_after(part: &Shape3, picked: &[[usize; 2]], diameter: f64, stepover: f64, ridge: f64, allowance: Option<f64>) -> Built {
+    let mut scene = scene(part, picked, BarShape::Round, 15.0, |task| {
+        task.clearing_tool_ids = vec!["own".into()];
+        task.allowance = allowance.unwrap_or(task.allowance);
+    });
     let mut mill = mill_of("own", diameter);
     mill.cutting.iter_mut().for_each(|row| row.stepover = diameter * stepover);
     scene.p.tools.push(mill);
@@ -200,4 +208,29 @@ fn a_face_with_another_body_on_it_is_refused() {
     let scene = scene(&part, &[[0, 0]], BarShape::Round, 15.0, |task| task.clearing_tool_ids = vec!["narrow".into()]);
     let why = scene.why("x");
     assert!(why.len() == 1 && why[0].contains(" cannot come down to all of a picked face: "), "{why:?}");
+}
+
+/// A flat along a round part, that ends at a wall where one of the bar's cells does: what two lines
+/// leave there between them is thinner than from there to the middle of the cell, up to 0.107 mm. The
+/// lines for it were left out as with nothing to cut, and nothing was said.
+#[test]
+fn a_foot_where_a_cell_of_the_bar_ends() {
+    let section = |radius: f64, flat: f64| -> Section {
+        let corner = |i: usize| {
+            let at = way(3.75 * i as f64 - 90.0);
+            let far = if at[1] > 0.0 { radius.min(flat / at[1]) } else { radius };
+            at.map(|v| v * far)
+        };
+        ((0..96).map(corner).collect(), vec![48, 48])
+    };
+    let part = |turned: f64| along(&[(0.0, section(5.0, 3.2)), (12.0, section(5.0, 3.2)), (12.0, section(6.5, 9.0)), (17.0, section(6.5, 9.0))]).turned(turned);
+    // The bar's low end is 30 before the part's, and a cell is 0.3.
+    for (diameter, turned) in [(4.0, 77.0), (4.0, -41.0), (6.0, -41.0)] {
+        cut_to_the_foot_within(&part(turned), &[[0, 0]], diameter, 0.4, STAYS);
+    }
+    // With next to nothing left for the finish the roughing's lines come to the places too, but the
+    // mill goes only over parts of them.
+    for allowance in [0.0, 0.03] {
+        cut_to_the_foot_after(&part(77.0), &[[0, 0]], 4.0, 0.4, STAYS, Some(allowance));
+    }
 }

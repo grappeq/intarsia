@@ -4,6 +4,7 @@ use crate::project::{
 };
 use crate::tools::fixtures::{end_mill, v_bit};
 use crate::tools::CuttingSettings;
+mod taken_at_once;
 mod thread;
 use self::thread::*;
 mod origin;
@@ -53,6 +54,7 @@ mod picked_faces_along;
 mod picked_faces_angles;
 mod picked_faces_feet;
 mod picked_faces_gaps;
+mod picked_faces_taken;
 mod not_run_by_the_list;
 mod refused_by_moves;
 mod firmware;
