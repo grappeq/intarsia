@@ -2226,6 +2226,10 @@ faces need.
 | **Along the bar** | The bar is held still in each cut, and turned between lines with the mill lifted. No cut turns the bar. | The usual choice, and the one to try first: it leans on less that is untried. |
 | **Round the bar** | The bar rocks from one side of the faces to the other as it cuts, the mill going a little along at each end. A flat face, a hollow, and what the rocking leaves beside a wall are still cut along, the bar held still. | Curved faces, where you want the marks to run round the part. It can take several times as long. |
 
+Round the bar with more than one tool, what the rocking does not come to on a curved face is cut
+by the last of them alone. Beside a wall that can leave a larger tool nothing to do, and the step
+says so: with the larger tool by itself, or along the bar, it is then often quicker.
+
 Whichever faces you pick, the mill never goes into the rest of the part. The step is refused, with
 the reason, where a face is not as it was when picked (the part has changed: pick it again), where
 the part's surface has gaps (nothing would hold the mill up there: mend the part's file), where
