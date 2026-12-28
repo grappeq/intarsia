@@ -222,7 +222,9 @@ fn the_last_pass_twice() {
 #[test]
 fn a_groove_is_cut_at_the_rows_feed() {
     for lead in [8.0, 60.0] {
-        let scene = scene(&wound(Section::Ball(1.0), 0.4, lead), 12.0, &["ball 2"]);
+        let mut scene = scene(&wound(Section::Ball(1.0), 0.4, lead), 12.0, &["ball 2"]);
+        // One that the axis turns fast enough for.
+        scene.p.tools.iter_mut().flat_map(|tool| &mut tool.cutting).for_each(|row| row.feed = 120.0);
         let (feed, plunge) = scene.p.tools.iter().find(|tool| tool.id == "ball 2").map(|tool| (tool.cutting[0].feed, tool.cutting[0].plunge)).unwrap();
         let (module, mut fastest) = (module_of(&scene.p), 0.0f64);
         for m in moves_of(&scene.p, &file_of(&scene).unwrap(), module.a_sign) {
