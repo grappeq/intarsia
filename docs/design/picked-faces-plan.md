@@ -70,7 +70,7 @@ of the first four, and counts as reaching the picked faces alone.
 
 ## On the screen
 
-As the mockup: **Cut** (All round, Picked faces); **Faces** (what is picked, Add all alike, Clear);
+As the mockup: **Cut** (All round, Picked faces); **Faces** (what is picked, + N alike, Clear);
 **Mill moves** (Along the bar, Round the bar); **Ridge on curves**; **Bar turns**; the time once the
 file is made. With faces picked the stretch and the neck are not shown. Picked faces start with a
 ridge of 0.005 mm, all round keeps 0.02. A part from an STL has no faces, and the panel says so.

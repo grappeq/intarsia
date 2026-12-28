@@ -2,7 +2,7 @@
 //! angles between their places and against places of the part.
 
 use super::shapes::{along, hollowed, tapered_hexagon, way, Section};
-use crate::lathe::faces::{flat_and_curved, groups, height_at, Rocked, Rocking, Stand, Sweep, Tip, Turned};
+use crate::lathe::faces::{flat_and_curved, groups, height_at, Place, Rocked, Rocking, Spot, Stand, Sweep, Tip, Turned, STAYS};
 use crate::lathe::tests::shapes::{any_profile, turned, Chance};
 use crate::model::Triangle;
 
@@ -108,8 +108,8 @@ fn sweeps_are_over_the_part_and_come_to_all_of_the_face() {
         let group = &groups(&faces)[0];
         let (flat, curved) = flat_and_curved(&faces, group);
         assert!(flat.is_empty() && curved.len() == 1);
-        let rocked = Rocked::of(&tip, &faces, &curved[0], 0.0);
-        let mut left = vec![f64::INFINITY; rocked.places().len()];
+        let rocked = Rocked::of(&tip, &faces, &curved[0], 0.0, [MILL.radius; 2], MILL.along);
+        let mut left = vec![f64::INFINITY; rocked.spots().len()];
         let stops = rocked.stops(&MILL, None);
         assert!(stops.windows(2).all(|two| two[0].along < two[1].along));
         for (i, stop) in stops.iter().enumerate() {
@@ -118,13 +118,13 @@ fn sweeps_are_over_the_part_and_come_to_all_of_the_face() {
                 if i % 7 == 0 {
                     held(&tip, &sweep, &MILL);
                 }
-                for (left, place) in left.iter_mut().zip(rocked.places()) {
-                    let is = sweep.leaves(place, 0.0);
+                for (left, spot) in left.iter_mut().zip(rocked.spots()) {
+                    let is = sweep.leaves(spot, 0.0);
                     if i % 7 == 0 && is < 0.05 {
                         // As a cut at one of some angles nearly leaves it.
                         let [from, to] = sweep.ends();
                         let best = (0..=6000).map(|i| from + (to - from) * f64::from(i) / 6000.0).map(|angle| {
-                            let p = Turned::to(angle).of(place.at);
+                            let p = Turned::to(angle).of(spot.place.at);
                             let aside = ((p[0] - sweep.along).hypot(p[1] - sweep.across(angle)) - MILL.radius).max(0.0);
                             aside.hypot((height_at(&sweep.way, angle).unwrap() - p[2]).max(0.0))
                         });
@@ -145,7 +145,7 @@ fn a_sweep_comes_right_up_to_a_wall() {
     let round = |radius: f64| -> Section { ((0..36).map(|i| way(10.0 * f64::from(i)).map(|v| v * radius)).collect(), vec![36]) };
     let part = along(&[(0.0, round(4.0)), (10.3, round(4.0)), (10.3, round(6.0)), (15.0, round(6.0))]).turned(3.0);
     let (tip, faces) = (Tip::new(&part.triangles), part.of(&[[0, 0]]));
-    let rocked = Rocked::of(&tip, &faces, &groups(&faces)[0].faces, 0.0);
+    let rocked = Rocked::of(&tip, &faces, &groups(&faces)[0].faces, 0.0, [MILL.radius; 2], MILL.along);
     let stops = rocked.stops(&MILL, None);
     let wall: Vec<f64> = stops.iter().filter(|stop| stop.wall).map(|stop| stop.along).collect();
     assert!(wall.len() == 1 && (9.298..=9.3).contains(&wall[0]), "{wall:?}");
@@ -154,4 +154,18 @@ fn a_sweep_comes_right_up_to_a_wall() {
     assert!(sweeps[0].way.iter().all(|place| place[1] < 4.005));
     held(&tip, &sweeps[0], &MILL);
     assert!(stops.iter().filter(|stop| stop.along > wall[0]).all(|stop| rocked.sweeps(&MILL, stop.along, 0.5, None).is_empty()));
+}
+
+/// At an upright step the mill stood at both heights: what stays of a place that it comes to
+/// there alone is told by the lower.
+#[test]
+fn an_upright_step_of_a_sweep_leaves_what_the_lower_of_its_heights_does() {
+    let at = way(10.0).map(|v| v * 4.0);
+    let spot = Spot { place: Place { at: [5.0, at[0], at[1]], may: STAYS }, angle: 10.0 };
+    let track = vec![[-20.0, -2.01], [30.0, -2.01]];
+    // It ends in the step, or goes on from it higher.
+    for on in [vec![], vec![[30.0, 5.0]]] {
+        let sweep = Sweep { along: 5.0, radius: 2.0, way: [vec![[-20.0, 4.0], [10.0, 4.0], [10.0, 5.0]], on].concat(), track: track.clone() };
+        assert!((sweep.leaves(&spot, 0.0) - 0.01).abs() < 1e-6, "{}", sweep.leaves(&spot, 0.0));
+    }
 }

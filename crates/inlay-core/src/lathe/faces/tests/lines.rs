@@ -6,7 +6,7 @@ use crate::lathe::faces::reached::{places, Search};
 use crate::lathe::faces::{groups, lines, Face, Line, Mill, Tip};
 
 fn mill(radius: f64, ridge: f64, stepover: f64) -> Mill {
-    Mill { radius, ridge, stepover, along: [f64::NEG_INFINITY, f64::INFINITY] }
+    Mill { radius, ridge, stepover, along: [f64::NEG_INFINITY, f64::INFINITY], feet: true }
 }
 
 /// The lines over all of `faces`, and the most they leave anywhere on them.

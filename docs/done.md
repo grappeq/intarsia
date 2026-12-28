@@ -1,0 +1,9 @@
+# Done, with no plan
+
+What landed that no plan's list holds, the newest first.
+
+- [x] W215 With the chucks hidden the 3D views are fitted to the bar · 2026-12-27 · PR 15
+- [x] W216 The chucks are drawn in the 3D views of a bar only when asked for · 2026-12-27 · PR 14
+- [x] W217 A bar's length is kept when its jaws are turned round · 2026-12-27 · PR 13
+- [x] W218 A Facing that cuts into a part of a 3D model warns of it · 2026-12-26 · PR 9
+- [x] W219 The machine settings "Collet over the bed" and "Travel in Z" removed · 2026-12-26 · PR 7

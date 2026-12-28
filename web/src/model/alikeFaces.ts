@@ -19,7 +19,7 @@ export const alike = (a: BarFace, b: BarFace): boolean =>
   near(a.semiAngle, b.semiAngle, SAME_ANGLE) &&
   near(a.off, b.off, SAME);
 
-/** The face "Add all alike" goes by: the one picked last that is a face of the part now, by its place in `faces`; -1 where none is. */
+/** The face adding those alike goes by: the one picked last that is a face of the part now, by its place in `faces`; -1 where none is. */
 export function lastPicked(faces: readonly BarFace[], picked: readonly PickedFace[]): number {
   for (let i = picked.length - 1; i >= 0; i--) {
     const at = faceOfPick(faces, picked[i]);
@@ -40,3 +40,12 @@ export function withAllAlike(faces: readonly BarFace[], picked: readonly PickedF
   const more = alikeFaces(faces, lastPicked(faces, picked)).map((i) => faces[i].pick).filter((face) => !have.has(face.first));
   return more.length === 0 ? (picked as PickedFace[]) : [...picked, ...more];
 }
+
+/** How many faces `withAllAlike` would add to `picked`. */
+export const alikeToAddCount = (faces: readonly BarFace[], picked: readonly PickedFace[]): number => withAllAlike(faces, picked).length - picked.length;
+
+/** What the button that adds them says, and says pointed at and to a screen reader, as a pocket's shapes have it (`alikeWords`). */
+export const alikeFacesWords = (count: number): { label: string; title: string } => ({
+  label: `+ ${count} alike`,
+  title: count === 1 ? "Add the 1 other face like the one picked last" : `Add the ${count} other faces like the one picked last`,
+});

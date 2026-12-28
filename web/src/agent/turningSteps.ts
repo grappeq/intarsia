@@ -1,6 +1,5 @@
 // What the agent's commands know of the two steps that turn the bar as they cut, a lathe profile and a parting off: their fields, how
-// one is added and changed, and what is read of its file. Their files are held back by the core, as every file that cuts while the
-// bar turns. Free of the window and of the core; commands.ts takes only the calls.
+// one is added and changed, and what is read of its file. Free of the window and of the core; commands.ts takes only the calls.
 
 import type { Built, LeftStanding, Project, Setup, Step, StepType } from "../core/types";
 import { defaultInlay, insertAfter, STEP_LABELS } from "../state/model";
@@ -22,7 +21,7 @@ export const TURNING_SETUP = { lathe: TURNING_USES, part_off: TURNING_USES };
 const MODEL_NOTE = "The id of the part it turns, as project_get's models list gives it. step_add without it takes the only part of the drawing; with more than one, name it.";
 
 const FACES_NOTE =
-  'Cut these faces of the part alone, the bar turned only as far as they need; null turns the part all round again. An object: picked, the ids of faces as model_faces lists them, in place of those picked (never first, count, area or middle); addAllAlike true, which then adds every face alike the one picked last (same kind, size and distance from the axis); moves, "along" (default: the bar held still in every cut) or "round" (the bar rocks as it cuts). What is left out stays. With faces, from, to and neck are not used, and ridge starts at 0.005 unless you set one.';
+  'Cut these faces of the part alone, the bar turned only as far as they need; null turns the part all round again. An object: picked, the ids of faces as model_faces lists them, in place of those picked (never first, count, area or middle); addAllAlike true, which then adds every face alike the one picked last (same kind, size and distance from the axis); moves, "along" (default: the bar held still in every cut); "round" (the bar rocking as it cuts) is not built yet, and a step with it is refused when built. What is left out stays. With faces, from, to and neck are not used, and ridge starts at 0.005 unless you set one.';
 
 const NOTES: Record<TurningType, Record<string, string>> = {
   lathe: {

@@ -1,7 +1,8 @@
 //! What a mill does not come down to.
 
 use super::shapes::{hollowed, slotted, tapered_hexagon};
-use crate::lathe::faces::{unreached, Tip, STAYS};
+use crate::lathe::faces::reached::unreached;
+use crate::lathe::faces::{most_unreached, reaches, Tip, STAYS};
 
 const ANYWHERE: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
 
@@ -81,4 +82,18 @@ fn a_mill_held_off_leaves_what_it_does_not_reach() {
     let (tip, floor) = (Tip::new(&part.triangles), part.face(&part.faces[0][2]));
     assert!(!unreached(&tip, &floor, 1.9, [1.9, 20.0]).is_empty());
     assert_eq!(unreached(&tip, &floor, 1.9, [0.0, 20.0]), []);
+}
+
+/// The one place said of a face is none where all of it is reached, and else one of those that
+/// stay.
+#[test]
+fn the_most_that_stays_is_of_a_place_that_stays() {
+    let (slot, hollow) = (slotted().turned(-41.0), hollowed(6.0, 2.0, 5.0, 40).turned(101.3));
+    for (part, face, radius, along) in [(&slot, [0, 2], 1.9, ANYWHERE), (&slot, [0, 2], 2.1, ANYWHERE), (&slot, [0, 1], 1.9, ANYWHERE), (&slot, [0, 2], 1.9, [1.9, 20.0]), (&hollow, [0, 0], 0.5, ANYWHERE), (&hollow, [0, 0], 0.7, ANYWHERE)] {
+        let (tip, face) = (Tip::new(&part.triangles), part.face(&part.faces[face[0]][face[1]]));
+        let (all, most) = (unreached(&tip, &face, radius, along), most_unreached(&tip, &face, radius, along));
+        assert_eq!(most.is_none(), all.is_empty());
+        assert_eq!(reaches(&tip, &face, radius, along), all.is_empty());
+        assert!(most.is_none_or(|most| all.contains(&most)), "{most:?}");
+    }
 }

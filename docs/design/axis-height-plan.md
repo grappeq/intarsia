@@ -1,8 +1,15 @@
 # A bar on the 4th axis with no height measured: the plan
 
-Status: **built 2026-12-26**, but for the try at the machine. Slice 1, the file's order, is
-commit `1783a7ba`. Slice 2, the number gone, is `bf1905e8`. Slice 3, the page, an agent's texts
-and the docs, follows them. See "As built". Designed 2026-12-25. This is open point 33 of
+Plan of 2026-12-25 · 4 of 6 done
+
+- [x] W023 A file takes the tool over the bar only at its height of travel (was slice 1) · 2026-12-25 · 1783a7ba
+- [x] W024 A bar is cut with no height of the axis typed (was slice 2) · 2026-12-26 · bf1905e8
+- [x] W025 The page, an agent's texts and the docs say so (was slice 3) · 2026-12-26 · 4499602a
+- [x] W026 A try file for the new order of the moves (was slice 4) · dropped
+- [ ] W027 The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup · waits for the owner
+- [ ] W028 A try at the machine: the Soft Limits stop, the new order, what stands behind the module · waits for the owner
+
+See "As built". Designed 2026-12-25. This is open point 33 of
 `setups-plan.md` ("Open, for the owner"),
 which the owner decided against the number on 2026-12-25: "we should start work on
 eliminating requirement for this number."
@@ -147,7 +154,7 @@ question for its line (`axisProbe.ts`). An agent's texts (`web/src/agent/machine
 `axis.ts`, `mcp/src/commands.json`, `mcp.js`), `docs/4th-axis-sizes.md` (the line "It
 sets every depth", and "What happens while a number is missing"), `docs/guide.md`,
 `docs/formats.md`, and in `setups-plan.md` the tries' step 7 and row 4, which become
-optional. The lock stays shut.
+optional. The lock stayed shut in this plan; it was taken out on 2026-12-27.
 
 ## What the owner's try must show
 
@@ -166,8 +173,8 @@ In air, the module on, no bar, a hand on the stop:
 3. Whether "Soft Limits" is on in the Controller, and try 1 both ways: on, an alarm and
    no move; off, what the machine does at the top and at the bottom of Z.
 
-Until 1 is seen, "the machine's limit stops it" is read, not tried, and the lock is the
-guard.
+Until 1 is seen, "the machine's limit stops it" is read, not tried, and the lock was the
+guard, until it was taken out on 2026-12-27.
 
 ## The slices
 
@@ -200,4 +207,18 @@ Where it differs from the plan above:
   after the one of the Z probe, in the file's header and on the page. The guide says it too.
 - The 4th axis's lock has since been opened for cuts at locked angles, so files with the new
   order are given out with no try in air, where the plan counted on the lock; the owner has
-  since said that none is needed.
+  since said that none is needed. The lock was taken out altogether on 2026-12-27.
+
+## Left open, as the roadmap had it on 2026-12-27
+
+- **A bar on the 4th axis with no height measured, what is left.** Built 2026-12-26
+  ([design/axis-height-plan.md](axis-height-plan.md)): no height of the axis is
+  typed or checked.
+  - The owner has not answered the mockup of the 4th axis's settings card and of the line
+    before a run about Soft Limits: the wording is theirs to change.
+  - That line says the machine "then stops before a height it cannot reach": read in the
+    firmware's code, not tried.
+  - Soft Limits is on in the owner's Controller (the owner, 2026-12-26). Not tried on the
+    machine: that the limit stops a bit too long or too short, the new order of the moves,
+    and what stands behind the module at the height of travel. No try in air of the new
+    order is needed, by the owner's word of 2026-12-26.

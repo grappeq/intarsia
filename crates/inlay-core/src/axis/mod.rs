@@ -16,8 +16,6 @@
 //! and none is given whose tool comes too near the chuck or the tailstock
 //! ([`Places`]), or the second chuck a machine may have in its place
 //! ([`FarEnd`]), nor one that passes over any of them, however high (`wall`).
-//! Whether the text of a file that cuts while the bar turns is given out is
-//! one constant's to say ([`not_given_out`]): it is, as the bed's are.
 //!
 //! Where along the bar what holds it ends is said in one place ([`Tips`]), which
 //! alone reads how it is held: X 0 is the jaws' tips. What the jaws take in past
@@ -61,7 +59,6 @@ mod in_file;
 mod jaw_steps;
 mod jaws;
 mod jaws_words;
-mod lock;
 mod module;
 mod near_an_end;
 mod no_a;
@@ -105,7 +102,6 @@ pub(crate) use own_angles::{otherwise_turned, turned_otherwise};
 pub use jaw_steps::{jaws_drawn, JawBlock, JawsDrawn};
 pub use jaws::{set_on, starts_on, sweeps_with, swept_by_chucks, HeldOn, JawStep, JawStretch, Jaws, Readings, Set, LEAST_STEPS, MOST_STEPS};
 pub use jaws_words::{range_warning, NO_FAR_SWEEP, NO_SUCH_FACE, NO_SWEEP};
-pub use lock::{cuts_while_turning, not_given_out, TURNING_CUTS_GIVEN_OUT, TURNING_CUT_NOT_GIVEN_OUT};
 pub use module::{module_of, MachineAxis, Module, HOUSING_LEFT, HOUSING_RIGHT};
 pub(crate) use near_an_end::{far_end_held, off_the_ends, too_near_an_end};
 pub use no_a::not_to_run;

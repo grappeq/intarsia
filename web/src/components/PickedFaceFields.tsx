@@ -3,7 +3,7 @@
 
 import { useEffect } from "react";
 import type { Built, LatheStep } from "../core/types";
-import { withAllAlike, lastPicked } from "../model/alikeFaces";
+import { alikeFacesWords, alikeToAddCount, withAllAlike } from "../model/alikeFaces";
 import { facesWords, turnWords } from "../model/latheFaces";
 import { RANGES } from "../model/turningPanel";
 import { useBarFaces } from "../model/useBarFaces";
@@ -31,6 +31,7 @@ export function PickedFaceFields({ task, built, onChange }: { task: LatheStep & 
   const { faces, why } = useBarFaces(project, model);
   const { moves, picked } = task.faces;
   const asking = useFaceAsked(activeStepId);
+  const more = faces ? alikeToAddCount(faces, picked) : 0;
   const setFaces = (change: Partial<NonNullable<LatheStep["faces"]>>) => onChange({ faces: { ...task.faces, ...change } });
   // Leaving the panel, or Escape, asks for the view no more.
   useEffect(() => faceAsk.stop, []);
@@ -50,9 +51,11 @@ export function PickedFaceFields({ task, built, onChange }: { task: LatheStep & 
           <button type="button" aria-pressed={asking} disabled={!faces || activeStepId === null} onClick={() => (asking ? faceAsk.stop() : faceAsk.ask(activeStepId!))}>
             Pick faces in 3D ◎
           </button>
-          <button type="button" disabled={!faces || lastPicked(faces, picked) < 0} onClick={() => setFaces({ picked: withAllAlike(faces!, picked) })}>
-            Add all alike
-          </button>
+          {more > 0 && (
+            <button type="button" title={alikeFacesWords(more).title} aria-label={alikeFacesWords(more).title} onClick={() => setFaces({ picked: withAllAlike(faces!, picked) })}>
+              {alikeFacesWords(more).label}
+            </button>
+          )}
           <button type="button" disabled={picked.length === 0} onClick={() => setFaces({ picked: [] })}>
             Clear
           </button>

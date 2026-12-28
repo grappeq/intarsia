@@ -15,8 +15,8 @@ use super::turning_tasks::{lathe, to, Far, Scene};
 use super::*;
 use crate::around::{cut_into, lines_of, run_meaning, Around, RoundMove};
 use crate::axis::{module_of, BarShape, InFile};
-use crate::lathe::faces::tests::shapes::{along, hexagon, hollowed, slotted, tapered_hexagon, Part as Shape3};
-use crate::lathe::faces::{Faces, Moves};
+use crate::lathe::faces::tests::shapes::{along, hexagon, hollowed, slotted, tapered_hexagon, way, Part as Shape3};
+use crate::lathe::faces::{Faces, Moves, STAYS};
 use crate::lathe::tests::shapes::about_the_axis;
 use crate::model::Triangle;
 use crate::timeline::{timeline_given, Cache};
@@ -139,7 +139,7 @@ fn hold(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], ridge: f64) -> (Bui
     hold_beside(scene, part, picked, ridge, 0.003)
 }
 
-fn hold_beside(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], ridge: f64, beside: f64) -> (Built, Around) {
+pub(super) fn hold_beside(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], ridge: f64, beside: f64) -> (Built, Around) {
     let file = whole(scene, "x");
     // No cut turns the bar, and it turns only over the bar's own circle.
     assert!(!file.program.moves.iter().any(|m| matches!(m, Move::FeedTurn { .. })));
@@ -280,7 +280,24 @@ fn all_of_the_tapered_hexagon() {
     let mut scene = hexagon_with(&picked, |task| task.ridge = 0.005);
     scene.p.tools.push(mill_of("narrow", 2.0));
     let (file, _) = hold(&scene, &part, &picked, 0.005 + ROUND);
-    assert!(file.bar_turns.len() == 1 && file.bar_turns[0] <= 360.0, "{:?}", file.bar_turns);
+    assert_eq!(file.bar_turns, [360.0]);
+}
+
+/// A face all round turns the bar all round, and one that is not by what it is round.
+#[test]
+fn a_round_face_all_round_and_one_that_is_not() {
+    let round = |faces: Vec<usize>| {
+        let count = faces.iter().sum::<usize>();
+        ((0..count).map(|i| way(360.0 * i as f64 / count as f64).map(|v| v * 5.0)).collect::<Vec<_>>(), faces)
+    };
+    let turns = |faces: Vec<usize>| {
+        let part = along(&[(0.0, round(faces.clone())), (8.0, round(faces))]).turned(4.0);
+        whole(&scene(&part, &[[0, 0]], BarShape::Round, 14.0, |_| ()), "x").bar_turns
+    };
+    assert_eq!(turns(vec![36]), [360.0]);
+    assert_eq!(turns(vec![72]), [360.0]);
+    let most = turns(vec![30, 6]);
+    assert!(most.len() == 1 && (most[0] - 300.0).abs() < 1.0, "{most:?}");
 }
 
 /// The taper alone, that leans along the bar.
@@ -333,8 +350,9 @@ fn a_flat_beside_a_boss() {
     let part = along(&[(0.0, thin.clone()), (12.0, thin.clone()), (12.0, thick.clone()), (18.0, thick), (18.0, thin.clone()), (28.0, thin)]).turned(33.0);
     let picked = [[0, 0], [4, 0]];
     let scene = scene(&part, &picked, BarShape::Round, 14.0, |_| ());
-    // A round mill leaves a little between two lines at the foot of a wall.
-    let (file, stock) = hold_beside(&scene, &part, &picked, 0.0015, 0.15);
+    // A round mill leaves a little between two lines at the foot of a wall, no more than counts
+    // as reached.
+    let (file, stock) = hold_beside(&scene, &part, &picked, 0.0015, STAYS);
     assert_eq!(file.warnings, [""; 0]);
     let map = stock.map();
     let over: Vec<f64> = (0..map.nx).filter(|column| (42.05..47.95).contains(&map.centre(*column, 0)[0])).flat_map(|column| (0..map.ny).map(move |row| (column, row))).map(|(column, row)| stock.at(column, row)).collect();

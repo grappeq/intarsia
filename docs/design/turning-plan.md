@@ -13,7 +13,7 @@ stock in the simulation, so that a bar cut while it turns is read and checked.**
 
 Written on 2026-12-25 from the code as slice 6 left it and from the setups plan's parts
 "Any angle: the stock and the check", "A turn the machine makes, and the A word", "What
-the firmware and the Controller do, as read" and "What stays locked until the tries".
+the firmware and the Controller do, as read" and "The lock, and what became of it".
 **8a is built** ([The sub-slices](#the-sub-slices)) and held by tests. It was timed
 natively ([Measured](#measured)). Nothing is tried in the page or on the machine. What was
 the owner's to choose is under [Open, for the owner](#open-for-the-owner).
@@ -24,9 +24,9 @@ the owner's to choose is under [Open, for the owner](#open-for-the-owner).
   8b. So nothing a user or an agent can do in the page changes with 8a, and **the screen
   stays as it is**: no mockup is owed. The round stock is shown in the page with 8b,
   after a mockup then.
-- **It was behind the lock**, lifted on 2026-12-27 on the owner's word, before the tries.
-  The lock is main's (`axis/lock.rs`). It knew such a file by its text: an A anywhere but in `G0 A<number>` alone on its line, a `G93` or a `G92.4`. A
-  file cut at locked angles is given out. 8a adds no way round it.
+- **It was behind main's lock**, taken out on 2026-12-27 on the owner's word, before the tries.
+  The lock knew such a file by its text: an A anywhere but in `G0 A<number>` alone on its line, a
+  `G93` or a `G92.4`. 8a added no way round it.
 - **The project file stays at version 29 and the tool library at 4.** 8a adds nothing a
   project holds.
 - **Cuts at fixed angles are as they were**: every file of a list with no cut while
@@ -536,8 +536,8 @@ they were asked.
 Written from the code at `40de02fd`. The owner
 took all three choices as recommended that day ([Open, for the owner: 8b](#open-for-the-owner-8b)).
 The numbers below are worked out from the geometry, for a mill of 3.175 mm unless said
-otherwise. **None is tried on the machine.** Its files are given out since the lock was lifted
-on 2026-12-27, on the owner's word.
+otherwise. **None is tried on the machine.** Its files are given out since the lock was taken
+out on 2026-12-27, on the owner's word.
 
 The words used here: the **outline** is how far the part reaches from the axis at each
 place along it. The **low end** is the one in the chuck, the **free end** the other.
@@ -849,7 +849,7 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 | 8b-5a | **Parting off.** The low end's own finish, the slot, the neck, right through; a neck that joins nothing and another part in the slot refused | A neck of 2 stands 2 across. With 0 and the far end free it is refused. The profile, flats at a locked angle and the parting off in one list | `builder-core` |
 | 8b-5b | **The checks of a bar cut through.** `to-axis` where it is meant, from the part's own end; cut through and a neck too thin, by the stock; stick-out and `in_the_bar`; the slowest cut without those next to the axis | Each stretch that is not meant is still an error, with the rim over the axis too | `builder-core` |
 | 8b-6 | **What the page is given.** `give_round` in the wasm, the mark, the material left, the firmware line, the round stock as numbers for 3D. The simulation timed, natively and in the page, and made faster if the example takes over 10 s in the page | The part is checked in the page with no step's word that it is not. The times are written here. The gate's test | `builder-core` |
-| 8b-7 | **The steps on the screen**, after the mockup: the panel, the list, the lines before a run, the agent's commands | A user and an agent can add both steps; the page and an agent give out no file, with the lock's line | `builder` |
+| 8b-7 | **The steps on the screen**, after the mockup: the panel, the list, the lines before a run, the agent's commands | A user and an agent can add both steps; the page and an agent give out no file, with the lock's line (the lock is since taken out) | `builder` |
 | 8b-8 | **The card and the 3D view**, after their mockups | A turned cut into a part is named with its step; the bar is seen round, step by step | `builder` |
 | 8b-9 | **The documents**: `formats.md`, `guide.md`, `agent-brief.md`, this plan as built | A reviewer finds no line that is untrue | `builder` |
 
@@ -1067,7 +1067,6 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   - **Being in the simulated stock is another question**, in the same file. The stock is cut with a file that
     has a problem too, and the steps below say that they were checked on it. What is measured on that stock,
     as a neck found too thin, goes by this.
-  - **A file that only the lock holds back counts**, and the steps below say that it is not given out.
   - **What the simulation finds comes after the files are made**, so the steps are told again then
     (`timeline/not_run.rs`). It changes nothing of what a step is refused for, nor its moves: a step past the
     slot of a parting off that has a problem stays refused.
@@ -1101,10 +1100,6 @@ turns), simulated on cells of 0.05 mm, from nothing to the list worked out. In s
   makes no other file one not to be run. Below a step that is refused nothing is said: that cut nothing.
   A step that does not turn the bar and has a problem gives no such line below it, nor does any on the
   bed.
-- **A file that is given out below one that the lock holds back says that** (`timeline/held_back.rs`):
-  `"A" above is not given out, and this step was checked as if its file had been cut.` It is asked of
-  the lock, so nothing says it since the lock was lifted on 2026-12-27. A step above that has a
-  problem as well is named by the line before alone.
 - **What a profile's neck covers of the part at its low end** is left to a parting off below to say.
   Where that is refused, or its file is not to be run, the profile says it itself, with its place among
   what is left standing. It is worked out once the list is cut, with the rest.
@@ -1222,13 +1217,18 @@ objected to. The questions stay as they were asked.
    through only where the far end is held (recommended)**; or cut right through always?
 
 **Decided by the owner on 2026-12-26: "A warning is enough".** Asked whether a step below a turning
-step that the lock holds back is to be held back too. It is not: its own file is given out. The
-turning step counts as cut, and the step below says that it is not given out and that the check was
-made as if its file had been cut.
+step that the lock held back was to be held back too. It was not: its own file was given out, and it
+said that the check was made as if the file above had been cut. That line went with the lock, and
+a like one stands in its place (`timeline/not_in_the_file.rs`): a file that does not hold the turning
+step above one of its steps says `"A" above is not in this file, and this step was checked as if it
+had been cut. Run its file first.` Found as the lock went: a drilling with a start depth, saved
+without the profile above it, comes down fast to that depth less the plunge's clearance, into a bar
+that is still whole. Nothing is said where the turning step is in the same file, or has a problem of
+its own, which `timeline/not_run.rs` says.
 
-**Decided by the owner on 2026-12-27: the lock is lifted**, before the tries: files that cut while the
-bar turns are given out. The tries above are still to be done. `TURNING_CUTS_GIVEN_OUT` in
-`axis/lock.rs` shuts it again.
+**Decided by the owner on 2026-12-27**, the lock is taken out and an untried turning file says
+nothing on its card or in the file (1A on https://claude.ai/artifact/Qz8czwbV6EYhYx6kPyu5AL). The
+tries above are still to be done.
 
 Decided here unless the owner objects:
 

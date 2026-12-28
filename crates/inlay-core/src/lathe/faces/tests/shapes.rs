@@ -104,6 +104,13 @@ pub(crate) fn slotted() -> Part {
     along(&[(0.0, section.clone()), (20.0, section)])
 }
 
+/// A bar 8 wide whose top is `first` over the axis for 10 mm and `last` for 10 more. Its tops
+/// are faces 0 of bands 0 and 2.
+pub(crate) fn stair(first: f64, last: f64) -> Part {
+    let section = |top: f64| (vec![[-4.0, top], [4.0, top], [4.0, -4.0], [-4.0, -4.0]], vec![1; 4]);
+    along(&[(0.0, section(first)), (10.0, section(first)), (10.0, section(last)), (20.0, section(last))])
+}
+
 /// A hexagonal bar of 5 mm to its corners before they are rounded by 0.5, 30 long, that
 /// tapers over its first 6 mm: band 0 the taper, band 1 the rest.
 pub(crate) fn tapered_hexagon() -> Part {

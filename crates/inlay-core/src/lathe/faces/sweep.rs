@@ -24,9 +24,9 @@
 
 use super::groups::{groups, Group, Member};
 use super::look::{turned_by, Piece};
-use super::reached::{places, OFF, STAYS};
+use super::reached::{OFF, STAYS};
 use super::tip::{Stand, Tip};
-use super::way::{height_at, up, Way, HIGHER, UP};
+use super::way::{height_at, lowest_at, places_of, up, Place, Way, HIGHER, UP};
 use super::{Face, Turned};
 use crate::model::Triangle;
 use crate::toolpath::P3;
@@ -108,8 +108,8 @@ impl Stop {
 
 /// A place of a face, with the angle it is up at, counted as the sweeps are.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Place {
-    pub at: P3,
+pub struct Spot {
+    pub place: Place,
     pub angle: f64,
 }
 
@@ -133,7 +133,7 @@ pub struct Rocked<'a> {
     half: f64,
     /// How far apart two places are up at the most that are one sweep.
     apart: f64,
-    places: Vec<Place>,
+    spots: Vec<Spot>,
 }
 
 /// What of a sweep's faces is up at an angle: its middle, across and up, with the bar there.
@@ -183,8 +183,10 @@ pub fn flat_and_curved(faces: &[Face], group: &Group) -> (Vec<Member>, Vec<Vec<M
 }
 
 impl<'a> Rocked<'a> {
-    /// Of the `members` of a group of `faces`, all their angles counted `back` by so much.
-    pub fn of(tip: &'a Tip, faces: &[Face], members: &[Member], back: f64) -> Rocked<'a> {
+    /// Of the `members` of a group of `faces`, all their angles counted `back` by so much. Of
+    /// mills with `radii` from the narrowest to the widest, whose middles may be anywhere in
+    /// `along` the bar: for its places, as [`super::Over::places`] has them.
+    pub fn of(tip: &'a Tip, faces: &[Face], members: &[Member], back: f64, radii: [f64; 2], along: [f64; 2]) -> Rocked<'a> {
         let (mut facets, mut all) = (Vec::new(), Vec::new());
         let (mut half, mut widest): (f64, f64) = (0.0, 0.0);
         for member in members {
@@ -199,7 +201,7 @@ impl<'a> Rocked<'a> {
                 half = half.max((y[0].max(y[1]).max(y[2]) - y[0].min(y[1]).min(y[2])) / 2.0);
             }
             widest = face.bends.iter().map(|bend| bend.to - bend.from).fold(widest, f64::max);
-            all.extend(places(face).into_iter().map(|(piece, at)| Place { at, angle: counted(piece.angle) }));
+            all.extend(places_of(tip, face, radii, along).into_iter().map(|(piece, place)| Spot { place, angle: counted(piece.angle) }));
         }
         facets.sort_by(|a, b| a.angle.total_cmp(&b.angle));
         let about = |k: usize| {
@@ -209,12 +211,12 @@ impl<'a> Rocked<'a> {
             Tip::new(&triangles)
         };
         let apart = if widest > 0.0 { widest * APART } else { UNKNOWN };
-        Rocked { tip, facets, up: (0..SECTORS).map(about).collect(), half, apart, places: all }
+        Rocked { tip, facets, up: (0..SECTORS).map(about).collect(), half, apart, spots: all }
     }
 
     /// Places all over the faces.
-    pub fn places(&self) -> &[Place] {
-        &self.places
+    pub fn spots(&self) -> &[Spot] {
+        &self.spots
     }
 
     /// How far beside the place that is up the middle of the mill stands.
@@ -233,7 +235,7 @@ impl<'a> Rocked<'a> {
 
     /// Where along the bar the sweeps of a mill go, in order. Of the places `left` by the mills
     /// before it those it comes to; all of the faces with None.
-    pub fn stops(&self, mill: &Rocking, left: Option<&[Place]>) -> Vec<Stop> {
+    pub fn stops(&self, mill: &Rocking, left: Option<&[Spot]>) -> Vec<Stop> {
         let [step, half] = self.level(mill);
         // From where to where sweeps are asked for, and how far apart at the most.
         let mut asked: Vec<([f64; 2], f64)> = Vec::new();
@@ -285,7 +287,7 @@ impl<'a> Rocked<'a> {
         out.sort_by(|a, b| a.along.total_cmp(&b.along).then(b.wall.cmp(&a.wall)));
         out.dedup_by(|a, b| a.along == b.along);
         if let Some(left) = left {
-            out.retain(|stop| left.iter().any(|place| (place.at[0] - stop.along).abs() <= mill.radius + OFF));
+            out.retain(|stop| left.iter().any(|spot| (spot.place.at[0] - stop.along).abs() <= mill.radius + OFF));
         }
         out
     }
@@ -326,14 +328,14 @@ impl<'a> Rocked<'a> {
     /// The sweeps at a place along the bar: one for each stretch of angles in which the faces are
     /// up under the mill and it comes down to them, with its middle `beside` the place that is
     /// up, plus to the back. Of places `left` by the mills before, only about those.
-    pub fn sweeps(&self, mill: &Rocking, along: f64, beside: f64, left: Option<&[Place]>) -> Vec<Sweep> {
+    pub fn sweeps(&self, mill: &Rocking, along: f64, beside: f64, left: Option<&[Spot]>) -> Vec<Sweep> {
         let nodes = self.nodes(along, mill.radius);
         let mut out = Vec::new();
         for (nodes, [from, to]) in self.parted(nodes) {
             let within = match left {
                 None => [from, to],
                 Some(left) => {
-                    let near = left.iter().filter(|place| (place.at[0] - along).abs() <= mill.radius + OFF && (from..=to).contains(&place.angle)).map(|place| place.angle);
+                    let near = left.iter().filter(|spot| (spot.place.at[0] - along).abs() <= mill.radius + OFF && (from..=to).contains(&spot.angle)).map(|spot| spot.angle);
                     let [low, high] = near.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], angle| [low.min(angle), high.max(angle)]);
                     if low > high {
                         continue;
@@ -619,25 +621,28 @@ impl Sweep {
 
     /// How much it leaves of a place, by how far that then is from the mill: of a few angles of
     /// the bar the best, and no longer looked for once it is `enough`.
-    pub fn leaves(&self, place: &Place, enough: f64) -> f64 {
-        let beside = place.at[0] - self.along;
+    pub fn leaves(&self, spot: &Spot, enough: f64) -> f64 {
+        let at = spot.place.at;
+        let beside = at[0] - self.along;
         if beside.abs() > self.radius + STAYS {
             return f64::INFINITY;
         }
         let half = (self.radius * self.radius - beside * beside).max(0.0).sqrt();
         let [from, to] = self.ends();
         // How far across from the mill's middle it is, and how much is left of it.
-        let off = |angle: f64| Turned::to(angle).of(place.at)[1] - self.across(angle);
+        let off = |angle: f64| Turned::to(angle).of(at)[1] - self.across(angle);
         let left = |angle: f64| {
             let aside = (beside.hypot(off(angle)) - self.radius).max(0.0);
-            height_at(&self.way, angle).map_or(f64::INFINITY, |height| aside.hypot((height - Turned::to(angle).of(place.at)[2]).max(0.0)))
+            lowest_at(&self.way, angle).map_or(f64::INFINITY, |height| aside.hypot((height - Turned::to(angle).of(at)[2]).max(0.0)))
         };
-        let own = place.angle.clamp(from, to);
+        let own = spot.angle.clamp(from, to);
         let mut least = left(own);
         if least <= enough {
             return least;
         }
         let mut angles: Vec<f64> = LOOKED.iter().flat_map(|by| [own - by, own + by]).filter(|angle| (from..=to).contains(angle)).chain([own, from, to]).collect();
+        // The mill stood lower at an upright step than just to one side of it.
+        angles.extend(self.way.windows(2).filter(|two| two[0][0] == two[1][0]).map(|two| two[0][0]));
         angles.sort_by(f64::total_cmp);
         for two in angles.windows(2) {
             // Where it comes under the middle of the mill, and where under its rim.

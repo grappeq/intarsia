@@ -128,19 +128,24 @@ export function barFacesOfPart(
 
 /** The face a picked entry is of, by its place in `faces`, as the core would take it; -1 where the part was read otherwise since. */
 export function faceOfPick(faces: readonly BarFace[], picked: PickedFace): number {
-  return faces.findIndex(
-    ({ pick }) =>
-      pick.first === picked.first &&
-      pick.count === picked.count &&
-      Math.abs(pick.area - picked.area) <= AREA[0] + AREA[1] * pick.area &&
-      Math.hypot(...pick.middle.map((v, k) => v - picked.middle[k])) <= MIDDLE,
-  );
+  return faces.findIndex(({ pick }) => stillIs(pick, picked));
 }
 
-/** `picked` with the face added at the end, or taken out where it is in. */
-export function toggledFace(picked: readonly PickedFace[], face: PickedFace): PickedFace[] {
-  const rest = picked.filter((one) => one.first !== face.first);
-  return rest.length === picked.length ? [...picked, face] : rest;
+/** Whether a picked entry is of the face `now`, as the core would take it. */
+const stillIs = (now: PickedFace, picked: PickedFace): boolean =>
+  now.first === picked.first &&
+  now.count === picked.count &&
+  Math.abs(now.area - picked.area) <= AREA[0] + AREA[1] * now.area &&
+  Math.hypot(...now.middle.map((v, k) => v - picked.middle[k])) <= MIDDLE;
+
+/**
+ * `picked` with the face added at the end, or taken out where it is in. Entries that are none of the part's `faces` as it is read
+ * now, those of its file before another version of it, go: the step would be refused for them.
+ */
+export function toggledFace(faces: readonly BarFace[], picked: readonly PickedFace[], face: PickedFace): PickedFace[] {
+  const still = picked.filter((one) => faceOfPick(faces, one) >= 0);
+  const rest = still.filter((one) => !stillIs(face, one));
+  return rest.length < still.length ? rest : [...rest, face];
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -185,6 +190,12 @@ export interface FacePicking {
   why: string | null;
   picked: readonly PickedFace[];
 }
+
+/**
+ * Whether what holds the bar takes the pointer from the part: only while it is drawn, and only where it is the nearer. The distances
+ * are from the eye; `holding` is undefined where the pointer is on no part of the holding.
+ */
+export const holdingInFront = (drawn: boolean, holding: number | undefined, part: number): boolean => drawn && holding !== undefined && holding < part;
 
 /**
  * What is under the pointer while faces are picked: a face by its place in `faces`, why nothing is picked there, or null off the

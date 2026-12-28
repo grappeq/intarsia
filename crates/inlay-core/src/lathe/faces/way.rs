@@ -10,6 +10,7 @@
 //!   where nothing or something far under it holds the mill, it goes straight on from edge to
 //!   edge and not into the hole.
 
+use super::foot::{feet, Mills, MAY_STAY};
 use super::groups::Member;
 use super::look::{turned_by, Piece};
 use super::reached::{places, OFF, STAYS};
@@ -36,6 +37,21 @@ pub type Way = Vec<[f64; 2]>;
 pub struct Over<'a> {
     tip: &'a Tip,
     faces: &'a [Face],
+}
+
+/// A place of a face that the ways are held against, and how much of it may stay, mm: at the
+/// foot of a wall less than elsewhere, for more stays beside such a place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub at: P3,
+    pub may: f64,
+}
+
+/// The places of a face as [`Over::places`] has them, each with the triangle it is on.
+pub(super) fn places_of<'a>(tip: &Tip, face: &'a Face, [narrowest, widest]: [f64; 2], along: [f64; 2]) -> Vec<(&'a Piece, Place)> {
+    let mut out: Vec<_> = places(face).into_iter().map(|(piece, at)| (piece, Place { at, may: STAYS })).collect();
+    out.extend(feet(tip, face, Mills { narrowest, widest, along }).into_iter().map(|(piece, at)| (piece, Place { at, may: MAY_STAY })));
+    out
 }
 
 /// A line that was cut: where the mill went.
@@ -70,6 +86,14 @@ pub fn height_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
     Some(a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0])))
 }
 
+/// How low a way is at `x` along the bar, the lower of the two at a step: the mill stood there.
+/// None off its ends.
+pub(super) fn lowest_at(way: &[[f64; 2]], x: f64) -> Option<f64> {
+    let after = way.partition_point(|p| p[0] < x - SAME);
+    let here = way[after..].iter().take_while(|p| p[0] <= x + SAME).map(|p| p[1]).reduce(f64::min);
+    here.or_else(|| height_at(way, x))
+}
+
 /// One line as it is asked.
 struct Asked<'a> {
     over: &'a Over<'a>,
@@ -87,14 +111,16 @@ impl<'a> Over<'a> {
         Over { tip, faces }
     }
 
-    /// Places all over some of the faces.
-    pub fn places_of(&self, members: &[Member]) -> Vec<P3> {
-        members.iter().flat_map(|member| places(&self.faces[member.face])).map(|(_, p)| p).collect()
+    /// Places all over the faces, for [`Cut::leaves`], and closer together at the foot of what
+    /// stands beside them: of mills from the narrowest of `radii` to the widest, whose middles
+    /// may be anywhere in `along` the bar.
+    pub fn places(&self, radii: [f64; 2], along: [f64; 2]) -> Vec<Place> {
+        self.faces.iter().flat_map(|face| places_of(self.tip, face, radii, along)).map(|(_, place)| place).collect()
     }
 
-    /// Places all over the faces, for [`Cut::leaves`].
-    pub fn places(&self) -> Vec<P3> {
-        self.faces.iter().flat_map(places).map(|(_, p)| p).collect()
+    /// The same of some of the faces.
+    pub fn places_of(&self, members: &[Member], radii: [f64; 2], along: [f64; 2]) -> Vec<Place> {
+        members.iter().flat_map(|member| places_of(self.tip, &self.faces[member.face], radii, along)).map(|(_, place)| place).collect()
     }
 
     /// The ways of a mill of `radius` with its middle `across` the bar, turned to `angle`,
@@ -295,29 +321,31 @@ impl Asked<'_> {
 
 impl Cut {
     /// How much it leaves of a place of a face, by how far that then is from the mill: of a few
-    /// places of the mill along the line the best.
+    /// places of the mill along the line the best, and of those at which the way bends or goes
+    /// up or down a step, just off a wall.
     pub fn leaves(&self, p: P3) -> f64 {
-        self.leaves_turned(Turned::to(self.angle).of(p))
+        self.leaves_turned(Turned::to(self.angle).of(p), f64::INFINITY)
     }
 
-    /// Those of `places` that it leaves more of than counts as reached.
-    pub fn left_of(&self, places: &[P3]) -> Vec<P3> {
+    /// Those of `places` that it leaves more of than may stay.
+    pub fn left_of(&self, places: &[Place]) -> Vec<Place> {
         let turned = Turned::to(self.angle);
-        places.iter().filter(|p| self.leaves_turned(turned.of(**p)) > STAYS).copied().collect()
+        places.iter().filter(|p| self.leaves_turned(turned.of(p.at), STAYS) > p.may).copied().collect()
     }
 
     /// Where along the bar the mill has to go for those of `places` it comes to: from the first
     /// to the last, and past them by its radius. None where it comes to none.
-    pub fn wanted(&self, places: &[P3]) -> Option<[f64; 2]> {
+    pub fn wanted(&self, places: &[Place]) -> Option<[f64; 2]> {
         let turned = Turned::to(self.angle);
-        let come_to = places.iter().filter(|p| self.leaves_turned(turned.of(**p)) <= STAYS).map(|p| p[0]);
+        let come_to = places.iter().filter(|p| self.leaves_turned(turned.of(p.at), STAYS) <= p.may).map(|p| p.at[0]);
         let [low, high] = come_to.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], x| [low.min(x), high.max(x)]);
         (low <= high).then_some([low - self.radius - OFF, high + self.radius + OFF])
     }
 
-    fn leaves_turned(&self, at: P3) -> f64 {
+    /// What it leaves of a place it goes by no further than `beside` the mill, the bar turned.
+    fn leaves_turned(&self, at: P3, beside: f64) -> f64 {
         let aside = (at[1] - self.across).abs();
-        if aside > self.radius + STAYS {
+        if aside > self.radius + beside {
             return f64::INFINITY;
         }
         let half = (self.radius * self.radius - aside * aside).max(0.0).sqrt();
@@ -326,8 +354,14 @@ impl Cut {
         let by = |by: f64| {
             let x = (at[0] + by).clamp(first, last);
             let beside = (aside.hypot(x - at[0]) - self.radius).max(0.0);
-            height_at(&self.way, x).map_or(f64::INFINITY, |height| beside.hypot((height - at[2]).max(0.0)))
+            lowest_at(&self.way, x).map_or(f64::INFINITY, |height| beside.hypot((height - at[2]).max(0.0)))
         };
-        [0.0, half, -half, half + OFF, -half - OFF, half / 2.0, -half / 2.0].into_iter().map(by).fold(f64::INFINITY, f64::min)
+        let least = [0.0, half, -half, half + OFF, -half - OFF, half / 2.0, -half / 2.0].into_iter().map(by).fold(f64::INFINITY, f64::min);
+        if least <= OFF {
+            return least;
+        }
+        let near = |x: f64| self.way.partition_point(|p| p[0] < x);
+        let bends = &self.way[near(at[0] - 2.0 * self.radius)..near(at[0] + 2.0 * self.radius)];
+        bends.iter().map(|p| by(p[0] - at[0])).fold(least, f64::min)
     }
 }

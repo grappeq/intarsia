@@ -1,6 +1,6 @@
 // One command for every check. `npm run check` (quick), `npm run check -- --full` (what CI
-// runs), `npm run check -- --guard` (only the guards: scratch files, file sizes and imports from outside web/). See check-lib.mjs for the
-// parts that are tested.
+// runs), `npm run check -- --guard` (only the guards: scratch files, file sizes, imports from outside web/
+// and the docs' heads and links). See check-lib.mjs for the parts that are tested.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitPaths, guardReport, isMeasured, inputsFingerprint, lanesFor, measureFile, parseArgs, readExceptions, runLanes, scratchFiles, sizeFindings, sizeReport, staleWasmNote, summary, wasmUpToDate } from "./check-lib.mjs";
 import { outsideImports, outsideReport } from "./outside-imports.mjs";
+import { docFaults, headsReport } from "./doc-heads.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -58,7 +59,15 @@ function runOutsideGuard() {
   return !result.error && result.found.length === 0;
 }
 
-const GUARDS = { scratch: runScratchGuard, size: runSizeGuard, outside: runOutsideGuard };
+function runHeadsGuard() {
+  const paths = listFiles();
+  if (!paths) return false;
+  const faults = docFaults(paths, (path) => readFileSync(join(root, path), "utf8"));
+  console.log(headsReport(faults));
+  return faults.length === 0;
+}
+
+const GUARDS = { scratch: runScratchGuard, size: runSizeGuard, outside: runOutsideGuard, heads: runHeadsGuard };
 
 // The newest change time among the files under `dir`, or null when there are none.
 function newestIn(dir) {

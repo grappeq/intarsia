@@ -22,8 +22,9 @@
 //!   what it leaves of them ([`Cut::leaves`]).
 //! - [`Rocked`]: the sweeps over curved faces round the bar, at one place along it after
 //!   another, and what each leaves ([`Sweep::leaves`]).
-//! - [`unreached`]: what of a face stays however the lines go.
+//! - [`most_unreached`]: what of a face stays however the lines go.
 
+mod foot;
 mod groups;
 mod lines;
 mod look;
@@ -38,10 +39,10 @@ pub use groups::{groups, Group, Member};
 pub use lines::{lines, Line, Mill};
 pub use look::{Face, Span};
 pub use picked::{Faces, Moves, Picked};
-pub use reached::{unreached, Left, STAYS};
-pub use sweep::{flat_and_curved, Place, Rocked, Rocking, Stop, Sweep};
+pub use reached::{most_unreached, reaches, Left, STAYS};
+pub use sweep::{flat_and_curved, Rocked, Rocking, Spot, Stop, Sweep};
 pub use tip::{Stand, Tip};
-pub use way::{height_at, Cut, Over, Way};
+pub use way::{height_at, Cut, Over, Place, Way};
 
 use crate::toolpath::P3;
 

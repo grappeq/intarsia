@@ -19,13 +19,12 @@
 use super::super::super::turned_path::TurnedPath;
 use super::super::super::turning_file::{Made, Turned};
 use super::super::super::turning_tasks::Lathe;
-use super::along::{finished, Goes as What, Job, OneMill, Rows, Tally, CLOSE_ROUGH, NONE};
+use super::along::{finished, reach, Goes as What, Job, OneMill, Rows, Tally, CLOSE_ROUGH, NONE};
 use super::depths::{most_over, places, Goes, Into, Line};
 use super::stock::{At, Standing};
 use super::OnFaces;
-use crate::lathe::faces::{flat_and_curved, height_at, Cut, Group, Place, Rocked, Rocking, Stop, Sweep, STAYS};
+use crate::lathe::faces::{flat_and_curved, height_at, Cut, Group, Place, Rocked, Rocking, Spot, Stop, Sweep, STAYS};
 use crate::project::Project;
-use crate::toolpath::P3;
 
 /// Of the ridge: how much a sweep may be over the part for being straight between its places,
 /// as a share and mm at the most, and how much of it is kept for the rounding of its numbers,
@@ -47,15 +46,17 @@ struct Swept<'a> {
     flat: Group,
     curved: Vec<Curved<'a>>,
     /// The places of the flat ones that the mills so far left.
-    left: Vec<P3>,
+    left: Vec<Place>,
 }
 
 struct Curved<'a> {
     faces: Rocked<'a>,
     /// The same as a group, for lines along the bar.
     group: Group,
-    /// The places the mills so far left.
-    left: Vec<Place>,
+    /// The places the mills so far left higher than the ridge, for the next to cut.
+    left: Vec<Spot>,
+    /// Those of which they left more than may stay: what is said at the end.
+    stay: Vec<Spot>,
 }
 
 /// Makes the moves of step `index` on the faces of `on`, with the `mills` of its rows.
@@ -65,7 +66,7 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
     let mut bar = Standing::of(project, &mills)?;
     let mut path = turned.path(f64::INFINITY)?;
     let mut tally = Tally::of(on.groups.len(), warnings, notes);
-    let mut groups: Vec<Swept> = on.groups.iter().map(|group| swept(on, group)).collect();
+    let mut groups: Vec<Swept> = on.groups.iter().map(|group| swept(&job, group, reach(&mills, on))).collect();
     // Every line and sweep of the finish.
     let (mut cuts, mut sweeps): (Vec<Cut>, Vec<Sweep>) = (Vec::new(), Vec::new());
     let mut along_too = groups.iter().any(|group| group.flat.faces.iter().any(|member| on.faces[member.face].span.is_some_and(|span| span.turns > 0.0)));
@@ -84,18 +85,21 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
             }
             for curved in group.curved.iter_mut().rev() {
                 let swept = go.finish(curved, first);
-                let stands = |place: &Place, enough: f64| swept.iter().all(|sweep| sweep.leaves(place, enough) > enough);
-                let still: Vec<Place> = curved.left.iter().filter(|place| stands(place, task.ridge)).copied().collect();
+                let stands = |spot: &Spot, enough: f64| swept.iter().all(|sweep| sweep.leaves(spot, enough) > enough);
+                // The foot of a wall is no matter of the ridge.
+                let asked = |spot: &Spot| if spot.place.may < STAYS { spot.place.may } else { task.ridge };
+                let still: Vec<Spot> = curved.left.iter().filter(|spot| stands(spot, asked(spot))).copied().collect();
+                curved.stay.retain(|spot| stands(spot, spot.place.may));
                 sweeps.extend(swept.iter().cloned());
                 if !last {
                     curved.left = still;
                     continue;
                 }
-                // What stands higher than the ridge is cut along the bar by the last mill: those
+                // What stands higher than that is cut along the bar by the last mill: those
                 // before it leave it to the next, whose sweeps may come to it.
-                let lines = go.lines(&curved.group, What::Finish, &still.iter().map(|place| place.at).collect::<Vec<_>>(), false);
+                let lines = go.lines(&curved.group, What::Finish, &still.iter().map(|spot| spot.place).collect::<Vec<_>>(), false);
                 along_too |= !lines.is_empty();
-                curved.left = still.into_iter().filter(|place| stands(place, STAYS) && lines.iter().all(|cut| cut.leaves(place.at) > STAYS)).collect();
+                curved.stay.retain(|spot| lines.iter().all(|cut| cut.leaves(spot.place.at) > spot.place.may));
                 done.extend(lines);
             }
             cuts.extend(done);
@@ -105,23 +109,24 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
     if along_too {
         tally.notes.push(ALONG_TOO.to_string());
     }
-    let left: Vec<Place> = groups.iter().flat_map(|group| group.left.iter().map(|at| Place { at: *at, angle: 0.0 }).chain(group.curved.iter().flat_map(|one| one.left.clone()))).collect();
-    let least = |place: &Place| cuts.iter().map(|cut| cut.leaves(place.at)).chain(sweeps.iter().map(|sweep| sweep.leaves(place, 0.0))).fold(f64::INFINITY, f64::min);
-    let stays: Vec<(f64, P3)> = left.iter().map(|place| (least(place), place.at)).collect();
+    let left: Vec<Spot> = groups.iter().flat_map(|group| group.left.iter().map(|place| Spot { place: *place, angle: 0.0 }).chain(group.curved.iter().flat_map(|one| one.stay.clone()))).collect();
+    let least = |spot: &Spot| cuts.iter().map(|cut| cut.leaves(spot.place.at)).chain(sweeps.iter().map(|sweep| sweep.leaves(spot, 0.0))).fold(f64::INFINITY, f64::min);
+    let stays = left.iter().map(|spot| (least(spot), spot.place)).collect();
     finished(path, tally, stays, on)
 }
 
 /// A group parted into what is cut along the bar and what is swept.
-fn swept<'a>(on: &'a OnFaces, group: &Group) -> Swept<'a> {
+fn swept<'a>(job: &Job<'a>, group: &Group, (radii, along): ([f64; 2], [f64; 2])) -> Swept<'a> {
+    let on = job.on;
     let (flat, curved) = flat_and_curved(&on.faces, group);
     let of = |faces| Group { faces, ..group.clone() };
     let curved = curved.into_iter().map(|members| {
-        let faces = Rocked::of(&on.tip, &on.faces, &members, Job::back(group));
-        let left = faces.places().to_vec();
-        Curved { faces, group: of(members), left }
+        let faces = Rocked::of(&on.tip, &on.faces, &members, Job::back(group), radii, along);
+        let left = faces.spots().to_vec();
+        Curved { faces, group: of(members), stay: left.clone(), left }
     });
     let curved = curved.collect();
-    let left = crate::lathe::faces::Over::new(&on.tip, &on.faces).places_of(&flat);
+    let left = job.over.places_of(&flat, radii, along);
     Swept { flat: of(flat), curved, left }
 }
 
@@ -139,7 +144,7 @@ struct Go<'a, 'b> {
 
 impl Go<'_, '_> {
     /// Cuts the lines along the bar over a group, and gives those of the finish.
-    fn lines(&mut self, group: &Group, goes: What, left: &[P3], first: bool) -> Vec<Cut> {
+    fn lines(&mut self, group: &Group, goes: What, left: &[Place], first: bool) -> Vec<Cut> {
         if group.faces.is_empty() {
             return Vec::new();
         }
@@ -214,7 +219,7 @@ impl Go<'_, '_> {
 
     /// The sweeps of the finish at a stop, the `at`th: there with the bar turning on and back
     /// with it turning back.
-    fn at_a_stop(&self, curved: &Curved, rocking: &Rocking, stop: &Stop, at: usize, left: Option<&[Place]>) -> Vec<Sweep> {
+    fn at_a_stop(&self, curved: &Curved, rocking: &Rocking, stop: &Stop, at: usize, left: Option<&[Spot]>) -> Vec<Sweep> {
         // Turned on, what is up goes to the front.
         let beside = curved.faces.beside(rocking.radius) * if stop.over_it() { 0.0 } else if at % 2 == 0 { -1.0 } else { 1.0 };
         curved.faces.sweeps(rocking, stop.along, beside, left)

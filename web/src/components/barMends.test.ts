@@ -78,7 +78,7 @@ describe("making the stock large enough", () => {
   });
 });
 
-const HELD = "Not given out: a cut while the bar turns has not been tried on this machine.";
+const HELD = "None of its steps finds anything to cut: there is no file to run.";
 const preview = (built: Partial<Built>) => ({ built: { fileName: "Bar-01.cnc", stats: { perTool: [] }, ...built }, problems: [] }) as unknown as RunSource["parts"]["pocket"];
 const step = { id: "d", name: "Drill 1", material: "hardwood", regionIds: [], task: { type: "drill", toolId: null, depth: null } } as unknown as Project["steps"][number];
 

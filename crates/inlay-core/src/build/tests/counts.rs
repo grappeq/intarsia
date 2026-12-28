@@ -18,8 +18,6 @@ use crate::timeline::{timeline_given, Cache, Timeline};
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Way {
     Sound,
-    /// Nothing is wrong with it but that the lock holds it back, where it holds any.
-    HeldBack,
     Suppressed,
     /// No mill.
     BeforeItsMoves,
@@ -32,7 +30,7 @@ enum Way {
 
 impl Way {
     fn counts(self) -> bool {
-        matches!(self, Way::Sound | Way::HeldBack)
+        self == Way::Sound
     }
 
     /// Whether the stock is cut with it.
@@ -79,10 +77,6 @@ impl Way {
         }
         let went = &t.steps[index];
         assert_eq!((counts_as_cut(went), in_the_stock(went)), (self.counts(), self.cuts_the_stock()), "{:?} {:?}", went.errors, went.problems);
-        if self == Way::HeldBack && !crate::axis::TURNING_CUTS_GIVEN_OUT {
-            let built = went.part.as_deref().unwrap().as_ref().unwrap();
-            assert!(crate::axis::not_given_out(&built.gcode).is_some());
-        }
         t
     }
 
@@ -200,7 +194,6 @@ macro_rules! each_way {
 
 each_way! {
     sound: Sound,
-    held_back: HeldBack,
     suppressed: Suppressed,
     refused_before_its_moves: BeforeItsMoves,
     refused_by_its_moves: ByItsMoves,

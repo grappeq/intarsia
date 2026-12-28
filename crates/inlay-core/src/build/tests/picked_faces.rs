@@ -16,6 +16,7 @@ use crate::lathe::tests::shapes::turned;
 use crate::model::{fixtures::moved, Model, Triangle};
 use crate::parts::placed;
 use crate::project::{project_from_file_json, project_to_file_json, PlacedModel, Up};
+use crate::timeline::{export_given, Cache};
 use crate::turn::unreached::unreached;
 
 /// How far from the origin of its file the hexagon is drawn, and so how far to place it back.
@@ -309,6 +310,20 @@ fn it_is_told_of_the_neck_and_the_stem_of_its_own_part() {
     let Task::Lathe(task) = &mut scene.p.steps[1].task else { unreachable!() };
     task.faces = Some(Faces::default());
     assert_eq!(said(&scene), [cuts("into", "turned", "2"), into("turned", THICK)]);
+}
+
+/// It turns the bar as any profile does: a file that has a step below it and not it says so.
+#[test]
+fn a_file_without_it_says_so_of_the_steps_below() {
+    let scene = holed_at(round_with(true, hole_of(1.0)), [40.0, 7.0]);
+    let saved = |ids: &[&str]| {
+        let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        export_given(&scene.p, &ids, &mut Cache::default(), &scene.parts).unwrap()
+    };
+    let line = "\"turned\" above is not in this file, and this step was checked as if it had been cut. Run its file first.";
+    let said = |file: &Built| file.warnings.iter().filter(|warning| warning.contains("is not in this file")).cloned().collect::<Vec<_>>();
+    assert_eq!(said(&saved(&["x"])), [format!("x: {line}")]);
+    assert_eq!(said(&saved(&["turned", "x"])), [""; 0]);
 }
 
 /// It hangs on no parting off below it, as one all round does for what its neck covers.

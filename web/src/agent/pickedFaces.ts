@@ -1,6 +1,6 @@
 // What an agent's commands know of a lathe profile on picked faces: the list of a part's faces (`model_faces`), `task.faces` by
 // their ids in step_add and step_update, and the ids read back. A face's id is its place in the list; what the step keeps of it is
-// the page's (`barFacesOfPart`), and an agent never gives it. The switch, the ridge and "Add all alike" are the panel's own.
+// the page's (`barFacesOfPart`), and an agent never gives it. The switch, the ridge and adding those alike are the panel's own.
 
 import type { LatheFaces, LatheStep, PlacedModel, Project, Step } from "../core/types";
 import { lastPicked, withAllAlike } from "../model/alikeFaces";
@@ -36,6 +36,9 @@ async function read(project: Project, model: PlacedModel): Promise<Read | { why:
   }
 }
 
+/** An angle from 0 to 360, a hair under 0 as 0: beside it on both sides are triangles that look the same way. */
+const withinATurn = (angle: number): number => (angle < 0 ? (angle > -0.01 ? 0 : angle + 360) : angle);
+
 /**
  * Which way a run of triangles looks, about the bar's axis, degrees: 0 up, 90 towards +Y, as the core counts it. One angle of a
  * flat face, from where to where of a curved one (going up in angle), "all round", or null where it looks along the bar.
@@ -48,15 +51,19 @@ export function looks(mesh: Float32Array, first: number, count: number): { at: n
     const v = [mesh[t + 6] - mesh[t], mesh[t + 7] - mesh[t + 1], mesh[t + 8] - mesh[t + 2]];
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const long = Math.hypot(n[0], n[1], n[2]);
-    if (long > 1e-12 && Math.hypot(n[1], n[2]) >= 0.0174 * long) angles.push(((Math.atan2(n[1], n[2]) * 180) / Math.PI + 360) % 360);
+    if (long > 1e-12 && Math.hypot(n[1], n[2]) >= 0.0174 * long) angles.push(withinATurn((Math.atan2(n[1], n[2]) * 180) / Math.PI));
   }
   if (angles.length === 0) return null;
   angles.sort((a, b) => a - b);
+  const apart = angles.filter((angle, i) => i === 0 || angle - angles[i - 1] > 0.01);
   // The face goes the other way round from the widest gap between its angles.
-  let [gap, after] = [360 - angles[angles.length - 1] + angles[0], 0];
-  for (let i = 1; i < angles.length; i++) if (angles[i] - angles[i - 1] > gap) [gap, after] = [angles[i] - angles[i - 1], i];
-  if (gap <= 20) return "all round";
-  const from = angles[after];
+  const gaps = apart.map((angle, i) => (i > 0 ? angle - apart[i - 1] : 360 - apart[apart.length - 1] + angle));
+  const after = gaps.reduce((widest, gap, i) => (gap > gaps[widest] ? i : widest), 0);
+  const gap = gaps[after];
+  // All round where that is no wider than those beside it, as the core takes it (`span_of`).
+  const beside = (gaps[(after + 1) % gaps.length] + gaps[(after + gaps.length - 1) % gaps.length]) / 2;
+  if (gaps.length > 2 && gap <= 1.5 * beside) return "all round";
+  const from = apart[after];
   const turns = 360 - gap;
   return turns <= 0.05 ? { at: r1(from) % 360 } : { from: r1(from) % 360, to: r1((from + turns) % 360) };
 }

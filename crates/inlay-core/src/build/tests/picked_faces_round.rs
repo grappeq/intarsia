@@ -18,11 +18,11 @@ use crate::model::Triangle;
 use crate::toolpath::Move;
 
 /// A round section of `radius` in so many sides, a face all round.
-fn round(radius: f64, sides: usize) -> Section {
+pub(super) fn round(radius: f64, sides: usize) -> Section {
     ((0..sides).map(|i| way(360.0 * i as f64 / sides as f64).map(|v| v * radius)).collect(), vec![sides])
 }
 
-fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, change: impl Fn(&mut Lathe)) -> Scene {
+pub(super) fn scene(part: &Shape3, picked: &[[usize; 2]], shape: BarShape, thick: f64, change: impl Fn(&mut Lathe)) -> Scene {
     let mut scene = along_the_bar(part, picked, shape, thick, change);
     faces_of(&mut scene).moves = Moves::Round;
     scene
@@ -32,15 +32,15 @@ fn triangles_of(part: &Shape3, picked: &[[usize; 2]]) -> Vec<Triangle> {
     in_the_bar(&picked.iter().flat_map(|[band, side]| part.triangles[part.faces[*band][*side].clone()].to_vec()).collect::<Vec<_>>())
 }
 
-fn tools_of(file: &Built) -> HashMap<u32, Tool> {
+pub(super) fn tools_of(file: &Built) -> HashMap<u32, Tool> {
     file.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect()
 }
 
-fn cuts_of(scene: &Scene, file: &Built) -> Vec<RoundMove> {
+pub(super) fn cuts_of(scene: &Scene, file: &Built) -> Vec<RoundMove> {
     moves_of(&scene.p, file, module_of(&scene.p).a_sign).into_iter().filter(|m| !m.rapid).collect()
 }
 
-fn turns(m: &RoundMove) -> bool {
+pub(super) fn turns(m: &RoundMove) -> bool {
     m.stroke.turned[0] != m.stroke.turned[1]
 }
 
@@ -83,11 +83,11 @@ fn judged(cuts: &[RoundMove], tools: &HashMap<u32, Tool>, all: &[Triangle], face
 
 /// Holds the file against everything it is to be, `ridge` the most left on the faces, and
 /// gives it with the bar as it leaves it. The flat ones of the faces are `flat`.
-fn hold(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], flat: &[[usize; 2]], ridge: f64) -> (Built, Around) {
+pub(super) fn hold(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], flat: &[[usize; 2]], ridge: f64) -> (Built, Around) {
     hold_beside(scene, part, picked, flat, ridge, 0.003)
 }
 
-fn hold_beside(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], flat: &[[usize; 2]], ridge: f64, beside: f64) -> (Built, Around) {
+pub(super) fn hold_beside(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], flat: &[[usize; 2]], ridge: f64, beside: f64) -> (Built, Around) {
     let file = whole(scene, "x");
     let index = scene.p.steps.iter().position(|step| step.id == "x").unwrap();
     let zero = InFile::of(&scene.p).unwrap().unwrap().zero(crate::turn::lyings(&scene.p)[index].size_in(&scene.p));
@@ -143,7 +143,7 @@ fn hold_beside(scene: &Scene, part: &Shape3, picked: &[[usize; 2]], flat: &[[usi
 
 /// The most a cut takes off at once, up from the mill's underside, and the most one straight
 /// down does, but for a sliver under its rim.
-fn at_once(scene: &Scene, file: &Built) -> [f64; 2] {
+pub(super) fn at_once(scene: &Scene, file: &Built) -> [f64; 2] {
     let tools = tools_of(file);
     let mut stock = uncut(scene, 0.2);
     let mut most = [0.0f64; 2];

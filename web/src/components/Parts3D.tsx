@@ -17,7 +17,7 @@ import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
-import { axisCaption, boxDistance, slantDrawn } from "../model/axisView";
+import { axisCaption, boxDistance, boxWith, fitBox, slantDrawn } from "../model/axisView";
 import { barHolding, plainRoundBar } from "../model/barHolding";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { useJawsOnBar } from "../state/useJawsOnBar";
@@ -28,14 +28,15 @@ import { barOutline } from "./barOutline";
 import { buildRoundStock } from "./roundStock";
 import { usePickView } from "../state/pickingNow";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
-import { cameraPlan, copyCamera, directionOf, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
+import { cameraPlan, copyCamera, directionOf, fittedToBox, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { partName } from "../model/scaledPart";
 import { useUnreachedMark } from "../state/unreachedMark";
+import { chucksView } from "../state/chucksView";
 import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
 import { bringAsk } from "../state/bringAsk";
-import { faceHit, faceLooks, toggledFace, type FacePicking } from "../model/latheFaces";
+import { faceHit, faceLooks, holdingInFront, toggledFace, type FacePicking } from "../model/latheFaces";
 import { useBarFaces } from "../model/useBarFaces";
 import { MODES, useModes } from "./modes";
 import type { ModeNow } from "./modes/mode";
@@ -230,9 +231,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
     facePicking,
     toggleFace: (face) => {
-      const pick = barFaces.faces?.[face]?.pick;
-      if (!onFaces || !pick) return;
-      dispatch({ type: "updateStep", id: onFaces.id, update: (j) => (j.task.type === "lathe" && j.task.faces ? { ...j, task: { ...j.task, faces: { ...j.task.faces, picked: toggledFace(j.task.faces.picked, pick) } } } : j) });
+      const faces = barFaces.faces;
+      const pick = faces?.[face]?.pick;
+      if (!onFaces || !faces || !pick) return;
+      dispatch({ type: "updateStep", id: onFaces.id, update: (j) => (j.task.type === "lathe" && j.task.faces ? { ...j, task: { ...j.task, faces: { ...j.task.faces, picked: toggledFace(faces, j.task.faces.picked, pick) } } } : j) });
     },
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what a mode works on, is
@@ -500,27 +502,23 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     }
     const hung = holding ? clearances.hang({ into: holding.layer, el, render: () => render() }) : null;
     const names = axis ? addAxisLabels(el, axis.labels.map((label) => ({ ...label, at: [label.at[0], label.at[1], label.at[2] + thickness] }))) : null;
-    const unfollow = holding && followChucks(holding.holding, names, () => render());
 
-    // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar.
+    // All of it in view: the stock, a part that reaches out of it, sideways or above, and what holds a bar while that is shown. The
+    // light and the camera's near and far are made with it counted either way, so that nothing is clipped when it is switched on.
     const [low, high] = partsBox([width, depth, thickness], shown.current);
-    if (axis) {
-      const { centre: c, size } = axis.box;
-      const middle = [c[0], c[1], c[2] + thickness];
-      for (let i = 0; i < 3; i++) {
-        low[i] = Math.min(low[i], middle[i] - size[i] / 2);
-        high[i] = Math.max(high[i], middle[i] + size[i] / 2);
-      }
-    }
-    const centre = new THREE.Vector3((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
-    const spans: [number, number, number] = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+    const viewed = (chucks: boolean) => boxWith(low, high, axis ? fitBox(axis, chucks) : { centre: [width / 2, depth / 2, -thickness / 2], size: [width, depth, thickness] }, thickness);
+    const barAlone = () => !!axis && !chucksView.get();
+    let fit = viewed(!barAlone());
+    const whole = viewed(true);
+    const centre = new THREE.Vector3(...whole.centre);
+    const spans = whole.size;
     const reach = Math.max(...spans, 1e-3);
     sun.position.set(centre.x - reach, centre.y - reach * 0.6, centre.z + reach * 1.2);
     const camera = new THREE.PerspectiveCamera(35, 1, reach / 100, reach * 40);
     camera.up.set(0, 0, 1);
     const controls = new OrbitControls(camera, renderer.domElement);
     // With a turn open the camera looks at the stock's own centre, whichever way it lies; otherwise at the middle of all that is in view.
-    const aim = turnOpen && !axis ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : centre;
+    const aim = turnOpen && !axis ? new THREE.Vector3(...stockCentre([width, depth, thickness])) : new THREE.Vector3(...fit.centre);
     controls.target.copy(aim);
     let userMoved = false;
     controls.addEventListener("start", () => (userMoved = true));
@@ -531,6 +529,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     let refitDir: THREE.Vector3 | null = null;
     // Set where the camera is fitted anew for another lie: what it is fitted to is then the camera kept.
     let refitKept = false;
+    // Set where "Show chucks" was switched since the camera was kept.
+    let switched = false;
     if (turnOpen) {
       if (!turnNow.saved) {
         turnNow.saved = copyCamera(keepCamera);
@@ -553,12 +553,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
           delete keepCamera.position;
           delete keepCamera.target;
           delete keepCamera.lie;
+          delete keepCamera.bar;
           Object.assign(keepCamera, turnNow.saved);
         }
         turnNow.saved = null;
         turnNow.now = null;
       }
-      const plan = cameraPlan(keepCamera, lie);
+      const plan = cameraPlan(keepCamera, lie, axis ? barAlone() : undefined);
       if (plan.kind === "keep") {
         camera.position.set(...plan.position);
         controls.target.set(...plan.target);
@@ -567,6 +568,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       } else if (plan.kind === "refit") {
         refitDir = new THREE.Vector3(...plan.direction);
         refitKept = true;
+        switched = !!plan.switched;
       }
     }
     const markCamera = () => {
@@ -582,7 +584,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     controls.addEventListener("change", () => {
       markCamera();
       if (keepCamera && userMoved && !turnOpen) {
-        keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
+        keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
       }
       render();
     });
@@ -635,7 +637,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     // What is under the pointer.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3 } => {
+    const look = (e: { clientX: number; clientY: number }): { part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3; far?: number } => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return { part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
@@ -648,7 +650,16 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const reach = hit ? rimReachAt(depth, camera.fov, rect.height, raycaster.ray.direction.z) : undefined;
       // Where the face looks out: the way its triangle faces, turned toward the eye that saw it, since its winding is not trusted.
       const out = hit?.face ? hit.face.normal.clone().multiplyScalar(hit.face.normal.dot(raycaster.ray.direction) > 0 ? -1 : 1) : undefined;
-      return { part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
+      return { part, triangle: hit?.faceIndex ?? -1, far: hit?.distance, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
+    };
+    // The face under the pointer while faces are picked. A chuck, a jaw or the tailstock drawn in front of the part takes the pointer:
+    // then it is none, as off the part. Asked right after `look`, which leaves `raycaster` where the pointer is.
+    const faceUnder = (picking: FacePicking, { part, triangle, far }: ReturnType<typeof look>) => {
+      if (holding && far !== undefined) {
+        const inFront = raycaster.intersectObject(holding.holding, true).find((hit) => (hit.object as THREE.Mesh).isMesh);
+        if (holdingInFront(holding.holding.visible, inFront?.distance, far)) return null;
+      }
+      return faceHit(picking, part, triangle);
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
     let pointedHere = false;
@@ -661,11 +672,12 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     const hover = (e: PointerEvent) => {
       if (spins.some((spin) => spin.hover(e))) return;
-      const { part, triangle, at, reach } = look(e);
+      const seen = look(e);
+      const { part, triangle, at, reach } = seen;
       const canvas = renderer.domElement;
       const now = live.current;
       if (now.facePicking) {
-        const found = faceHit(now.facePicking, part, triangle);
+        const found = faceUnder(now.facePicking, seen);
         point(null);
         lightFace(found && "face" in found ? found.face : -1);
         canvas.style.cursor = found ? ("face" in found ? "pointer" : "not-allowed") : "";
@@ -768,14 +780,15 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       }
       // A click while a mode picks something, such as a face to sit on, is the mode's.
       if (!ended || tookClick(e) || spins.some((spin) => spin.picking())) return;
-      const { part, triangle, at, reach, normal } = look(e);
+      const seen = look(e);
+      const { part, triangle, at, reach, normal } = seen;
       if (live.current.bringing()) {
         if (!ended.moved && part !== null && normal) live.current.bringFace(normal);
         return;
       }
       const now = live.current;
       if (now.facePicking) {
-        const found = faceHit(now.facePicking, part, triangle);
+        const found = faceUnder(now.facePicking, seen);
         if (ended.moved || !found) return;
         if ("face" in found) now.toggleFace(found.face);
         else say(e, found.reason);
@@ -868,18 +881,43 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       };
     }
 
+    // "Show chucks" switched: what it now shows, from the side the camera is on. `carried` is a turn's move of it all.
+    const place = (from: [number, number, number]) => {
+      const to = fittedToBox(from, fit, camera.fov, camera.aspect);
+      controls.target.set(...to.target).add(new THREE.Vector3(...carried));
+      camera.position.set(...to.position).add(new THREE.Vector3(...carried));
+      controls.update();
+      markCamera();
+    };
+    const fitAgain = () => {
+      if (!axis) return;
+      // The camera then stays as placed, like one the user moved: a resize of the view does not fit it another way.
+      userMoved = true;
+      fit = viewed(!barAlone());
+      aim.set(...fit.centre);
+      const from = directionOf({ position: camera.position.toArray(), target: controls.target.toArray() });
+      if (from) place(from);
+      if (keepCamera && !turnOpen) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
+    };
     const frame = () => {
       // What holds a bar stands high and near: fitted by the corners of the box round it all, as in the view of the stock.
       const distance = axis
-        ? boxDistance([0, -0.77, 0.64], spans, camera.fov, camera.aspect)
+        ? boxDistance([0, -0.77, 0.64], fit.size, camera.fov, camera.aspect)
         : turnOpen
           ? turnFitDistance([width, depth, thickness], camera.fov, camera.aspect)
           : viewDistance(spans, camera.fov, camera.aspect);
       camera.position.copy(aim).add((refitDir ?? new THREE.Vector3(0, -0.77, 0.64)).clone().multiplyScalar(distance)).add(new THREE.Vector3(...carried));
       controls.update();
       markCamera();
-      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie);
+      if (switched && refitDir) place(refitDir.toArray());
+      if (refitKept) keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), lie, barAlone());
     };
+    const unfollow =
+      holding &&
+      followChucks(holding.holding, names, () => {
+        fitAgain();
+        render();
+      });
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;
       if (w === 0 || h === 0) return;

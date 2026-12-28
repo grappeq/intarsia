@@ -1788,7 +1788,8 @@ shows: nothing is refused or changed by it.
 
 **Show chucks**, beside it, draws what holds the bar in those two views: the chucks with their
 jaws, or the tailstock, and their names. It is off until you turn it on, and kept in the browser
-too. With it off, the grey ends of the bar still show where the jaws are.
+too. With it off, the grey ends of the bar still show where the jaws are, and the view is fitted
+to the bar; switching it fits the view again.
 
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name
@@ -2071,8 +2072,8 @@ on a round bar 20 mm across held in two chucks. Other
 versions have not been tried. Nor have a cut at 90 degrees or at a slant, a rectangular bar and
 how its A0 is set, a tailstock or runout.
 
-A file that cuts nothing turns no A and is not one to run: Export says why in its place. A file
-that cuts while the bar turns is saved as any other, but no such cut has been tried: see
+A file that cuts nothing turns no A and is not one to run: Export says why in its place. No cut
+made while the bar turns has been run on a machine yet: see
 [Turning a part](#turning-a-part-on-the-4th-axis).
 
 Under the file stands what is to be done before a run:
@@ -2180,16 +2181,21 @@ with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes fo
 13 for the part off. Neither was timed on the machine. Bar past a free end is turned away, so a
 shorter bar saves time.
 
-**Not tried on the machine.** The file is saved as any other, but no cut made while the bar turns
-has been run on a machine yet. Run the first one in air, with nothing in the chuck and a hand on the
-stop: see that the bar turns the way the simulation shows, and steadily. Then take a light cut on
-scrap, and measure it before you cut the part. The part's card says what a turning step cut into, what is left for other steps
+**Not tried on the machine.** No cut made while the bar turns has been run on a machine yet. Run
+the first one in air, with nothing in the chuck and a hand on the stop: see that the bar turns the
+way the simulation shows, and steadily. Then take a light cut on scrap, and measure it before you
+cut the part. A file stopped inside a step that turns the bar leaves the machine in the
+feed-by-time mode (`G93`): do not start such a file again from a line in its middle, start a file
+from its top, where every file sets `G94`. The part's card says what a turning step cut into, what is left for other steps
 and how the part hangs. In 3D the bar is seen round, as it is after each step, and at a turning
 step the mill stands by it where it made its last cut, or where the path shown ends. **Tool**
 hides it.
 
 The file of a flat or a hole below such a step was checked on the bar as that step turns it: run
-that step's file first.
+that step's file first. Saved without that step, by its own **Generate file**, from its menu in the
+list, or with only some steps ticked in Export, the file warns: "... above is not in this file, and this step was checked
+as if it had been cut. Run its file first." With the bar not yet turned, a cut that starts below
+the bar's surface would come down fast into material.
 
 **One step's file.** In a list with a lathe profile or a part off, **Generate file** of any
 step simulates it on the round stock as the list has it, and its 3D view draws the bar as
@@ -2205,27 +2211,30 @@ For a few faces of a part, such as the flats of a hexagon, there is no need to t
 round. In a lathe profile set **Cut** to **Picked faces**. The bar then turns only as far as those
 faces need.
 
-- **Faces.** **Pick faces in 3D** and click them; a second click takes one out. **Add all alike**
-  adds those of the same kind, size and distance from the axis as the one picked last. A face that
-  looks along the bar cannot be picked. A part from an STL file has no faces.
+- **Faces.** **Pick faces in 3D** and click them; a second click takes one out. **+ N alike**
+  adds those of the same kind, size and distance from the axis as the one picked last; it is
+  there only where there are some to add. A face that looks along the bar cannot be
+  picked. A part from an STL file has no faces.
 - **Ridge on curves** starts at 0.005 mm. **Left for the finish** and the tools are as above.
   The stretch and the neck are not used.
 - **Bar turns** and the time are said once the file is made.
 
-**How the mill moves** is your choice:
+**How the mill moves.** Only **Along the bar** works yet: a step set to **Round the bar** is
+refused as not built yet.
 
 | Mill moves | What happens | When |
 |---|---|---|
 | **Along the bar** | The bar is held still in each cut, and turned between lines with the mill lifted. No cut turns the bar. | The usual choice, and the one to try first: it leans on less that is untried. |
-| **Round the bar** | The bar rocks from one side of the faces to the other as it cuts, the mill going a little along at each end. A flat face is still cut along, the bar held still. | Curved faces, where you want the marks to run round the part. |
+| **Round the bar** (not built yet) | The bar rocks from one side of the faces to the other as it cuts, the mill going a little along at each end. A flat face is still cut along, the bar held still. | Curved faces, where you want the marks to run round the part. |
 
 Whichever faces you pick, the mill never goes into the rest of the part. The step is refused, with
 the reason, where a face is not as it was when picked (the part has changed: pick it again), where
+the part's surface has gaps (nothing would hold the mill up there: mend the part's file), where
 the mill cannot come down to all of a face, such as a hollow narrower than the mill, and where a
 line would come too near what holds the bar. A profile on picked faces leaves no neck or stem, and
 does not count as turning the part all round.
 
-**Neither way has been tried on the machine.** Run the file in air first, with nothing in the
+**It has not been tried on the machine.** Run the file in air first, with nothing in the
 chuck and a hand on the stop, then on scrap material, and measure it.
 
 ### The stock, step by step

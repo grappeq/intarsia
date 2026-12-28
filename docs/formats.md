@@ -1320,10 +1320,13 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 
 | Field | Meaning |
 |---|---|
-| `moves` | `along`: the bar is held still for each line along it. `round`: it rocks under the mill. Default `along`. |
+| `moves` | `along`: the bar is held still for each line along it. `round`: it rocks under the mill; read, and refused where the step is built as not built yet. Default `along`. |
 | `picked` | The faces, each `first`, `count`, `area` and `middle`. Default empty, which is read and refused where the step is built. |
 | `picked[].first`, `count` | The face's run of triangles among those of the body placed, `first` counted from 0. A run past the last of them is read and refused where the step is built. |
 | `picked[].area`, `middle` | The area of that run, mm², 0 or more, and its middle by area, `[x, y, z]` in the axes of the model's file, both of the part at the size it is placed at (`scale`). They tell a part that is read otherwise since: where the area is off by more than 0.01 mm² and a thousandth of it, or the middle by more than 0.02 mm, the step is refused and the faces are to be picked again. |
+
+A part whose surface has gaps, a side that one triangle only has, is read, and a step on faces of it is
+refused where it is built.
 
 `task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
 Since version 31. It holds no shapes either.
@@ -1734,8 +1737,8 @@ holes (not suppressed) say in their header that the stock lies on their pins.
 
 The files of a bar on the 4th axis turn it with `G0 A90.000`, alone on its line, at the
 height of travel. The core can also write and read a cut that turns the bar as it goes.
-**A lathe profile and parting off make such files.** They are given out since 2026-12-27; no
-such cut had been tried on the machine by then. The cut changes neither the project file
+**A lathe profile and parting off make such files.** No such cut has been run on a machine
+yet. The cut changes neither the project file
 nor the tool library.
 
 - **The cut** is a `G1` with an A, beside X, Y, Z or alone. The words stand in the order X, Y,
@@ -1745,8 +1748,8 @@ nor the tool library.
   and `G94` after its last. A stretch ends where the bar is turned alone, where its angle is
   called back, and where the tool is changed or stops.
 - **A lathe profile on picked faces** with the mill along the bar (`faces.moves` `along`) has no
-  such cut: the bar is turned alone, at the height of travel, between lines. With `round` it
-  does, over curved faces.
+  such cut: the bar is turned alone, at the height of travel, between lines. `round`, which would
+  have such cuts over curved faces, is not built yet and gives no file.
 - **Under `G93` every `G1` has an F**, with an A or without: one over the minutes the line
   takes, to four digits that count and at least three places. The minutes are the way of the
   middle of the tool's tip against the material, along and round the axis together, over the

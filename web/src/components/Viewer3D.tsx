@@ -8,7 +8,7 @@ import { openSurface } from "./holes";
 import { drawnFeet, footAt, openCells, thinBlocks, thinUnderside, underHeights, wallSpan } from "../model/underside";
 import "./lookFaces.css";
 import "./axis3d.css";
-import { axisCaption, axisOriginX, axisZero, boxDistance, isSlantLie } from "../model/axisView";
+import { axisCaption, axisOriginX, axisZero, boxDistance, fitBox, isSlantLie } from "../model/axisView";
 import { placeWords } from "../model/axisReadout";
 import { barOf } from "../state/axisWords";
 import { useJawsOnBar } from "../state/useJawsOnBar";
@@ -24,7 +24,8 @@ import { MILL_LONG, millStands, type MillStands } from "../model/millStands";
 import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
-import { cameraPlan, fittedCamera, keepAt, type V3 } from "../model/turnCamera";
+import { cameraPlan, directionOf, fittedCamera, fittedToBox, keepAt, type V3 } from "../model/turnCamera";
+import { chucksView } from "../state/chucksView";
 import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
 import { buildPath, CEILING, dressView, type PathView, type ViewShown } from "./pathView";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
@@ -53,6 +54,8 @@ export interface KeptCamera {
   target?: [number, number, number];
   /** The lie (`lieKey`) the camera was placed for, where the view says one. */
   lie?: string;
+  /** Set where it was placed for a bar alone, what holds it hidden. */
+  bar?: true;
 }
 
 interface Props {
@@ -297,7 +300,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // The camera kept, while the stock lies as when it was placed; another lie is fitted anew, from the side the camera was on.
     // A tool drawn above the bar (a turn is open) takes more room: a camera kept from before it is fitted anew.
     const placed = axis?.tool ? `${lie}+tool` : lie;
-    const plan = cameraPlan(keepCamera, placed);
+    const barAlone = () => !!axis && !chucksView.get();
+    const plan = cameraPlan(keepCamera, placed, axis ? barAlone() : undefined);
     const refit = plan.kind === "refit" ? plan.direction : null;
     if (plan.kind === "keep") {
       camera.position.set(...plan.position);
@@ -305,29 +309,42 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       controls.update();
       userMoved = true;
     }
-    const keep = () => keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), placed);
+    const keep = () => keepAt(keepCamera, camera.position.toArray(), controls.target.toArray(), placed, barAlone());
     controls.addEventListener("change", () => {
       setLookFrom(sideOfCamera(camera.position.z, thickness));
       if (userMoved) keep();
     });
-    // With a bar on the axis, the chuck and the tailstock are to be in view too.
-    const fit = axis ? axis.box : { centre: [centre.x, centre.y, -thickness / 2] as V3, size: [width, depth, thickness] as V3 };
+    // With a bar on the axis, the chuck and the tailstock are to be in view too while they are shown.
+    const fit = () => (axis ? fitBox(axis, chucksView.get()) : { centre: [centre.x, centre.y, -thickness / 2] as V3, size: [width, depth, thickness] as V3 });
+    const place = (to: { position: V3; target: V3 }) => {
+      controls.target.set(...to.target);
+      camera.position.set(...to.position);
+      controls.update();
+    };
+    // "Show chucks" switched: what it now shows, from the side the camera is on. The camera then stays as placed, like one the user
+    // moved: a resize of the view does not fit it another way.
+    const fitAgain = () => {
+      if (!axis) return;
+      userMoved = true;
+      const from = directionOf({ position: camera.position.toArray(), target: controls.target.toArray() });
+      if (from) place(fittedToBox(from, fit(), camera.fov, camera.aspect));
+      keep();
+    };
     const frame = () => {
       if (refit) {
-        const to = fittedCamera(refit, fit.centre, fit.size, camera.fov, camera.aspect);
-        controls.target.set(...to.target);
-        camera.position.set(...(to.position as V3));
-        controls.update();
+        const { centre: c, size } = fit();
+        place(plan.kind === "refit" && plan.switched ? fittedToBox(refit, fit(), camera.fov, camera.aspect) : fittedCamera(refit, c, size, camera.fov, camera.aspect));
         keep();
         return;
       }
       const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
       const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-      // A bar on the axis is fitted by the corners of the box round it, the chuck, the tailstock and the tool: it stands high and near.
-      const distance = axis ? boxDistance([0, -0.77, 0.64], axis.box.size, camera.fov, camera.aspect) : Math.max(fit.size[0] / 2 / Math.tan(horizontal), fit.size[1] / 2 / Math.tan(vertical)) * 1.2;
+      // A bar on the axis is fitted by the corners of the box round it and what is shown with it: it stands high and near.
+      const { centre: middle, size } = fit();
+      const distance = axis ? boxDistance([0, -0.77, 0.64], size, camera.fov, camera.aspect) : Math.max(size[0] / 2 / Math.tan(horizontal), size[1] / 2 / Math.tan(vertical)) * 1.2;
       const from = new THREE.Vector3(0, -0.77, 0.64).multiplyScalar(distance);
-      // The bed's view looks at the board's middle on its top; a bar's at the middle of its chuck, bar and tailstock.
-      const aimAt = axis ? new THREE.Vector3(...axis.box.centre) : centre;
+      // The bed's view looks at the board's middle on its top; a bar's at the middle of what it is fitted to.
+      const aimAt = axis ? new THREE.Vector3(...middle) : centre;
       controls.target.copy(aimAt);
       camera.position.copy(aimAt).add(from);
       controls.update();
@@ -487,7 +504,10 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     };
 
     const names = axis ? addAxisLabels(el, axis.labels) : null;
-    const unfollow = chucks && followChucks(chucks, names, () => redraw.current());
+    const unfollow = chucks && followChucks(chucks, names, () => {
+      fitAgain();
+      redraw.current();
+    });
 
     const placeLabels = () => {
       if (!dimensionsOn.current) return;

@@ -1,6 +1,7 @@
 // The menu a right click on a line of the list of operations opens, and what
 // its entries do.
 
+import { savedNotes } from "./savedNotes";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tasks } from "../state/tasks";
 import { GCODE, STOCK, buildBegins, exportStepsOf, isCancelled, recordBuilt, stockOf } from "../state/work";
@@ -130,13 +131,14 @@ export function useStepFiles() {
       const found = (count: number, what: string) => `The simulation found ${count} problem${count === 1 ? "" : "s"} in ${what}.`;
       const cut = result?.steps.find((s) => s.stepId === step.id);
       if (cut) {
-        notes.push(...cut.warnings);
         if (cut.errors.length > 0) why.push(...cut.errors);
         else if (cut.problems.length > 0) why.push(found(cut.problems.length, isInlay(step.task) ? "the pocket" : "it"));
         else {
           try {
             const file = await exportStepsOf(made, [step.id]);
             files.push(file);
+            // The file's own warnings too: only it says that a step above which turns the bar is not in it.
+            notes.push(...savedNotes(step.name, cut.warnings, file.warnings));
             // The file asked for: what the step cut is recorded. Not of one that is not given out.
             if (whyNotGiven(file) === null) await recordBuilt(made, [step.id], dispatch, begun);
           } catch (e) {

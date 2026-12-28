@@ -9,7 +9,7 @@
 //!
 //! A cut may wind the axis past one turn. At the end of the stretch the file
 //! then says [`crate::gcode::CALL_BACK`], so that no turn after it unwinds.
-//! Nothing here is tried on the machine.
+//! No such cut has been run on the machine yet.
 
 use std::fmt::Write;
 
