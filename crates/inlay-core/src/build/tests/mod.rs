@@ -42,6 +42,7 @@ mod lathe_before_walls;
 mod lathe_finished;
 mod lathe_foot_turn;
 mod lathe_lowest;
+mod lathe_ridges;
 mod lathe_roughed;
 mod part_off;
 mod part_off_cut;

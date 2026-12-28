@@ -41,7 +41,7 @@ impl Case {
         Case { profile, mills: mills.to_vec(), far: Far::Free, thick: THICK, step }
     }
 
-    fn off(mill: [f64; 2], neck: f64) -> Case {
+    pub(super) fn off(mill: [f64; 2], neck: f64) -> Case {
         let step = part_off("x", |task| (task.tool_id, task.neck) = (Some("mill0".into()), neck));
         Case { profile: vec![[0.0, 6.0], [4.0, 6.0]], mills: vec![mill], far: if neck > 0.0 { Far::Free } else { Far::Tailstock }, thick: THICK, step }
     }
@@ -71,7 +71,7 @@ impl Case {
 }
 
 /// The file as it was before the finish asked what it takes at once.
-fn as_it_was(scene: &Scene) -> Built {
+pub(super) fn as_it_was(scene: &Scene) -> Built {
     ALL_AT_ONCE.set(true);
     let file = whole(scene, "x");
     ALL_AT_ONCE.set(false);
@@ -101,7 +101,7 @@ pub(super) fn round_at(stock: &Around, column: usize) -> [f64; 2] {
 
 /// What is added is over the part, and all else is as it was: every turning cut of the file as it
 /// was is made in its order, and the bar then stands as it did.
-fn adds_nothing_under(case: &Case, scene: &Scene, was: &Built, is: &Built) {
+pub(super) fn adds_nothing_under(case: &Case, scene: &Scene, was: &Built, is: &Built) {
     let part = outline(&about_the_axis(&turned(&case.profile, 90), 11.0));
     let off = |m: &&RoundMove| !m.rapid && m.stroke.turned[0] != m.stroke.turned[1];
     let before: Vec<[f64; 7]> = moves_of(&scene.p, was, 1).iter().filter(off).map(went).collect();
@@ -116,7 +116,8 @@ fn adds_nothing_under(case: &Case, scene: &Scene, was: &Built, is: &Built) {
         let radius = is.program.tools.iter().find(|t| t.number == m.tool).unwrap().tool.diameter / 2.0;
         for i in 0..=8 {
             let at = [0, 1, 2].map(|k| m.stroke.from[k] + (m.stroke.to[k] - m.stroke.from[k]) * f64::from(i) / 8.0);
-            let lowest = FlatMill { radius, off: at[1] }.lowest_at(&part, at[0]);
+            // The file says a place along the bar to a thousandth: on a steep end that lifts the lowest.
+            let lowest = [-0.0005, 0.0, 0.0005].map(|by| FlatMill { radius, off: at[1] }.lowest_at(&part, at[0] + by)).into_iter().fold(f64::INFINITY, f64::min);
             assert!(at[2] >= lowest - 0.005, "{at:?} under {lowest}: {m:?}");
         }
     }

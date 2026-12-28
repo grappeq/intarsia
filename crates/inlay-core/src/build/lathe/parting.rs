@@ -24,6 +24,7 @@ use super::super::turning_tasks::{OnTheAxis, PartOff, SAME_PLACE};
 use super::super::{num, Means, Neck};
 use super::above::Profile;
 use super::along::Along;
+use super::at_once::Bar;
 use super::finish::Finish;
 use super::limits::{comes_to, stem, Limits, FAR};
 use super::rough::{joined, Rough, BEFORE, SKIN};
@@ -154,31 +155,27 @@ impl Parting<'_> {
         let ridge = RIDGE.max(kept / 2.0);
         let beside = near - kept;
         let rough = Rough { mill, cutting: self.cutting, limits: &limits, middles: [beside, if top == near { beside } else { top }], ridge };
-        let left = self.slot(out, &rough, far, floor);
+        let mut bar = self.slot(out, &rough, far, floor);
 
         let finish = Finish { mill, cutting: self.cutting, limits: &limits, middles: limits.middles[0], ridge: RIDGE, rough: ridge, first: true, advances: Default::default() };
-        let left = match finish.planned(&left) {
-            Some(planned) => {
-                finish.cut(out, &planned, &left);
-                planned.left
-            }
-            None => left,
-        };
+        if let Some(planned) = finish.planned(&bar.left) {
+            bar = finish.cut(out, &planned, bar);
+        }
         if self.neck == 0.0 {
-            self.through(out, &finish, &left, [near, top], floor);
+            self.through(out, &finish, &bar, [near, top], floor);
         }
         // A core left for the last depth covers nothing: it is cut.
-        let inside = (self.neck > 0.0).then(|| covered(&self.part.outline, &left, [low, meets(self.part, self.neck)], low)).flatten();
-        inside.into_iter().chain(left_standing(&limits, &left, [low, self.to], self.part.ends)).collect()
+        let inside = (self.neck > 0.0).then(|| covered(&self.part.outline, &bar.left, [low, meets(self.part, self.neck)], low)).flatten();
+        inside.into_iter().chain(left_standing(&limits, &bar.left, [low, self.to], self.part.ends)).collect()
     }
 
     /// The slot down to `floor`, with the bar as it was before any step. Gives
     /// what then is of it.
-    fn slot(&self, out: &mut TurnedPath, rough: &Rough, far: f64, floor: f64) -> Outline {
+    fn slot(&self, out: &mut TurnedPath, rough: &Rough, far: f64, floor: f64) -> Bar {
         let stepdown = self.cutting.stepdown;
-        let mut left = rough.limits.bar.clone();
+        let mut bar = Bar::of(rough.limits.bar.clone());
         let lowest = rough.lowest();
-        let mut stands = rough.stands(&left);
+        let mut stands = rough.stands(&bar.left);
         let mut above = self.sweeps;
         for depth in 1.. {
             let mut height = thousandth_up(self.sweeps - f64::from(depth) * stepdown);
@@ -186,16 +183,14 @@ impl Parting<'_> {
                 height = thousandth_up(floor);
             }
             let way = Heights::level(far, far, height);
-            rough.pass(out, &way, &Heights::level(far, far, above), &left, stepdown / 4.0);
-            left = rough.mill.left_along(&way, &left);
+            rough.pass(out, &way, &Heights::level(far, far, above), &bar.left.clone(), stepdown / 4.0, &mut bar);
             // How low it may go beside the part is worked out to a thousandth over it.
             let there = height.max(lowest.lowest());
             let passes = rough.at_a_depth(&lowest, &stands, there);
-            let before = left.clone();
+            let before = bar.left.clone();
             for &[from, to] in passes.iter().rev() {
                 let way = Heights::level(from, to, there);
-                rough.pass(out, &way, &stands, &before, stepdown / 4.0);
-                left = rough.mill.left_along(&way, &left);
+                rough.pass(out, &way, &stands, &before, stepdown / 4.0, &mut bar);
             }
             stands = stands.lowered(&passes, there);
             above = height;
@@ -204,32 +199,31 @@ impl Parting<'_> {
             }
         }
         // Along the rounding or the slope of the end, for its finish.
-        let before = left.clone();
+        let before = bar.left.clone();
         for [from, to] in joined(stands.over(&lowest, SKIN), rough.middles).into_iter().rev() {
             let way = lowest.between(from, to);
-            rough.pass(out, &way, &stands, &before, rough.ridge);
-            left = rough.mill.left_along(&way, &left);
+            rough.pass(out, &way, &stands, &before, rough.ridge, &mut bar);
         }
-        left
+        bar
     }
 
     /// The last depth of a cut right through, from what stands `floor` round the
     /// axis: to the axis with the mill's middle over it, ending beside the end face.
-    fn through(&self, out: &mut TurnedPath, finish: &Finish, left: &Outline, [near, top]: [f64; 2], floor: f64) {
+    fn through(&self, out: &mut TurnedPath, finish: &Finish, bar: &Bar, [near, top]: [f64; 2], floor: f64) {
         let mill = FlatMill { off: 0.0, ..finish.mill };
         let lowest = mill.lowest_along(&self.part.outline, near, top);
         // As far along the point of the part as it is thinner than what still holds it.
         let from = lowest.low(floor).first().map_or(near, |point| point[1]);
         let way = lowest.between(near, from);
-        let rests = mill.lowest_at(left, from) + finish.rough.max(self.cutting.stepdown / 4.0) + BEFORE;
+        let rests = mill.lowest_at(&bar.left, from) + finish.rough.max(self.cutting.stepdown / 4.0) + BEFORE;
         let along = Along { mill, cutting: self.cutting, long: self.long };
         out.onto_the_axis(true);
         // Along a thin pin of the part's depth by depth, none of it down to the axis: the part is
         // not free yet.
-        if finish.takes_too_much(&along, &way, left) {
-            finish.at_each_depth(out, &along, &way, &mut left.clone());
+        if finish.takes_too_much(&along, &way, bar) {
+            finish.at_each_depth(out, &along, &way, &mut bar.clone());
         }
-        along.pass(out, &way, rests, left, &[], &|from, to| finish.turns(mill, from, to));
+        along.pass(out, &way, rests, &bar.left, &[], &|from, to| finish.turns(mill, from, to));
         out.onto_the_axis(false);
     }
 }
