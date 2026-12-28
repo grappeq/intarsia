@@ -100,6 +100,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Cut free", says: CUT_FREE, glyph: G.loose },
   // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.
   { title: "Cut into the part", says: /^Cuts into the part ".*": up to [\d.]+ mm deep/, glyph: G.into },
+  // A lathe profile over the whole bar with more left for its finish than a mill's row goes down at a time.
+  { title: "The finish may cut deeper than its row", says: /is left for the finish, more than the/, glyph: G.depth },
 ];
 /** A check the table does not know: its line is the core's sentence itself. */
 export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };

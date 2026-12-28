@@ -11,11 +11,13 @@
 //! - **Where that is too much** the same way is gone first at heights a depth apart, from the top
 //!   down; a short place is gone down to in one spiral. A turn onto the axis is made at each
 //!   height. The pass that was planned comes last and is not changed.
-//! - **Not counted** are the ridges the roughing leaves on a slope: where one still stands, a
-//!   cut takes more by up to that, half of what is left for the finish at the most.
+//! - **Not held** is every cut with more left for the finish than a row's depth: beside a step of
+//!   the part of a tenth of a millimetre or less one took 0.8 mm where its row says 0.3. The build
+//!   says so ([`may_take_more`]).
 //! - **Nothing added is under the way that was planned**, so it cuts nothing the finish does not,
 //!   and what stays at the end is the same.
 
+use super::super::num;
 use super::super::turned_path::TurnedPath;
 use super::along::{Along, LEAST, ONE};
 use super::finish::{joined, Finish};
@@ -33,6 +35,17 @@ const SPIRALS: usize = 3;
 const COUNTS: f64 = 0.03;
 /// It is worked out at places of a slope no further apart in height than this, mm.
 const PART: f64 = 0.5;
+
+/// What is said where `allowance` is left for the finish of `finishing`, the mills that make it,
+/// each with its row's depth: with more left than that one may take more at once. Of several, the
+/// one with the least depth is named: to leave no more than that is enough for all.
+pub(in super::super) fn may_take_more<'a>(allowance: f64, finishing: impl Iterator<Item = (&'a str, f64)>) -> Option<String> {
+    let (name, depth) = finishing.min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let [left, depth_said] = [num(allowance), num(depth)];
+    (allowance > depth + 1e-9).then(|| {
+        format!("{left} mm is left for the finish, more than the {depth_said} mm \"{name}\" goes down at a time: at a small step of the part it may take more than that at once. Leave {depth_said} mm or less for the finish.")
+    })
+}
 
 /// The bar as the passes so far left it.
 #[derive(Clone)]

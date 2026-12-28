@@ -16,7 +16,7 @@ mod standing;
 
 pub use self::standing::LeftStanding;
 pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
-pub(super) use self::at_once::Bar;
+pub(super) use self::at_once::{may_take_more, Bar};
 pub(super) use self::limits::told_apart;
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
@@ -168,6 +168,7 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
     let mut path = turned.path(limits.free.unwrap_or(f64::INFINITY))?;
     let mut used: Vec<ProgramTool> = Vec::new();
     let mut waste_takes = 0.0;
+    let mut finishing: Vec<(&str, f64)> = Vec::new();
     for ((tool, cutting), middles) in mills.iter().zip(&limits.middles) {
         let number = project.machine.first_tool + used.len() as u32;
         let mill = FlatMill { radius: tool.diameter / 2.0, off: thousandth_up(tool.diameter / 2.0) };
@@ -193,12 +194,14 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
         }
         if let Some(planned) = finish.planned(&bar.left) {
             bar = finish.cut(&mut path, &planned, bar);
+            finishing.push((&tool.name, cutting.stepdown));
         }
     }
     let left = bar.left;
     if used.is_empty() {
         return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
     }
+    warnings.extend(may_take_more(task.allowance, finishing.into_iter()));
     // Past the part's own end at a free one, not that of the box round its box.
     let means = Means { to_the_axis: limits.free.map(|end| [end, f64::INFINITY]), through: None, neck: limits.neck };
     let (moves, slowest) = path.finish();

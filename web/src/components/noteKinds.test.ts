@@ -69,6 +69,8 @@ const SAID_CHECKS: [string, string][] = [
   // A step tied to the model that cuts into a part, found as the stock is taken through the list (crates/inlay-core/src/timeline.rs, slice 4.2).
   ['Cuts into the part "block.step": up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².', "Cut into the part"],
   ['Cuts into the part "bracket "B".step": up to 0.07 mm deep, the deepest at X 2 Y 0.1 mm, over about 0.01 mm².', "Cut into the part"],
+  // A lathe profile with much left for its finish (crates/inlay-core/src/build/lathe/at_once.rs).
+  ['2 mm is left for the finish, more than the 0.3 mm "6 mm" goes down at a time: at a small step of the part it may take more than that at once. Leave 0.3 mm or less for the finish.', "The finish may cut deeper than its row"],
   // A Facing that cuts into a part, with the depth that stays clear of it, and at a slant without.
   ['Cuts into the part "Block": up to 1 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm². A depth of 6 mm stays clear of it.', "Cut into the part"],
   ['Cuts into the part "Block": up to 1 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².', "Cut into the part"],
