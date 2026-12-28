@@ -17,11 +17,14 @@
 //! - [`Tip`]: how low the tip of a flat mill may come over the **whole** part, at an angle or
 //!   anywhere in a range of them. Never under the part, whichever faces are picked: all else
 //!   here only chooses where lines go.
+//! - [`Tip::height_of`] and [`Tip::heights_along`]: the same for a flat, a ball or a V mill with its
+//!   shank ([`Cutter`]), its middle over the axis: at a place, and along a way that turns the bar.
 //! - [`lines`]: at which angles and where across lines go along the bar.
 //! - [`Over`]: the way of the tip along a line, over the faces and never under the part, and
 //!   what it leaves of them ([`Cut::leaves`]).
 //! - [`most_unreached`]: what of a face stays however the lines go.
 
+mod cutter;
 mod foot;
 mod groups;
 mod lines;
@@ -30,14 +33,17 @@ mod picked;
 mod reached;
 mod straight;
 mod tip;
+mod turning;
 mod way;
 
+pub use cutter::Cutter;
 pub use groups::{groups, Group, Member};
 pub use lines::{lines, Line, Mill};
 pub use look::{Face, Span};
 pub use picked::{Faces, Moves, Picked};
 pub use reached::{most_unreached, reaches, Left, STAYS};
 pub use tip::{Stand, Tip};
+pub use turning::Turning;
 pub use way::{height_at, Cut, Over, Place, Way};
 
 use crate::toolpath::P3;
