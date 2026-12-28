@@ -5,7 +5,9 @@
 //!   than the row's depth: the first is that much under the most that stands along the line,
 //!   the last is the way itself.
 //!   What is under the rim by less than half a cell of the bar is not counted for that
-//!   ([`super::stock::Standing::tops`]): a pass may take such a sliver at any height.
+//!   ([`super::stock::Standing::tops`]). Where a pass would take more than the row's depth of
+//!   such a sliver, the line is cut by what stands under all of the mill instead
+//!   ([`super::stock::Standing::least_at_once`]).
 //! - **It goes in at the lowest place** and climbs out from there both ways: where nothing
 //!   stands straight down, and else down a ramp along the line, to and fro, as steep as the
 //!   step's setting for the material says. With that at 0 it goes straight down, at the row's
@@ -15,7 +17,7 @@
 //!   into anew.
 //! - **From one cut to the next of a line** it lifts over what stands between.
 
-use super::super::super::turned_path::{thousandth, TurnedPath};
+use super::super::super::turned_path::{thousandth, thousandth_up, TurnedPath};
 use crate::lathe::faces::{height_at, Way};
 
 /// Material no higher than this over a pass is none, mm: the bar is known by its cells.
@@ -77,6 +79,30 @@ impl Goes for TurnedPath {
     }
 }
 
+/// A mill that only says where it would go, from a height it is clear of all of the bar at.
+pub(super) struct Dry {
+    pub(super) clear: f64,
+    pub(super) at: [f64; 2],
+}
+
+impl Goes for Dry {
+    fn along(&self) -> f64 {
+        self.at[0]
+    }
+
+    fn height(&self) -> f64 {
+        self.at[1]
+    }
+
+    fn over(&mut self, x: f64) {
+        self.at = [thousandth(x), self.clear];
+    }
+
+    fn cut(&mut self, x: f64, z: f64) {
+        self.at = [thousandth(x), thousandth_up(z)];
+    }
+}
+
 /// What cutting a line came to.
 #[derive(Debug, Default)]
 pub(super) struct Went {
@@ -97,6 +123,8 @@ pub(super) struct Line<'a, P> {
     pub(super) way: &'a Way,
     /// Whether the mill is over this line, down from the height of travel.
     down: bool,
+    /// Whether it is cut for strips that stand along it: by short passes.
+    strips: bool,
     went: Went,
 }
 
@@ -116,7 +144,14 @@ pub(super) fn most_over(way: &Way, places: &[f64], tops: &[f64]) -> f64 {
 
 impl<'a, P: Goes> Line<'a, P> {
     pub(super) fn new(path: &'a mut P, into: Into, way: &'a Way, places: &'a [f64], tops: Vec<f64>) -> Line<'a, P> {
-        Line { path, into, places, tops, way, down: false, went: Went::default() }
+        Line { path, into, places, tops, way, down: false, strips: false, went: Went::default() }
+    }
+
+    /// For narrow strips of the bar that stand higher along the line than its row's depth, as at the
+    /// foot of a wall: a pass goes no further beside one than to where it is free to come down, and
+    /// comes down no lower there than it goes.
+    pub(super) fn of_strips(self) -> Line<'a, P> {
+        Line { strips: true, ..self }
     }
 
     /// Cuts the line down to its way. With `whole` all of the way is gone along at the end, and
@@ -166,6 +201,11 @@ impl<'a, P: Goes> Line<'a, P> {
             for run in &mut runs {
                 // One place more, where nothing stands, and as many as a ramp has to have.
                 *run = [run[0].saturating_sub(1), (run[1] + 1).min(self.places.len() - 1)];
+                // For a strip that is enough, where it comes down free at the lower end of it.
+                let height = run.map(|i| low_at(pass, self.places[i]));
+                if self.strips && (0..2).any(|k| height[k] <= height[1 - k] + STEP && self.tops[run[k]] <= height[k] + SKIN) {
+                    continue;
+                }
                 while self.places[run[1]] - self.places[run[0]] < RAMP[0] * self.into.mm && *run != [0, self.places.len() - 1] {
                     *run = [run[0].saturating_sub(1), (run[1] + 1).min(self.places.len() - 1)];
                 }
@@ -202,7 +242,7 @@ impl<'a, P: Goes> Line<'a, P> {
         // Which way the floor lies from there.
         let to_the_high = if floor[0] == floor[1] { from - first <= last - from } else { from == floor[0] };
         let start = if free(self, from) || self.into.slope <= 0.0 {
-            self.go_over(from);
+            self.go_over(from, way);
             self.go(from, low_at(way, from));
             from
         } else {
@@ -240,12 +280,12 @@ impl<'a, P: Goes> Line<'a, P> {
         if long < ramp[1] || legs > LEGS as f64 {
             self.went.plunged += 1;
             let from = if to_the_high { floor[0] } else { floor[1] };
-            self.go_over(from);
+            self.go_over(from, way);
             self.go(from, low_at(way, from));
             return from;
         }
         let ends = if to_the_high { [low, thousandth(low + long)] } else { [high, thousandth(high - long)] };
-        self.go_over(ends[0]);
+        self.go_over(ends[0], way);
         let mut height = top.min(self.path.height());
         loop {
             for [from, to] in [ends, [ends[1], ends[0]]] {
@@ -276,8 +316,8 @@ impl<'a, P: Goes> Line<'a, P> {
     }
 
     /// To over a place, clear of what stands there and on the way there, and down to just over
-    /// it.
-    fn go_over(&mut self, x: f64) {
+    /// it, for a `pass`.
+    fn go_over(&mut self, x: f64, pass: &Way) {
         let here = self.path.along();
         let stands = self.top(x);
         if self.down && x == here {
@@ -294,7 +334,8 @@ impl<'a, P: Goes> Line<'a, P> {
             self.path.over(x);
             self.down = true;
         }
-        let height = height_at(self.way, x).unwrap_or(f64::NEG_INFINITY).max(stands) + OVER;
+        let way = if self.strips { low_at(pass, x) } else { height_at(self.way, x).unwrap_or(f64::NEG_INFINITY) };
+        let height = way.max(stands) + OVER;
         if height < self.path.height() {
             self.go(x, height);
         }

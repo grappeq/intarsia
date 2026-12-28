@@ -24,7 +24,7 @@ fn shouldered() -> Shape3 {
 
 /// The most that stays at the rims of the faces `picked`, asked every 0.01, by how far a place
 /// is from the mill.
-fn tips(scene: &Scene, file: &Built, part: &Shape3, picked: &[[usize; 2]]) -> f64 {
+pub(super) fn tips(scene: &Scene, file: &Built, part: &Shape3, picked: &[[usize; 2]]) -> f64 {
     let radius: HashMap<u32, f64> = file.program.tools.iter().map(|t| (t.number, t.tool.diameter / 2.0)).collect();
     let cuts: Vec<RoundMove> = moves_of(&scene.p, file, module_of(&scene.p).a_sign).into_iter().filter(|m| !m.rapid).collect();
     let mut most = 0.0f64;
