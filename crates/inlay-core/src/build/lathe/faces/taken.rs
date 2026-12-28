@@ -9,7 +9,8 @@
 //!   let go again is as it was.
 //! - **What is thinner than [`NARROW`] is not counted** under the rim to the side of the way the
 //!   mill goes: it bends nothing. Before the mill all is, that it goes through more than enough of
-//!   for longer than that, told by the step ([`STEP`]).
+//!   for longer than that, told by the step ([`STEP`]). What a move goes down through is counted
+//!   however little of it is level.
 
 use crate::around::Around;
 use crate::views::Shape;
@@ -84,9 +85,14 @@ impl Stands {
             let way = if long > round { Way::Along } else if round > 0.0 { Way::Across } else { Way::Down };
             // Straight down it takes all of that at once.
             let count = (level / STEP[0]).max(turn / STEP[1]).ceil().max(1.0);
+            // So does a move down that is too little level for that to count.
+            let steep = way != Way::Down && to[2] < from[2] && long.max(round) <= NARROW;
             for i in 1..=count as usize {
                 let share = i as f64 / count;
-                let takes = self.stamp(radius, [0, 1, 2, 3].map(|k| from[k] + (to[k] - from[k]) * share), way);
+                let [takes, down] = self.stamp(radius, [0, 1, 2, 3].map(|k| from[k] + (to[k] - from[k]) * share), way);
+                if steep && down > enough {
+                    most = most.max(down);
+                }
                 if takes <= enough {
                     (went, there) = (0.0, 0.0);
                     continue;
@@ -131,22 +137,24 @@ impl Stands {
         top
     }
 
-    /// Cuts what is under a mill at one place, and says how high over its tip the most of it stood.
-    fn stamp(&mut self, radius: f64, at: Pose, way: Way) -> f64 {
+    /// Cuts what is under a mill at one place, and says how high over its tip the most of it stood:
+    /// for a mill that goes its way, and for one that comes down.
+    fn stamp(&mut self, radius: f64, at: Pose, way: Way) -> [f64; 2] {
         let [x, y, z, _] = at;
         let under = self.under(radius, at);
         if under.is_empty() {
-            return 0.0;
+            return [0.0; 2];
         }
-        let mut most = 0.0f64;
+        let mut most = [0.0f64; 2];
         for (i, off) in self.slices_under(x, radius) {
             let half = (radius * radius - off * off).max(0.0).sqrt();
             // The same of what is not too thin to count.
+            let down = ((radius - NARROW).powi(2) - off * off).max(0.0).sqrt();
             let inside = match way {
                 Way::Along => half.min(radius - NARROW),
                 Way::Across if off.abs() > radius - NARROW => 0.0,
                 Way::Across => half,
-                Way::Down => ((radius - NARROW).powi(2) - off * off).max(0.0).sqrt(),
+                Way::Down => down,
             };
             self.slice(i);
             let (Some(slice), was) = (&mut self.slices[i], &mut self.was) else { continue };
@@ -159,8 +167,8 @@ impl Stands {
                 if high - low <= HAIR || !lines.iter().any(|[a, b]| f64::from(*b) > low + HAIR && f64::from(*a) < high - HAIR) {
                     continue;
                 }
-                if inside > 0.0 {
-                    most = most.max(one.top(lines, y, inside) - z);
+                for (most, half) in most.iter_mut().zip([inside, down]).filter(|(_, half)| *half > 0.0) {
+                    *most = most.max(one.top(lines, y, half) - z);
                 }
                 let (low, high) = (low as f32, high.min(1e6) as f32);
                 let left = lines.iter().flat_map(|[a, b]| if *b <= low || *a >= high { [[*a, *b], [0.0; 2]] } else { [[*a, low], [high, *b]] });

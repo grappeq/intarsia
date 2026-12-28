@@ -42,7 +42,7 @@ fn the_way_that_takes_the_least_at_once() {
         bar.least_at_once(2.0, 1.0, &mut [&mut |_| ("a", a.clone()), &mut |_| ("b", b.clone())])
     };
     assert_eq!(of(35.0, [4.0, 5.0]), Some("b"));
-    assert_eq!(bar.said().unwrap(), "Once a cut takes more material at once than its row's 1 mm: up to 2 mm, in a narrow strip.");
+    assert_eq!(bar.said().unwrap(), "Once a cut takes more material at once than its row's 1 mm: up to 2 mm.");
     bar.least_at_once(2.0, 1.0, &mut [&mut |_| ((), line(48.0, 4.55))]);
-    assert_eq!(bar.said().unwrap(), "2 times a cut takes more material at once than its row's 1 mm: up to 2.5 mm, in a narrow strip.");
+    assert_eq!(bar.said().unwrap(), "2 times a cut takes more material at once than its row's 1 mm: up to 2.5 mm.");
 }

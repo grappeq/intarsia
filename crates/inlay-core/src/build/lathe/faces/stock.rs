@@ -78,7 +78,7 @@ impl Standing {
     pub(super) fn said(&self) -> Option<String> {
         let (count, [takes, stepdown]) = self.over;
         let times = if count == 1 { "Once".to_string() } else { format!("{count} times") };
-        (count > 0).then(|| format!("{times} a cut takes more material at once than its row's {} mm: up to {} mm, in a narrow strip.", num(stepdown), num((takes * 10.0).ceil() / 10.0)))
+        (count > 0).then(|| format!("{times} a cut takes more material at once than its row's {} mm: up to {} mm.", num(stepdown), num((takes * 10.0).ceil() / 10.0)))
     }
 
     /// A height clear of all of it.
