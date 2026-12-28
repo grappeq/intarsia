@@ -44,6 +44,7 @@ const OF_NO_TEXT: &[&str] = &[
     "model_features_of_face",
     "model_features_of_angle",
     "model_unreached",
+    "model_grooves",
     "match_features",
     "match_scaled",
     "carried_levels",

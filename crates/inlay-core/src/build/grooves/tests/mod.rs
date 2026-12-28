@@ -1,8 +1,10 @@
 //! A step that cuts picked grooves while the bar turns: its file held against the part and the
-//! bar ([`judged`], [`cuts`]), and what refuses it and what it says ([`said`]).
+//! bar ([`judged`], [`cuts`]), what refuses it and what it says ([`said`]), and
+//! the list its grooves are picked from ([`listed`]).
 
 mod cuts;
 mod judged;
+mod listed;
 mod said;
 #[allow(dead_code)]
 #[path = "../../../grooves/tests/shapes.rs"]

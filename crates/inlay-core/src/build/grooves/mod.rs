@@ -6,9 +6,11 @@
 //! - **Each mill** goes along every groove, to its full depth, before the next: its ways and how
 //!   low they go are [`way`]'s, its passes [`passes`]', from what stands of the bar ([`bar`]).
 //! - **What stays from wall to wall** is said ([`left`]), and where a groove's end is not come to.
+//! - **The page's list** of the grooves there are is [`listed`]'s.
 
 mod bar;
 mod left;
+pub mod listed;
 mod passes;
 mod task;
 mod way;
@@ -19,7 +21,7 @@ use super::lathe::{gaps_said, hundredth, others_within, out_of_the_bar, slowest_
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::OnTheAxis;
 use super::{checked_tool, Built, Means, Setup};
-use crate::grooves::{grooves_of, Groove};
+use crate::grooves::{grooves_of, CannotCut, Found, Groove};
 use crate::lathe::faces::{Cutter, Tip};
 use crate::model::{Model, Triangle};
 use crate::parts::Parts;
@@ -68,17 +70,33 @@ fn from_the_file(project: &Project, placed: &PlacedModel, model: &Model, point: 
     OnTheAxis::about(project, &[[place; 3]]).first().map(|t| t[0])
 }
 
-/// The picked grooves of a part, or every reason they are not cut: `whole` is all of it, about the axis.
-fn picked(project: &Project, task: &Grooves, placed: &PlacedModel, model: &Model, whole: &[Triangle]) -> Result<Vec<Groove>, Vec<String>> {
+/// The same undone: where a point counted from the bar's axis lies in the part's file.
+fn to_the_file(project: &Project, placed: &PlacedModel, model: &Model, point: P3) -> Option<P3> {
+    let axis = OnTheAxis::about(project, &[[[0.0; 3]; 3]])[0][0];
+    Some(placed.unplace([0, 1, 2].map(|k| point[k] - axis[k]), model.own_box()?))
+}
+
+/// All grooves of a part, `whole` about the axis, and from and to where along the bar the part is.
+fn found_in(placed: &PlacedModel, whole: &[Triangle]) -> Result<(Found, [f64; 2]), Vec<String>> {
     let ends = whole.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], p| [low.min(p[0]), high.max(p[0])]);
     if let Some((from, to)) = gaps(whole) {
         return Err(vec![gaps_said(&placed.name, ends[0], [from, to])]);
     }
-    let found = grooves_of(whole).map_err(|why| vec![why])?;
+    Ok((grooves_of(whole).map_err(|why| vec![why])?, ends))
+}
+
+/// Which of the grooves a point of the part's file picks.
+fn held_by(project: &Project, placed: &PlacedModel, model: &Model, found: &Found, point: P3) -> Option<usize> {
+    let point = from_the_file(project, placed, model, point)?;
+    found.grooves.iter().position(|groove| groove.holds(point))
+}
+
+/// The picked grooves of a part, or every reason they are not cut: `whole` is all of it, about the axis.
+fn picked(project: &Project, task: &Grooves, placed: &PlacedModel, model: &Model, whole: &[Triangle]) -> Result<Vec<Groove>, Vec<String>> {
+    let (found, ends) = found_in(placed, whole)?;
     let mut held: Vec<usize> = Vec::new();
     for point in &task.picked {
-        let point = from_the_file(project, placed, model, *point);
-        match point.and_then(|point| found.grooves.iter().position(|groove| groove.holds(point))) {
+        match held_by(project, placed, model, &found, *point) {
             Some(at) if held.contains(&at) => {}
             Some(at) => held.push(at),
             None => return Err(vec![format!("A picked groove of \"{}\" is not where it was when it was picked: pick the grooves again.", placed.name)]),
