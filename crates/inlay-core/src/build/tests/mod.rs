@@ -64,6 +64,8 @@ mod bar;
 mod held_bars;
 mod scaled_holes;
 mod thread_wide_holes;
+#[path = "../grooves/tests/mod.rs"]
+mod grooves;
 use self::clearing::*;
 use self::inlay_vcarve::*;
 use self::levels::*;

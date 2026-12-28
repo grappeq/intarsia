@@ -15,8 +15,9 @@ mod standing;
 
 pub use self::faces::NOT_BUILT as FACES_NOT_BUILT;
 pub use self::standing::LeftStanding;
-pub(super) use self::above::{far_necks, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
-pub(super) use self::limits::told_apart;
+pub(super) use self::above::{far_necks, left_by, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
+pub(super) use self::faces::{open as gaps_said, within};
+pub(super) use self::limits::{in_the_way, told_apart};
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;

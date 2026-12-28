@@ -13,7 +13,7 @@
 
 use super::{module_of, swept, Angle, Module, Tips, LENGTH_NOT_SAID};
 use crate::gcode::{Interpreted, Segment};
-use crate::project::Project;
+use crate::project::{Project, Task};
 use crate::toolpath::Move;
 
 /// How far an angle read back may be from the one it was written as,
@@ -150,13 +150,13 @@ pub(crate) fn misturned<'a>(
 
 /// Whether step `index` turns the bar between its cuts, to angles of its own.
 pub(crate) fn turns_between(project: &Project, index: usize) -> bool {
-    project.steps.get(index).is_some_and(|step| step.task.picked_faces().is_some())
+    project.steps.get(index).is_some_and(|step| step.task.picked_faces().is_some() || matches!(step.task, Task::Grooves(_)))
 }
 
 /// As [`misturned`], of the moves of step `index` of the list, held against
 /// the angle the step lies at. A step that turns the bar in a cut is at no one
 /// angle, and is held only to have one said; nor is one that turns it between its cuts, on
-/// picked faces of a part, which [`super::turned_otherwise`] holds against its own moves. None
+/// picked faces or along picked grooves of a part, which [`super::turned_otherwise`] holds against its own moves. None
 /// for every step on the bed.
 pub(crate) fn misturned_at<'a>(
     project: &Project,

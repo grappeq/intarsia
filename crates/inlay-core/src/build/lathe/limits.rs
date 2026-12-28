@@ -169,7 +169,7 @@ impl Limits {
 
 /// The other parts of the bar that the mills would cut, going so far along it: all
 /// that stands there is turned away, all the way round.
-pub(super) fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mills: &[&Tool], free: bool) -> Vec<String> {
+pub(in super::super) fn in_the_way(project: &Project, placed: &PlacedModel, middles: &[[f64; 2]], mills: &[&Tool], free: bool) -> Vec<String> {
     let reach = middles.iter().zip(mills).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], ([from, to], mill)| {
         let radius = mill.diameter / 2.0;
         [low.min(from - radius), if free { f64::INFINITY } else { high.max(to + radius) }]

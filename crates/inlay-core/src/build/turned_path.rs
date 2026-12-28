@@ -248,6 +248,30 @@ impl TurnedPath {
         self.at = to;
     }
 
+    /// Straight along the bar and down or up while it turns by `degrees` more, so fast that the
+    /// material furthest out, `furthest` from the axis, goes at the row's feed along the way the
+    /// mill goes against it, round and along together.
+    pub(super) fn sweep(&mut self, x: f64, height: f64, degrees: f64, furthest: f64) {
+        let to = [thousandth(x), thousandth_up(height)];
+        let Some(from) = self.path.angle() else { return };
+        let a = thousandth(from + self.said(degrees));
+        let (feed, plunge, turned) = (self.mill().feed, self.mill().plunge, (a - from).abs());
+        let way = (to[0] - self.at[0]).hypot(to[1] - self.at[1]).hypot(turned.to_radians() * furthest);
+        let wanted = (way / feed).max((self.at[1] - to[1]) / plunge);
+        let minutes = wanted.max(turned / self.rate);
+        if minutes <= 0.0 {
+            return;
+        }
+        let share = wanted / minutes;
+        if self.slowest[0].as_ref().is_none_or(|slowest| share < slowest.share) {
+            self.slowest[0] = Some(Slowest { share, speed: share * feed, feed, tool: self.mill().name.clone(), but_the_axis: false });
+        }
+        self.count(to, minutes);
+        let long = against_material([self.at[0], self.beside, self.at[1]], [to[0], self.beside, to[1]], [from, a]);
+        self.path.feed_turn_to(self.place(to), a, long / minutes);
+        self.at = to;
+    }
+
     fn count(&mut self, to: [f64; 2], minutes: f64) {
         if to[0].min(self.at[0]) >= self.past.0 {
             self.past.1 += minutes;

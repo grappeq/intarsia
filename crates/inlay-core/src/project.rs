@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 33;
+pub const PROJECT_FORMAT_VERSION: u32 = 34;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -50,7 +50,17 @@ const MIGRATIONS: &[Migration] = &[
     turning_steps,
     crate::axis::between_the_jaws,
     picked_faces,
+    grooves,
 ];
+
+/// Version 33 to 34. A step may cut picked grooves of a part while the bar turns (`task.type`
+/// `grooves`), see [`crate::build::Grooves`]. Nothing in an older file changes: it has no such
+/// step. The version is raised so that an older app says the file is from a newer version, in
+/// place of a fault in it.
+fn grooves(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 34.into();
+    Ok(file)
+}
 
 /// Version 32 to 33. A lathe profile may be of picked faces alone (`task.faces`), see
 /// [`crate::lathe::faces::Faces`]. Nothing in an older file changes: its profiles have none,
@@ -3245,6 +3255,8 @@ pub enum Task {
     Lathe(crate::build::Lathe),
     /// A part cut off the bar at its low end, the bar turning as the mill cuts.
     PartOff(crate::build::PartOff),
+    /// Picked grooves of a part, cut while the bar turns.
+    Grooves(crate::build::Grooves),
 }
 
 /// The finer points of a V-carve inlay. Each has a usual value, is left out
@@ -3748,6 +3760,7 @@ impl Task {
             | Task::Finish(crate::finish_step::Finish { tool_id, .. }) => tool_id.iter().map(String::as_str).collect(),
             Task::Lathe(lathe) => lathe.clearing_tool_ids.iter().map(String::as_str).collect(),
             Task::PartOff(part_off) => part_off.tool_id.iter().map(String::as_str).collect(),
+            Task::Grooves(grooves) => grooves.clearing_tool_ids.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => Vec::new(),
         }
     }
@@ -3844,6 +3857,7 @@ impl Task {
             Task::Finish(ref finish) => finish.validate(),
             Task::Lathe(ref lathe) => lathe.validate(),
             Task::PartOff(ref part_off) => part_off.validate(),
+            Task::Grooves(ref grooves) => grooves.validate(),
             Task::Saw { leave, .. } => check(
                 leave.is_finite() && leave >= 0.0,
                 "what the saw leaves standing must be 0 or more",
