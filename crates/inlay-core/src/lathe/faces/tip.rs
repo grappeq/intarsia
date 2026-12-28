@@ -88,16 +88,28 @@ struct On {
     sin: f64,
     less: f64,
     up: bool,
+    /// The same turn in radians, and how far across the bar the mill goes, evenly, from the
+    /// lower angle to the higher.
+    wide: f64,
+    goes: f64,
 }
 
 impl On {
-    const STILL: On = On { sin: 0.0, less: 0.0, up: true };
+    const STILL: On = On { sin: 0.0, less: 0.0, up: true, wide: 0.0, goes: 0.0 };
 
     /// How far to the front and how far to the back of where it is a place must be looked for,
     /// that is anywhere in `y` and `z`, to have all that comes under the mill as the bar turns.
     fn beside(self, y: [f64; 2], z: [f64; 2]) -> [f64; 2] {
         if self.sin == 0.0 {
             return [0.0; 2];
+        }
+        if self.goes != 0.0 {
+            // As seen from the mill: so far a place goes to the front by the turn, less what a
+            // sine is less than its angle, and so far the mill goes to the back.
+            let on = |z: f64| z * self.wide + self.goes;
+            let (most, least) = (on(z[1]).max(0.0), (-on(z[0])).max(0.0));
+            let less = y[0].abs().max(y[1].abs()) * self.less + z[0].abs().max(z[1].abs()) * self.wide.powi(3) / 6.0;
+            return if self.up { [least + less, most + less] } else { [most + less, least + less] };
         }
         // Turned on, a place above the axis goes to the front, and one under it to the back.
         let to_the_front = if self.up { z[1] } else { -z[0] }.max(0.0) * self.sin;
@@ -132,7 +144,7 @@ impl Tip {
     /// The same where it is no more than `most`, and else any height over that: found sooner,
     /// for one that only asks whether the mill comes so low.
     pub(super) fn height_up_to(&self, angle: f64, stand: Stand, most: f64) -> Option<f64> {
-        self.highest_under(Turned::to(angle), stand, On::STILL, most)
+        self.highest_under(Turned::to(angle), Under::the(stand), On::STILL, most)
     }
 
     /// A height under which the tip is not to be where it stands while the bar turns from one
@@ -148,24 +160,53 @@ impl Tip {
     fn through(&self, [from, to]: [f64; 2], stand: Stand) -> Option<f64> {
         let wide = (to - from).to_radians();
         let half = (wide / 2.0).sin();
-        let on = |up: bool| On { sin: wide.sin(), less: 2.0 * half * half, up };
+        let on = |up: bool| On { sin: wide.sin(), less: 2.0 * half * half, up, wide, goes: 0.0 };
         let first = self.highest(Turned::to(from), stand, on(true))?;
         let last = self.highest(Turned::to(to), stand, on(false))?;
         Some(between([first, last], wide / 2.0))
     }
 
+    /// The heights the tip may have at the two ends of a straight move, so that it is nowhere
+    /// under [`Tip::height`] on the way: the bar turns evenly from one of `angles` to the other,
+    /// the higher, by [`AT_ONCE`] at the most, while the mill's middle goes evenly from one place
+    /// `across` the bar to the other, and stays anywhere in `along`. None where nothing of the
+    /// part comes under it.
+    ///
+    /// What comes under it is under a level plane at each end, both fixed to the bar. Turned to
+    /// an angle between, no place under both is higher than a wave through the two heights, and
+    /// the straight line is lifted by the most that wave stands over the line between them.
+    pub fn height_turning(&self, angles: [f64; 2], across: [f64; 2], along: [f64; 2], radius: f64) -> Option<[f64; 2]> {
+        let wide = (angles[1] - angles[0]).to_radians();
+        let half = (wide / 2.0).sin();
+        let on = |up: bool| On { sin: wide.sin(), less: 2.0 * half * half, up, wide, goes: across[1] - across[0] };
+        let at = |k: usize| self.highest(Turned::to(angles[k]), Stand { along, across: across[k], radius }, on(k == 0));
+        let ends = match (at(0), at(1)) {
+            (Some(first), Some(last)) => [first, last],
+            (None, None) => return None,
+            // What just touches the rim, by the rounding of a number: as high as it can get.
+            (Some(one), None) | (None, Some(one)) => [one + (across[0].abs().max(across[1].abs()) + radius + 1.0) * wide.sin(); 2],
+        };
+        let lift = between(ends, wide / 2.0).max(0.0) * wide * wide / 8.0 * 1.0001;
+        Some(ends.map(|height| height + lift))
+    }
+
+    /// The least height the tip may have with the mill's middle anywhere in `along` and
+    /// `across`, the bar turned to `angle`. None where nothing of the part is under it.
+    pub fn height_over(&self, angle: f64, along: [f64; 2], across: [f64; 2], radius: f64) -> Option<f64> {
+        self.highest_under(Turned::to(angle), Under { x: along, y: across, radius: radius + TOUCH }, On::STILL, f64::INFINITY)
+    }
+
     /// The highest place, with the bar `turned`, of all that is under the mill, or comes under
     /// it while the bar goes `on`.
     fn highest(&self, turned: Turned, stand: Stand, on: On) -> Option<f64> {
-        self.highest_under(turned, stand, on, f64::INFINITY)
+        self.highest_under(turned, Under::the(stand), on, f64::INFINITY)
     }
 
     /// No longer looked for once one is over `most`.
-    fn highest_under(&self, turned: Turned, stand: Stand, on: On, most: f64) -> Option<f64> {
+    fn highest_under(&self, turned: Turned, under: Under, on: On, most: f64) -> Option<f64> {
         if self.boxes.is_empty() {
             return None;
         }
-        let under = Under { x: stand.along, y: [stand.across; 2], radius: stand.radius + TOUCH };
         // How high a box reaches, where it is under the mill.
         let reaches = |at: usize| {
             let Within { low, high, .. } = self.boxes[at];
@@ -207,7 +248,13 @@ impl Tip {
                 if best.is_some_and(|best| z[1] <= best) {
                     continue;
                 }
-                let [back, front] = on.beside(range(1), z);
+                // What of it is off the mill's sides along the bar never comes under it.
+                let [y, up] = if on.sin == 0.0 { [range(1), z] } else {
+                    let window = [under.x[0] - under.radius, under.x[1] + under.radius];
+                    let Some(ranges) = between_sides(&t, window) else { continue };
+                    ranges
+                };
+                let [back, front] = on.beside(y, up);
                 let here = Under { y: [under.y[0] - back, under.y[1] + front], ..under };
                 if let Some(height) = here.highest_of(&t) {
                     best = Some(best.map_or(height, |best| best.max(height)));
@@ -286,7 +333,34 @@ fn between([first, last]: [f64; 2], half: f64) -> f64 {
     if across.atan2(up).abs() <= half { ends.max(up.hypot(across)) } else { ends }
 }
 
+/// How far across the bar and up what of a triangle is in a stretch along it goes. None where
+/// it is out of that.
+fn between_sides(t: &Triangle, [low, high]: [f64; 2]) -> Option<[[f64; 2]; 2]> {
+    let mut out = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+    let mut take = |y: f64, z: f64| {
+        for (range, v) in out.iter_mut().zip([y, z]) {
+            *range = [range[0].min(v - TOUCH), range[1].max(v + TOUCH)];
+        }
+    };
+    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+        if (low..=high).contains(&a[0]) {
+            take(a[1], a[2]);
+        }
+        for x in [low, high] {
+            if (a[0] < x) != (b[0] < x) {
+                let share = (x - a[0]) / (b[0] - a[0]);
+                take(a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share);
+            }
+        }
+    }
+    (out[0][0] <= out[0][1]).then_some(out)
+}
+
 impl Under {
+    fn the(stand: Stand) -> Under {
+        Under { x: stand.along, y: [stand.across; 2], radius: stand.radius + TOUCH }
+    }
+
     /// The highest place of a triangle that is under the mill.
     fn highest_of(&self, t: &Triangle) -> Option<f64> {
         let mut best: Option<f64> = None;

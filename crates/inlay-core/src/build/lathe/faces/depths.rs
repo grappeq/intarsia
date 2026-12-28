@@ -5,7 +5,9 @@
 //!   than the row's depth: the first is that much under the most that stands along the line,
 //!   the last is the way itself.
 //!   What is under the rim by less than half a cell of the bar is not counted for that
-//!   ([`super::stock::Standing::tops`]): a pass may take such a sliver at any height.
+//!   ([`super::stock::Standing::tops`]). Where a pass would take more than the row's depth of
+//!   such a sliver, the line is cut by what stands under all of the mill instead
+//!   ([`super::stock::Standing::least_at_once`]).
 //! - **It goes in at the lowest place** and climbs out from there both ways: where nothing
 //!   stands straight down, and else down a ramp along the line, to and fro, as steep as the
 //!   step's setting for the material says. With that at 0 it goes straight down, at the row's

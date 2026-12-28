@@ -3,9 +3,12 @@
 //! how a line is entered and how deep its passes go. That the part is not cut is no matter of
 //! it: the ways themselves keep off that.
 
+use super::round::turning;
 use super::taken::{Pose, Stands};
 use super::super::super::num;
 use crate::around::{Around, Stroke};
+use crate::lathe::faces::Sweep;
+use crate::project::Project;
 use crate::sim::ToolProfile;
 use crate::toolpath::P3;
 use crate::tools::Tool;
@@ -45,6 +48,14 @@ impl Standing {
         Standing { shape, bar, rows, stands: Stands::uncut(shape, long), over: (0, [0.0; 2]) }
     }
 
+    /// The bar of a project as it is put in, for the `mills` of a step.
+    pub(super) fn of<T>(project: &Project, mills: &[(&Tool, T)]) -> Result<Standing, Vec<String>> {
+        let shape = Shape::of(project).ok_or_else(|| vec!["Internal error: the shape of the bar is not known.".to_string()])?;
+        let [long, ..] = crate::views::size_of(project);
+        let narrowest = mills.iter().map(|(tool, _)| tool.diameter / 2.0).fold(f64::INFINITY, f64::min);
+        Ok(Standing::uncut(shape, long, narrowest))
+    }
+
     pub(super) fn cell(&self) -> f64 {
         self.bar.map().cell
     }
@@ -76,6 +87,24 @@ impl Standing {
         Some(went)
     }
 
+    /// Cuts the bar with straight moves where none takes more at once than `stepdown`: the most
+    /// one takes, or None and the bar as it was. For [`Standing::least_at_once`] alone: the
+    /// coarser bar is not cut.
+    pub(super) fn holds(&mut self, radius: f64, stepdown: f64, moves: &[[Pose; 2]]) -> Option<f64> {
+        if self.stands.tried(radius, moves, stepdown + NO_MORE) > 0.0 {
+            self.stands.back();
+            return None;
+        }
+        self.stands.keep();
+        Some(self.stands.met)
+    }
+
+    /// How high material stands at the most about the mill at each of `at`, with all that is
+    /// within `about` of it.
+    pub(super) fn highest(&mut self, radius: f64, about: f64, at: &[Pose]) -> Vec<f64> {
+        at.iter().map(|pose| self.stands.highest(radius + about, *pose)).collect()
+    }
+
     /// What is said of cuts that took more at once than their row's depth.
     pub(super) fn said(&self) -> Option<String> {
         let (count, [takes, stepdown]) = self.over;
@@ -101,6 +130,18 @@ impl Standing {
         for [from, to] in pieces {
             let [from, to] = [from, to].map(|p| [p[0], at.across, p[1]]);
             cutting.cut(&profile, &Stroke { from, to, turned: [at.angle; 2] });
+        }
+    }
+
+    /// Cuts it with straight pieces of a sweep, each from an angle and a height to the next.
+    pub(super) fn sweep(&mut self, tool: &Tool, sweep: &Sweep, pieces: &[[[f64; 2]; 2]]) {
+        let profile = ToolProfile::of(tool);
+        let mut cutting = self.bar.cutting();
+        for [from, to] in pieces {
+            for [a, b] in turning(sweep, *from, *to) {
+                let at = |p: [f64; 3]| [sweep.along, p[1], p[2]];
+                cutting.cut(&profile, &Stroke { from: at(a), to: at(b), turned: [a[0], b[0]] });
+            }
         }
     }
 

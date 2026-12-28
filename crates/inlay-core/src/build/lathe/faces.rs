@@ -1,10 +1,10 @@
 //! A lathe profile on picked faces ([`Faces`]): what refuses it, and its file. Its moves along
-//! the bar are [`along`]'s; those round it are not made yet (slice 3 of
-//! `docs/design/picked-faces-plan.md`), and a step with them that nothing refuses says so
-//! ([`NOT_BUILT`]). The geometry is in [`crate::lathe::faces`].
+//! the bar are [`along`]'s and those round it [`round`]'s
+//! (`docs/design/picked-faces-plan.md`). The geometry is in [`crate::lathe::faces`].
 
 mod along;
 mod depths;
+mod round;
 mod stock;
 mod taken;
 
@@ -22,8 +22,6 @@ use crate::project::{PlacedModel, Project, Task};
 use crate::surface::gaps;
 use crate::tools::Tool;
 
-/// What a step round the bar says that nothing refuses.
-pub const NOT_BUILT: &str = "Cutting picked faces round the bar is not built yet: cut them along the bar.";
 /// How far a mill keeps off another part in the bar, mm.
 const OFF: f64 = 0.002;
 /// What refuses a step with no face picked.
@@ -159,11 +157,9 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, picked: &Face
     let turned = Turned::of(project, index)?;
     // What is refused of a mill's own row too.
     let mills = turned.mills(&task.clearing_tool_ids)?;
-    match picked.moves {
-        Moves::Along => {
-            let made = along::made(project, index, task, &on, &turned, mills)?;
-            turned.built(made)
-        }
-        Moves::Round => Err(vec![NOT_BUILT.to_string()]),
-    }
+    let made = match picked.moves {
+        Moves::Along => along::made(project, index, task, &on, &turned, mills)?,
+        Moves::Round => round::made(project, index, task, &on, &turned, mills)?,
+    };
+    turned.built(made)
 }

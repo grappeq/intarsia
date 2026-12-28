@@ -7,6 +7,7 @@ mod look;
 mod quick;
 mod reached;
 mod straight;
+mod sweep;
 mod tip;
 mod way;
 pub(crate) mod shapes;

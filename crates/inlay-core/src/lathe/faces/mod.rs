@@ -20,6 +20,8 @@
 //! - [`lines`]: at which angles and where across lines go along the bar.
 //! - [`Over`]: the way of the tip along a line, over the faces and never under the part, and
 //!   what it leaves of them ([`Cut::leaves`]).
+//! - [`Rocked`]: the sweeps over curved faces round the bar, at one place along it after
+//!   another, and what each leaves ([`Sweep::leaves`]).
 //! - [`most_unreached`]: what of a face stays however the lines go.
 
 mod foot;
@@ -29,6 +31,7 @@ mod look;
 mod picked;
 mod reached;
 mod straight;
+mod sweep;
 mod tip;
 mod way;
 
@@ -37,6 +40,7 @@ pub use lines::{lines, Line, Mill};
 pub use look::{Face, Span};
 pub use picked::{Faces, Moves, Picked};
 pub use reached::{most_unreached, reaches, Left, STAYS};
+pub use sweep::{flat_and_curved, Rocked, Rocking, Spot, Stop, Sweep};
 pub use tip::{Stand, Tip};
 pub use way::{height_at, Cut, Over, Place, Way};
 

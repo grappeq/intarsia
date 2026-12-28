@@ -9,7 +9,7 @@ use super::lathe_roughed::{mill_of, whole};
 use super::turning_tasks::{lathe, part_off, to, Far, Scene, NOTHING};
 use super::*;
 use crate::axis::BarShape;
-use crate::build::{build_listed, driven, turning_key, FACES_NOT_BUILT};
+use crate::build::{build_listed, driven, turning_key};
 use crate::lathe::faces::tests::shapes::{slotted, tapered_hexagon};
 use crate::lathe::faces::{Faces, Moves, Picked};
 use crate::lathe::tests::shapes::turned;
@@ -102,10 +102,10 @@ fn what_is_left_out_is_the_default_and_a_wrong_number_is_refused() {
     }
 }
 
-/// Flats, corners and the taper: nothing refuses them but round the bar, which is not built.
+/// Flats, corners and the taper: nothing refuses them, along the bar or round it.
 /// The stretch and the neck are of no account.
 #[test]
-fn faces_that_can_be_cut_give_a_file_along_the_bar_alone() {
+fn faces_that_can_be_cut_give_a_file() {
     for picked in [&[[1, 0]][..], &[[1, 0], [1, 1], [1, 2]], &[[0, 1], [0, 2], [1, 7]]] {
         let plain = hexagon_with(picked, |_| ());
         assert_eq!(plain.why("x"), NOTHING);
@@ -113,7 +113,7 @@ fn faces_that_can_be_cut_give_a_file_along_the_bar_alone() {
         assert_eq!(whole(&stretched, "x").gcode, whole(&plain, "x").gcode);
         let mut round = hexagon_with(picked, |_| ());
         faces_of(&mut round).moves = Moves::Round;
-        assert_eq!(round.why("x"), [FACES_NOT_BUILT]);
+        assert_eq!(round.why("x"), NOTHING);
     }
     // Begun at any angle, and with the drawing mirrored, which is of its own shapes alone.
     let mut scene = hexagon_with(&[[1, 3]], |_| ());

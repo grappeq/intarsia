@@ -975,7 +975,7 @@ export interface LatheStep {
   ridge: number;
   /** How thick the bar is left at the part's far end where something holds it there. */
   neck: number;
-  /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. The core refuses `round` as not built yet. */
+  /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. */
   faces?: LatheFaces;
 }
 

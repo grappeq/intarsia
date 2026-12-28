@@ -2,7 +2,7 @@
 
 What is open, and where each plan stands. An item that belongs to a plan is a line of that
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
-[done.md](done.md). Next id: W223.
+[done.md](done.md). Next id: W224.
 
 ## The plans
 
@@ -216,9 +216,11 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W181 `web/src/agent/commands.ts` is near its size limit.
 - W182 Thicker and longer bars were not timed.
 - W183 A faint real thread of material past the part's end.
-- W221 Milling picked faces round the bar is refused as not built yet.
 - W222 A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
-- W? At a low feed a lathe profile over the whole bar goes faster through the material than its row says: the turn onto the axis by up to 8%, short moves on slopes by up to 76%, measured at 60 and 120 mm/min and not at 300 or 1000. Why the short moves go so far over is not found, and between 120 and 300 nothing was measured.
+- W223 Round the bar with two mills, what the sweeps do not come to on a curved face goes to the last mill alone: beside a wall the larger one can cut nothing. With 6 and 3 mm one such face took 6.9 min, with the 6 alone 2.9. The step's note says so.
+- W? At a low feed a lathe profile over the whole bar goes faster through the material than its row says: the turn onto the axis by up to 8%, short moves on slopes by up to 76%, and short turns with the mill standing by up to 37%, where the build reckons that nothing is cut. Measured at 60 and 120 mm/min and not at 300 or 1000; between 120 and 300 nothing was measured. By the code, handing `turn_to` the real time of the two motions together, as `sweep` does, would mend the first and very likely the second. It would not mend the third.
+- W? The finish of a lathe profile over the whole bar can take more than its row says by up to half the finishing allowance, less 0.05 mm, where a ridge of the roughing still stands: the check of its depth does not count that ridge. Seen once, 0.38 mm at a row of 0.3, with a mill of 1 after one of 10 in a rounded corner.
+- W? The check of how deep the finish over the whole bar goes reckons what stands too high at some places, and steps down where the row would have held: 10 of 39 parts got 0.6 to 2.8 minutes more. And a high wall with more left on it than a tenth of the mill is stepped down with about 6 turns a depth where one might do: a wall of 6.2 mm with a mill of 1 at a row of 0.1 takes 66 minutes of them.
 
 ## Further out
 

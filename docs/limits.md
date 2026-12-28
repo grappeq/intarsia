@@ -34,7 +34,7 @@ Looked at, and left for the reason given. None is waiting to be built.
   - A lathe profile, of the whole bar or on picked faces, may take a strip in one go too,
     by the owner's decision of 2026-12-28: one at most a tenth of the mill's diameter wide,
     0.6 mm with a mill of 6. The width is measured in from the mill's rim, across the way it
-    goes. This does not cover a wider strip, as at the far end of a whole-bar profile.
+    goes. This does not cover a wider strip.
   - On picked faces less than that is used: strips from about 0.13 mm wide are taken by the
     stepdown or noted, but for some at walls that lean by about 0.1 mm, where one 0.24 mm
     wide was seen to take 1.2 mm at a stepdown of 1 with no note.

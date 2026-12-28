@@ -210,11 +210,9 @@ fn a_face_with_another_body_on_it_is_refused() {
     assert!(why.len() == 1 && why[0].contains(" cannot come down to all of a picked face: "), "{why:?}");
 }
 
-/// A flat along a round part, that ends at a wall where one of the bar's cells does: what two lines
-/// leave there between them is thinner than from there to the middle of the cell, up to 0.107 mm. The
-/// lines for it were left out as with nothing to cut, and nothing was said.
-#[test]
-fn a_foot_where_a_cell_of_the_bar_ends() {
+/// A flat along a round part, with the round to both sides of it one face, that ends at a wall where
+/// one of the bar's cells does: the bar's low end is 30 before the part's, and a cell is 0.3.
+pub(super) fn walled_where_a_cell_ends(turned: f64) -> Shape3 {
     let section = |radius: f64, flat: f64| -> Section {
         let corner = |i: usize| {
             let at = way(3.75 * i as f64 - 90.0);
@@ -223,8 +221,14 @@ fn a_foot_where_a_cell_of_the_bar_ends() {
         };
         ((0..96).map(corner).collect(), vec![48, 48])
     };
-    let part = |turned: f64| along(&[(0.0, section(5.0, 3.2)), (12.0, section(5.0, 3.2)), (12.0, section(6.5, 9.0)), (17.0, section(6.5, 9.0))]).turned(turned);
-    // The bar's low end is 30 before the part's, and a cell is 0.3.
+    along(&[(0.0, section(5.0, 3.2)), (12.0, section(5.0, 3.2)), (12.0, section(6.5, 9.0)), (17.0, section(6.5, 9.0))]).turned(turned)
+}
+
+/// What two lines leave there between them is thinner than from there to the middle of the cell, up
+/// to 0.107 mm. The lines for it were left out as with nothing to cut, and nothing was said.
+#[test]
+fn a_foot_where_a_cell_of_the_bar_ends() {
+    let part = walled_where_a_cell_ends;
     for (diameter, turned) in [(4.0, 77.0), (4.0, -41.0), (6.0, -41.0)] {
         cut_to_the_foot_within(&part(turned), &[[0, 0]], diameter, 0.4, STAYS);
     }
