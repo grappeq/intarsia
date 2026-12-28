@@ -43,6 +43,8 @@ pub(super) struct Stands {
     slices: Vec<Option<Slice>>,
     /// What lines were before a cut that is tried.
     was: Option<Vec<(usize, usize, Vec<[f32; 2]>)>>,
+    /// The most that what was last tried took anywhere, enough or not, mm.
+    pub(super) met: f64,
 }
 
 /// The lines at one place along the bar.
@@ -65,7 +67,7 @@ impl Stands {
     pub(super) fn uncut(shape: Shape, long: f64) -> Stands {
         let round = (std::f64::consts::PI * shape.swept() / APART).ceil().max(8.0) as usize;
         let ways = (0..round).map(|k| (360.0 * k as f64 / round as f64).to_radians().sin_cos().into()).collect();
-        Stands { shape, ways, slices: (0..(long / APART).ceil() as usize).map(|_| None).collect(), was: None }
+        Stands { shape, ways, slices: (0..(long / APART).ceil() as usize).map(|_| None).collect(), was: None, met: 0.0 }
     }
 
     /// Cuts what is under a mill of `radius` that goes straight from place to place, and says the
@@ -73,6 +75,7 @@ impl Stands {
     /// go again by [`Stands::back`], or kept by [`Stands::keep`].
     pub(super) fn tried(&mut self, radius: f64, moves: &[[Pose; 2]], enough: f64) -> f64 {
         self.was.get_or_insert_with(Vec::new);
+        self.met = 0.0;
         let mut most = 0.0f64;
         // How far it went on through more than enough, and the most of that.
         let (mut went, mut there) = (0.0, 0.0f64);
@@ -87,6 +90,7 @@ impl Stands {
             for i in 1..=count as usize {
                 let share = i as f64 / count;
                 let takes = self.stamp(radius, [0, 1, 2, 3].map(|k| from[k] + (to[k] - from[k]) * share), way);
+                self.met = self.met.max(takes);
                 if takes <= enough {
                     (went, there) = (0.0, 0.0);
                     continue;

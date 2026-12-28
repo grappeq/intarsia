@@ -85,6 +85,24 @@ impl Standing {
         Some(went)
     }
 
+    /// Cuts the bar with straight moves where none takes more at once than `stepdown`: the most
+    /// one takes, or None and the bar as it was. For [`Standing::least_at_once`] alone: the
+    /// coarser bar is not cut.
+    pub(super) fn holds(&mut self, radius: f64, stepdown: f64, moves: &[[Pose; 2]]) -> Option<f64> {
+        if self.stands.tried(radius, moves, stepdown + NO_MORE) > 0.0 {
+            self.stands.back();
+            return None;
+        }
+        self.stands.keep();
+        Some(self.stands.met)
+    }
+
+    /// How high material stands at the most about the mill at each of `at`, with all that is
+    /// within `about` of it.
+    pub(super) fn highest(&mut self, radius: f64, about: f64, at: &[Pose]) -> Vec<f64> {
+        at.iter().map(|pose| self.stands.highest(radius + about, *pose)).collect()
+    }
+
     /// What is said of cuts that took more at once than their row's depth.
     pub(super) fn said(&self) -> Option<String> {
         let (count, [takes, stepdown]) = self.over;

@@ -318,8 +318,11 @@ fn square_stock() {
     let picked = [[1, 0], [1, 1]];
     let scene = scene(&part, &picked, BarShape::Rectangular, 14.0, |_| ());
     let (file, _) = hold(&scene, &part, &picked, &[[1, 0]], RIDGE);
-    let [along, down] = at_once(&scene, &file);
-    assert!(along <= file.program.tools[0].tool.cutting[0].stepdown + 0.06 && down <= 0.1, "{along} {down}");
+    // Asked of the finer lines: the round stock takes what is left of one cut through its middle
+    // for all of it.
+    super::picked_faces_taken::holds_the_depth(&scene, &file, [25.0, 65.0]);
+    let down = super::taken_at_once::straight_down(&scene, &file, [25.0, 65.0], 0.05);
+    assert!(down.by <= 0.1, "{down:?}");
 }
 
 /// A hollow is cut along the bar, to the byte as with the mill moving so, and that is said.

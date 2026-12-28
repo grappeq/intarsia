@@ -13,15 +13,17 @@
 //!   ([`super::depths`]), its ramp laid round the bar. It is of a mill wider by what is left for
 //!   the finish and is that much higher.
 //! - **The finish** goes on from sweep to sweep without lifting the mill. Where more stands than
-//!   the finish is to take, or the next sweep does not begin where the last one ended, it is
-//!   gone into anew, as in the roughing.
+//!   the finish is to take, or more than the row's depth in a strip however narrow, or the next
+//!   sweep does not begin where the last one ended, it is gone into anew, as in the roughing.
+//!   Each sweep is asked of by itself: the next may be deeper, or meet what the last did not.
 
 use super::super::super::turned_path::TurnedPath;
 use super::super::super::turning_file::{Made, Turned};
 use super::super::super::turning_tasks::Lathe;
 use super::along::{finished, reach, Goes as What, Job, OneMill, Rows, Tally, CLOSE_ROUGH, NONE};
-use super::depths::{most_over, places, Goes, Into, Line};
+use super::depths::{most_over, places, Dry, Goes, Into, Line};
 use super::stock::{At, Standing};
+use super::taken::Pose;
 use super::OnFaces;
 use crate::lathe::faces::{flat_and_curved, height_at, Cut, Group, Place, Rocked, Rocking, Spot, Stop, Sweep, STAYS};
 use crate::project::Project;
@@ -34,6 +36,8 @@ const KEPT: f64 = 0.0012;
 const OF_THE_RIDGE: f64 = 0.4;
 /// More than this over what the roughing is to leave, mm, is gone down through depth by depth.
 const MORE: f64 = 0.12;
+/// Nothing stands over a sweep where nothing does this near the mill either, mm.
+const ABOUT: f64 = 0.1;
 /// Two sweeps whose ends are no further apart are joined, degrees.
 const NEAR: f64 = 3.0;
 /// The least the bar is taken to stand from the axis for how far a ramp goes round it, mm.
@@ -109,6 +113,7 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
     if along_too {
         tally.notes.push(ALONG_TOO.to_string());
     }
+    tally.notes.extend(bar.said());
     let left: Vec<Spot> = groups.iter().flat_map(|group| group.left.iter().map(|place| Spot { place: *place, angle: 0.0 }).chain(group.curved.iter().flat_map(|one| one.stay.clone()))).collect();
     let least = |spot: &Spot| cuts.iter().map(|cut| cut.leaves(spot.place.at)).chain(sweeps.iter().map(|sweep| sweep.leaves(spot, 0.0))).fold(f64::INFINITY, f64::min);
     let stays = left.iter().map(|spot| (least(spot), spot.place)).collect();
@@ -172,7 +177,7 @@ impl Go<'_, '_> {
             for mut sweep in curved.faces.sweeps(&rocking, stop.along, beside, left) {
                 sweep.way.iter_mut().for_each(|place| place[1] += more);
                 sweep.radius = self.mill.tool.diameter / 2.0;
-                let (places, tops) = self.tops(&sweep, false);
+                let (places, tops) = self.tops(&sweep);
                 if most_over(&sweep.way, &places, &tops) > NONE[0] {
                     self.anew(&sweep, &places, tops, false);
                 }
@@ -230,47 +235,37 @@ impl Go<'_, '_> {
     fn chain(&mut self, first: usize, chain: &[Sweep]) {
         // Where the mill is down at the end of the sweep before: that sweep, and which end.
         let mut before: Option<(&Sweep, usize)> = None;
-        // How much stood over the last sweep it was asked of, and where that was; and where the
-        // bar was last cut with one.
-        let mut stood: Option<(f64, f64)> = None;
+        // Where the bar was last cut with one.
         let mut taken = f64::NEG_INFINITY;
         for (k, sweep) in chain.iter().enumerate() {
-            let near = |x: f64| sweep.along - x < self.bar.cell();
-            let mut asked = None;
-            if !stood.is_some_and(|(x, _)| near(x)) {
-                let (places, tops) = self.tops(sweep, false);
-                let mut most = most_over(&sweep.way, &places, &tops);
-                // Left out only where nothing stands about it either: a cell of the bar may be wider
-                // than the step from sweep to sweep.
-                if most <= NONE[1] {
-                    most = most_over(&sweep.way, &places, &self.tops(sweep, true).1);
-                }
-                stood = Some((sweep.along, most));
-                asked = Some((places, tops));
-            }
-            let most = stood.map_or(0.0, |(_, most)| most);
+            let (places, tops) = self.tops(sweep);
+            let most = most_over(&sweep.way, &places, &tops);
+            // Left out only where nothing stands about it either: the lines of the bar may be
+            // further apart than two sweeps.
             if most <= NONE[1] {
-                before = None;
-                continue;
+                let at: Vec<Pose> = places.iter().map(|angle| [sweep.along, sweep.across(*angle), 0.0, *angle]).collect();
+                if most_over(&sweep.way, &places, &self.bar.highest(sweep.radius, ABOUT, &at)) <= NONE[1] {
+                    before = None;
+                    continue;
+                }
             }
             let shallow = most <= self.job.task.allowance + MORE;
-            let joined = before.filter(|_| shallow).is_some_and(|(last, end)| self.join(last, sweep, end));
-            let to = match before.filter(|_| joined) {
+            let joined = before.filter(|_| shallow).and_then(|(last, end)| self.join(last, sweep, end));
+            let to = match before.filter(|_| joined.is_some()) {
                 Some((_, end)) => {
-                    self.follow(sweep, 1 - end);
+                    self.follow(sweep, 1 - end, joined.unwrap_or(0.0));
                     1 - end
                 }
                 None => {
-                    let (places, tops) = asked.unwrap_or_else(|| self.tops(sweep, false));
                     self.anew(sweep, &places, tops, true);
-                    (stood, taken) = (Some((sweep.along, most.min(self.job.task.allowance + MORE))), sweep.along);
+                    taken = sweep.along;
                     // Over what is cut to the end it goes to by the side the mill stands on.
                     let end = usize::from((first + k).is_multiple_of(2));
-                    self.follow(sweep, end);
+                    self.follow(sweep, end, 0.0);
                     end
                 }
             };
-            if joined && (!(sweep.along - taken < self.bar.cell() / 2.0) || k + 1 == chain.len()) {
+            if joined.is_some() && (!(sweep.along - taken < self.bar.cell() / 2.0) || k + 1 == chain.len()) {
                 let pieces: Vec<[[f64; 2]; 2]> = sweep.way.windows(2).map(|two| [two[0], two[1]]).collect();
                 self.bar.sweep(self.mill.tool, sweep, &pieces);
                 taken = sweep.along;
@@ -279,11 +274,10 @@ impl Go<'_, '_> {
         }
     }
 
-    /// How high material stands at places of a sweep; `about` it as well, with all that is within
-    /// a cell of the mill.
-    fn tops(&self, sweep: &Sweep, about: bool) -> (Vec<f64>, Vec<f64>) {
+    /// How high material stands at places of a sweep, but for what the bar's cells do not tell.
+    fn tops(&self, sweep: &Sweep) -> (Vec<f64>, Vec<f64>) {
         let places = places(&sweep.way, (self.bar.cell() / self.sweeps).to_degrees());
-        let top = |angle: &f64| self.bar.tops(At { angle: *angle, across: sweep.across(*angle), radius: sweep.radius + if about { self.bar.cell() } else { 0.0 } }, &[sweep.along], about)[0];
+        let top = |angle: &f64| self.bar.tops(At { angle: *angle, across: sweep.across(*angle), radius: sweep.radius }, &[sweep.along], false)[0];
         let tops = places.iter().map(top).collect();
         (places, tops)
     }
@@ -297,37 +291,51 @@ impl Go<'_, '_> {
         let low = sweep.way.iter().map(|place| place[1]).fold(f64::INFINITY, f64::min).max(LEAST);
         let mm = (1.0 / low).to_degrees();
         let into = Into { stepdown: self.mill.row.stepdown, slope: self.job.slope / mm, mm };
+        // As a line along the bar: by what stands under all of the mill where that is more than
+        // the bar's cells say.
+        let clear = self.bar.clear();
+        let dry = |tops: Vec<f64>, strips: bool| {
+            let mut dry = Dry { clear, at: [sweep.ends()[0], clear] };
+            let line = Line::new(&mut dry, into, &sweep.way, places, tops.clone());
+            let went = if strips { line.of_strips() } else { line }.cut(whole);
+            ((tops, strips), went.pieces.iter().flat_map(|[from, to]| poses(sweep, *from, *to)).collect())
+        };
+        let known = tops.clone();
+        let (tops, strips) = self.bar.least_at_once(sweep.radius, into.stepdown, &mut [
+            &mut |_| dry(known.clone(), false),
+            &mut |stands| dry(places.iter().map(|angle| stands.highest(sweep.radius, [sweep.along, sweep.across(*angle), 0.0, *angle])).collect(), true),
+        ]).unwrap_or((tops, false));
         let mut on = OnSweep { path: &mut *self.path, sweep, sweeps: self.sweeps, stands: f64::INFINITY, angle: sweep.ends()[0] };
-        let went = Line::new(&mut on, into, &sweep.way, places, tops).cut(whole);
+        let line = Line::new(&mut on, into, &sweep.way, places, tops);
+        let went = if strips { line.of_strips() } else { line }.cut(whole);
         self.bar.sweep(self.mill.tool, sweep, &went.pieces);
         self.tally.plunged += went.plunged;
         let [from, to] = sweep.ends();
         self.tally.turned(self.group, from, to);
     }
 
-    /// From where the mill is on a sweep along it to its first end or its last.
-    fn follow(&mut self, sweep: &Sweep, end: usize) {
+    /// From where the mill is on a sweep along it to its first end or its last, where so much
+    /// stands over that.
+    fn follow(&mut self, sweep: &Sweep, end: usize, stands: f64) {
         let from = self.path.turned();
-        let mut on = OnSweep { path: &mut *self.path, sweep, sweeps: self.sweeps, stands: self.job.task.allowance + MORE, angle: from };
-        let past = |place: &&[f64; 2]| if end == 0 { place[0] <= from } else { place[0] >= from };
-        let ahead: Vec<[f64; 2]> = sweep.way.iter().filter(past).copied().collect();
-        let mut go = |place: &[f64; 2]| on.cut(place[0], place[1]);
-        if end == 0 { ahead.iter().rev().for_each(&mut go) } else { ahead.iter().for_each(&mut go) }
+        let mut on = OnSweep { path: &mut *self.path, sweep, sweeps: self.sweeps, stands: stands.max(self.job.task.allowance + MORE), angle: from };
+        ahead(sweep, from, end).iter().for_each(|place| on.cut(place[0], place[1]));
         let [from, to] = sweep.ends();
         self.tally.turned(self.group, from, to);
     }
 
     /// From an `end` of a sweep over to the same end of the next, up as far as the part asks for
-    /// on the way, and down to it. False, and nothing cut, where the two are not beside one
-    /// another or it would go down into material that is more than the finish is to take.
-    fn join(&mut self, last: &Sweep, next: &Sweep, end: usize) -> bool {
+    /// on the way, and down to it. None, and nothing cut, where the two are not beside one
+    /// another, or it would go down into material that is more than the finish is to take, or
+    /// there or on along the next more would be cut at once than the row's depth. Else the most that is.
+    fn join(&mut self, last: &Sweep, next: &Sweep, end: usize) -> Option<f64> {
         let of = |sweep: &Sweep| {
             let place = sweep.way[if end == 0 { 0 } else { sweep.way.len() - 1 }];
             (place[0], sweep.across(place[0]), place[1])
         };
         let ((from, was, here), (to, across, there)) = (of(last), of(next));
         if (from - to).abs() > NEAR || (next.along - last.along) > self.mill.row.stepover + 1e-3 {
-            return false;
+            return None;
         }
         let along = [last.along, next.along];
         let tip = &self.job.on.tip;
@@ -341,13 +349,47 @@ impl Go<'_, '_> {
         // What stands where it goes.
         let stands = |angle: f64, across: f64| self.bar.tops(At { angle, across, radius: next.radius }, &along, false).into_iter().fold(f64::NEG_INFINITY, f64::max);
         if stands(from, was).max(stands(to, across)) > there + self.job.task.allowance + MORE {
-            return false;
+            return None;
         }
-        self.path.sweep(last.along, over, was, from, None);
-        self.path.sweep(next.along, over, across, to, None);
-        self.path.sweep(next.along, there, across, to, None);
-        true
+        // Up, along the bar and across it, and down. Where the bar turns too that is after the way
+        // along it, each at its own feed: at once the rim would go at that of both.
+        let mut way = vec![[last.along, was, here, from], [last.along, was, over, from]];
+        if from != to {
+            way.push([next.along, was, over, from]);
+        }
+        way.extend([[next.along, across, over, to], [next.along, across, there, to]]);
+        let mut moves: Vec<[Pose; 2]> = way.windows(2).map(|two| [two[0], two[1]]).collect();
+        let mut at = [to, there];
+        for place in ahead(next, to, 1 - end) {
+            moves.extend(poses(next, at, place));
+            at = place;
+        }
+        let takes = self.bar.holds(next.radius, self.mill.row.stepdown, &moves)?;
+        // As fast as what is furthest out under the mill may go.
+        let stands = takes.max(self.job.task.allowance + MORE);
+        let furthest = (was.abs().max(across.abs()) + next.radius).hypot(over + stands).min(self.sweeps);
+        let round = (from - to).abs().to_radians() * furthest > (across - was).abs();
+        for two in way.windows(2) {
+            let [[.., before], [along, across, height, angle]] = [two[0], two[1]];
+            self.path.sweep(along, height, across, angle, (angle != before && round).then_some(furthest));
+        }
+        Some(takes)
     }
+}
+
+/// The places of a sweep from an angle on to its first end or its last, in the order they are come to.
+fn ahead(sweep: &Sweep, from: f64, end: usize) -> Vec<[f64; 2]> {
+    let past = |place: &&[f64; 2]| if end == 0 { place[0] <= from } else { place[0] >= from };
+    let mut out: Vec<[f64; 2]> = sweep.way.iter().filter(past).copied().collect();
+    if end == 0 {
+        out.reverse();
+    }
+    out
+}
+
+/// A straight way of a sweep, as [`turning`] parts it, by where the mill is.
+fn poses(sweep: &Sweep, from: [f64; 2], to: [f64; 2]) -> Vec<[Pose; 2]> {
+    turning(sweep, from, to).into_iter().map(|ends| ends.map(|[angle, across, height]| [sweep.along, across, height, angle])).collect()
 }
 
 /// A sweep as a line is cut along it: a place of it is an angle of the bar.

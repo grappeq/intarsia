@@ -58,6 +58,7 @@ mod picked_faces_round;
 mod picked_faces_round_angles;
 mod picked_faces_round_feet;
 mod picked_faces_round_refused;
+mod picked_faces_round_taken;
 mod picked_faces_taken;
 mod not_run_by_the_list;
 mod refused_by_moves;
