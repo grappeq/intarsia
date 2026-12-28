@@ -6,7 +6,7 @@
 use super::lathe_roughed::mill_of;
 use super::picked_faces_along::{hold_beside, scene};
 use super::picked_faces_feet::tips;
-use super::taken_at_once::taken;
+use super::taken_at_once::{straight_down, taken};
 use super::turning_tasks::Scene;
 use super::*;
 use crate::axis::BarShape;
@@ -109,4 +109,38 @@ fn a_tapered_hexagon() {
     let scene = scene(&part, &picked, BarShape::Round, 14.0, |_| ());
     let (file, _) = hold_beside(&scene, &part, &picked, 0.03, 0.003);
     holds_the_depth(&scene, &file, [25.0, 65.0]);
+}
+
+/// The file of a hexagon with a collar whose walls lean by 0.04, a thin side and the wall beside it
+/// picked, with a mill of 6 that goes a millimetre deep: the most a move down takes at once, of what
+/// is wider than 0.05, and the most any does. A strip as wide as the wall leans stands at its foot,
+/// and no way was found to it that takes less.
+fn beside_a_leaning_wall(ramp: f64) -> (Built, [f64; 2]) {
+    let (thin, thick) = (hexagon(3.5, 0.8, 6), hexagon(5.5, 0.8, 6));
+    let part = along(&[(0.0, thin.clone()), (10.0, thin.clone()), (10.04, thick.clone()), (12.96, thick), (13.0, thin.clone()), (24.0, thin)]).turned(17.3);
+    let mut scene = scene(&part, &[[0, 0], [1, 0]], BarShape::Round, 14.0, only("six"));
+    let mut six = mill_of("six", 6.0);
+    six.cutting[0].stepdown = 1.0;
+    scene.p.tools.push(six);
+    scene.p.setup.ramp_angle = ramp;
+    let file = super::lathe_roughed::whole(&scene, "x");
+    assert_eq!(file, super::lathe_roughed::whole(&scene, "x"));
+    let most = [straight_down(&scene, &file, [25.0, 60.0], 0.05), taken(&scene, &file, [25.0, 60.0], &[0.05], 1.06).remove(0).0];
+    (file, most.map(|most| most.by))
+}
+
+/// Where no way of cutting a line holds the row's depth the file says so.
+#[test]
+fn a_cut_that_takes_more_is_said() {
+    let (file, [_, most]) = beside_a_leaning_wall(5.0);
+    assert_eq!(file.notes, ["Once a cut takes more material at once than its row's 1 mm: up to 1.8 mm."]);
+    assert!((1.7..2.0).contains(&most), "{most}");
+}
+
+/// Where the mill goes straight in it goes down that wall too, 0.04 along the bar on the way.
+#[test]
+fn a_cut_down_a_leaning_wall_is_said() {
+    let (file, [down, _]) = beside_a_leaning_wall(0.0);
+    assert!((1.7..2.0).contains(&down), "{down}");
+    assert_eq!(file.notes, ["2 times a cut takes more material at once than its row's 1 mm: up to 1.9 mm."]);
 }

@@ -75,7 +75,7 @@ pub(super) fn made(project: &Project, index: usize, task: &Lathe, on: &OnFaces, 
     let (mut cuts, mut sweeps): (Vec<Cut>, Vec<Sweep>) = (Vec::new(), Vec::new());
     let mut along_too = groups.iter().any(|group| group.flat.faces.iter().any(|member| on.faces[member.face].span.is_some_and(|span| span.turns > 0.0)));
     for (at, ((tool, row), within)) in mills.iter().zip(&on.within).enumerate() {
-        let mut mill = OneMill { tool, row, number: project.machine.first_tool + tally.used.len() as u32, within: *within, started: false };
+        let mut mill = OneMill { tool, row, number: project.machine.first_tool + tally.used.len() as u32, within: *within, started: false, gone: Vec::new() };
         let (first, last) = (at == 0, at + 1 == mills.len());
         for (k, group) in groups.iter_mut().enumerate() {
             let mut go = Go { job: &job, path: &mut path, mill: &mut mill, bar: &mut bar, tally: &mut tally, group: k, sweeps: turned.sweeps() };

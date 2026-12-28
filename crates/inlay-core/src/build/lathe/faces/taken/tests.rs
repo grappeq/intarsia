@@ -75,3 +75,32 @@ fn straight_down_and_round_the_bar() {
     assert_eq!(bar.tried(2.0, &[[[20.0, 0.0, 4.0, 10.0], [20.0, 0.0, 4.0, 10.2]]], 1.0), 0.0);
     assert!((bar.tried(2.0, &[[[20.0, 0.0, 4.0, 10.0], [20.0, 0.0, 4.0, 200.0]]], 1.0) - 3.0).abs() < 0.1);
 }
+
+/// What a move goes down through counts however little of it is level, and what a climb goes by does
+/// not: beside a strip that is too thin it takes no more than along that.
+#[test]
+fn a_steep_move_takes_what_it_goes_down_through() {
+    for by in [0.0, 0.001, 0.04, 0.06] {
+        for [x, y] in [[by, 0.0], [0.0, by]] {
+            let mut bar = Stands::uncut(ROUND, 60.0);
+            let takes = bar.tried(1.0, &[[[20.0, 0.0, 9.0, 10.0], [20.0 + x, y, 4.0, 10.0]]], 1.0);
+            assert!((takes - 3.0).abs() < 0.01, "{takes} with {x} and {y} level");
+            bar.back();
+            // In two moves, of which the last goes too deep. What it comes to beside that is too thin.
+            if by > NARROW {
+                continue;
+            }
+            let takes = bar.tried(1.0, &[[[20.0, 0.0, 9.0, 10.0], [20.0, 0.0, 6.0, 10.0]], [[20.0, 0.0, 6.0, 10.0], [20.0 + x, y, 4.0, 10.0]]], 1.0);
+            assert!((takes - 2.0).abs() < 0.01, "{takes} with {x} and {y} level");
+        }
+    }
+    // Up from the bottom of a hole again, a little further along: no more than a strip of that.
+    for by in [0.0, 0.001, 0.04] {
+        let mut bar = Stands::uncut(ROUND, 60.0);
+        bar.tried(1.0, &[[[20.0, 0.0, 9.0, 0.0], [20.0, 0.0, 4.0, 0.0]]], 1.0);
+        bar.keep();
+        assert_eq!(bar.tried(1.0, &[[[20.0, 0.0, 4.0, 0.0], [20.0 + by, 0.0, 5.0, 0.0]]], 1.0), 0.0, "{by}");
+        // And down by it: the strip is as thin.
+        assert_eq!(bar.tried(1.0, &[[[20.0, 0.0, 9.0, 0.0], [20.0 + by, 0.0, 4.0, 0.0]]], 1.0), 0.0, "{by}");
+    }
+}

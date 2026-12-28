@@ -10,6 +10,7 @@ use crate::around::{Around, Stroke};
 use crate::lathe::faces::Sweep;
 use crate::project::Project;
 use crate::sim::ToolProfile;
+use crate::toolpath::P3;
 use crate::tools::Tool;
 use crate::views::Shape;
 
@@ -18,6 +19,7 @@ const OF_THE_RADIUS: f64 = 0.15;
 const CELLS: [f64; 2] = [0.1, 0.3];
 
 pub(super) struct Standing {
+    shape: Shape,
     bar: Around,
     /// Each line out from the axis: its row and direction.
     rows: Vec<(usize, f64)>,
@@ -43,7 +45,7 @@ impl Standing {
     pub(super) fn uncut(shape: Shape, long: f64, narrowest: f64) -> Standing {
         let bar = Around::uncut(shape, long, (narrowest * OF_THE_RADIUS).clamp(CELLS[0], CELLS[1]));
         let rows = (0..bar.map().ny + shape.corners().len()).map(|row| (row, bar.direction(row))).collect();
-        Standing { bar, rows, stands: Stands::uncut(shape, long), over: (0, [0.0; 2]) }
+        Standing { shape, bar, rows, stands: Stands::uncut(shape, long), over: (0, [0.0; 2]) }
     }
 
     /// The bar of a project as it is put in, for the `mills` of a step.
@@ -107,7 +109,13 @@ impl Standing {
     pub(super) fn said(&self) -> Option<String> {
         let (count, [takes, stepdown]) = self.over;
         let times = if count == 1 { "Once".to_string() } else { format!("{count} times") };
-        (count > 0).then(|| format!("{times} a cut takes more material at once than its row's {} mm: up to {} mm, in a narrow strip.", num(stepdown), num((takes * 10.0).ceil() / 10.0)))
+        (count > 0).then(|| format!("{times} a cut takes more material at once than its row's {} mm: up to {} mm.", num(stepdown), num((takes * 10.0).ceil() / 10.0)))
+    }
+
+    /// How much stood over a place of the part on the way out from the axis before any cut, less
+    /// than nothing where the bar did not go so far out.
+    pub(super) fn was_over(&self, [_, y, z]: P3) -> f64 {
+        self.shape.roof_over(y.atan2(z).to_degrees(), 0.0, 0.0) - y.hypot(z)
     }
 
     /// A height clear of all of it.

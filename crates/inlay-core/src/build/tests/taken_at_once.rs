@@ -114,14 +114,15 @@ impl Lines {
     }
 }
 
-/// The most that one move straight down takes, of what is further than `within` inside the rim.
+/// The most that one move straight down takes, or one down that goes no further than `within` to the
+/// side, of what is further than that inside the rim.
 pub(super) fn straight_down(scene: &Scene, file: &Built, along: [f64; 2], within: f64) -> Most {
     let mut lines = Lines::of(scene, along);
     let mut out = Most::default();
     for m in moves_of(&scene.p, file, module_of(&scene.p).a_sign).iter().filter(|m| !m.rapid) {
         let (from, to, turned) = (m.stroke.from, m.stroke.to, m.stroke.turned);
         let r = file.program.tools.iter().find(|t| t.number == m.tool).unwrap().tool.diameter / 2.0;
-        let down = from[..2] == to[..2] && turned[0] == turned[1];
+        let down = to[2] < from[2] && (0..2).all(|k| (to[k] - from[k]).abs() <= within) && turned[0] == turned[1];
         let count = if down { 1 } else { (((to[0] - from[0]).hypot(to[1] - from[1]) / STEP[0]).max((turned[1] - turned[0]).abs() / STEP[1])).ceil().max(1.0) as usize };
         for i in 1..=count {
             let t = i as f64 / count as f64;
