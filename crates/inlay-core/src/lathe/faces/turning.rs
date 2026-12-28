@@ -6,6 +6,9 @@
 //! was up to 0.0020 mm under it, which is why every height is lifted by [`LIFT`]. A height for all of
 //! a piece at once ([`Tip::height_through`]) does not do here: it takes X as standing still, so the
 //! walls of a groove as wide as the mill would turn in under it.
+//!
+//! The places asked are at most 0.05 mm apart, so a fin of the part thinner than that can stand
+//! unseen between two of them under a sharp V.
 
 use super::cutter::Cutter;
 use super::tip::Tip;
