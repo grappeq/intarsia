@@ -15,10 +15,13 @@ export const turnedModel = (task: Task): number | null => (task.type === "lathe"
 /**
  * A step's task `after` a change that `named` these settings. A lathe profile's stretch is the part's own: given another part, it
  * takes all of it, but for an end the change names, as the panel's choice of a part does.
+ * Picked faces are the part's own too: given another part, none are picked unless the change names them.
  */
 export function stretchForPart(before: Task, after: Task, named: object): Task {
   if (after.type !== "lathe" || before.type !== "lathe" || after.model === before.model) return after;
   const { from, to, ...rest } = after;
+  // Picked faces are of the other part: none are picked of this one.
+  if (rest.faces && !("faces" in named)) rest.faces = { ...rest.faces, picked: [] };
   return { ...rest, ...("from" in named && from !== undefined ? { from } : {}), ...("to" in named && to !== undefined ? { to } : {}) };
 }
 

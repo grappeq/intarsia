@@ -45,13 +45,15 @@ impl Pass<'_> {
         let nothing = Means::default();
         let means = own.map_or(&nothing, |own| &own.means);
         necks.extend(means.neck.map(|neck| (None, neck)));
-        found([before, &self.stock], cuts, means, &necks, problems);
+        let between = crate::axis::turns_between(self.project, index);
+        found([before, &self.stock], cuts, between, (means, &necks), problems);
     }
 }
 
-/// See [`Pass::cut_through`]: `necks` are those of the steps above and of this one.
-fn found([before, after]: [&Workpiece; 2], (segments, tools): (&[Segment], &HashMap<u32, Tool>), means: &Means, necks: &[Asked], problems: &mut Vec<SimProblem>) {
-    let Some(swept) = turning::swept(after, segments, tools) else { return };
+/// See [`Pass::cut_through`]: `necks` are those of the steps above and of this one, and
+/// `between` whether it turns the bar between its cuts.
+fn found([before, after]: [&Workpiece; 2], (segments, tools): (&[Segment], &HashMap<u32, Tool>), between: bool, (means, necks): (&Means, &[Asked]), problems: &mut Vec<SimProblem>) {
+    let Some(swept) = turning::swept(after, segments, tools, between) else { return };
     let (cell, columns) = (after.map.cell, after.map.nx);
     let middle = |column: usize| (column as f64 + 0.5) * cell;
     let touched = swept.x0..(swept.x0 + swept.w).min(columns);

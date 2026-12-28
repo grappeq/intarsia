@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 32 and the tool library format at version 4. They may still change until the
+is at version 33 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,12 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 32** is the current one. A bar on the 4th axis is said by one length, the material
+**Version 33** is the current one. A lathe profile may be of picked faces alone (`faces` of its
+`task`, below). Nothing in an older file changes: its profiles have none, and turn the part all
+round. The version is raised so that an older app does not leave the faces out and turn the part
+all round.
+
+**Version 32.** A bar on the 4th axis is said by one length, the material
 between the jaws: `design.width` is from the first chuck's jaws' tips, at X 0, to the second
 chuck's jaws' tips, to the bar's end on the tailstock, or to its free end, and nothing says what
 the jaws hold. `base.inChuck`, `base.inFarChuck` and `base.tailstock` went; `base.farEnd` and
@@ -1309,6 +1314,19 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `allowance` | What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2. |
 | `ridge` | The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02. |
 | `neck` | How thick the bar is left at the part's far end where something holds it there (`base.farEnd`), mm across, 0.5 to 50. Default 2. |
+| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from`, `to` and `neck` are kept and not used. |
+
+`faces` of a lathe profile:
+
+| Field | Meaning |
+|---|---|
+| `moves` | `along`: the bar is held still for each line along it. `round`: it rocks under the mill; read, and refused where the step is built as not built yet. Default `along`. |
+| `picked` | The faces, each `first`, `count`, `area` and `middle`. Default empty, which is read and refused where the step is built. |
+| `picked[].first`, `count` | The face's run of triangles among those of the body placed, `first` counted from 0. A run past the last of them is read and refused where the step is built. |
+| `picked[].area`, `middle` | The area of that run, mm², 0 or more, and its middle by area, `[x, y, z]` in the axes of the model's file, both of the part at the size it is placed at (`scale`). They tell a part that is read otherwise since: where the area is off by more than 0.01 mm² and a thousandth of it, or the middle by more than 0.02 mm, the step is refused and the faces are to be picked again. |
+
+A part whose surface has gaps, a side that one triangle only has, is read, and a step on faces of it is
+refused where it is built.
 
 `task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
 Since version 31. It holds no shapes either.
@@ -1729,6 +1747,9 @@ nor the tool library.
 - **`G93`** stands alone on its line before the first cut of a stretch that holds such a cut,
   and `G94` after its last. A stretch ends where the bar is turned alone, where its angle is
   called back, and where the tool is changed or stops.
+- **A lathe profile on picked faces** with the mill along the bar (`faces.moves` `along`) has no
+  such cut: the bar is turned alone, at the height of travel, between lines. `round`, which would
+  have such cuts over curved faces, is not built yet and gives no file.
 - **Under `G93` every `G1` has an F**, with an A or without: one over the minutes the line
   takes, to four digits that count and at least three places. The minutes are the way of the
   middle of the tool's tip against the material, along and round the axis together, over the

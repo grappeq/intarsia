@@ -13,6 +13,9 @@
 //!   row's feed, and never faster than the axis can.
 //! - **A rapid is made over the bar alone**, clear of the circle it sweeps. All that
 //!   goes down from there is a cut.
+//! - **Or it stands still in every cut**, and turns with the mill at the height of travel
+//!   ([`TurnedPath::face`]): then the mill is wherever across the bar it is put
+//!   ([`TurnedPath::across`]), and cuts straight ([`TurnedPath::cut`]).
 
 use crate::axis::{against_material, module_of, Angle, InFile};
 use crate::project::{Project, Setup};
@@ -73,7 +76,7 @@ pub(super) struct TurnedPath {
 }
 
 /// To the thousandth, as a file says it.
-fn thousandth(value: f64) -> f64 {
+pub(super) fn thousandth(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0 + 0.0
 }
 
@@ -110,6 +113,51 @@ impl TurnedPath {
         self.path.turn_to(self.start);
         self.mill = Some(Mill { name: tool.name.clone(), off, radius: tool.diameter / 2.0, feed: cutting.feed, plunge: cutting.plunge });
         self.beside = off;
+    }
+
+    /// Puts `tool` in with the bar turned to `degrees`, and not to the step's angle.
+    pub(super) fn start_at(&mut self, number: u32, tool: &Tool, cutting: &CuttingSettings, degrees: f64) {
+        self.path.start_tool(number, cutting.rpm);
+        self.path.turn_to(self.said(degrees));
+        self.mill = Some(Mill { name: tool.name.clone(), off: 0.0, radius: tool.diameter / 2.0, feed: cutting.feed, plunge: cutting.plunge });
+        self.beside = 0.0;
+    }
+
+    /// The number the file says for the bar turned to `degrees`, which are to the
+    /// thousandth and no more than one turn either way.
+    fn said(&self, degrees: f64) -> f64 {
+        thousandth(-self.turn / 360.0 * degrees)
+    }
+
+    /// Lifts the mill to the height of travel and turns the bar to `degrees` there.
+    pub(super) fn face(&mut self, degrees: f64) {
+        let a = self.said(degrees);
+        if self.path.angle() != Some(a) {
+            self.path.turn_to(a);
+            self.at[1] = self.clear;
+        }
+    }
+
+    /// Has the mill's middle stand so far across the bar, plus to the back, from the next
+    /// [`TurnedPath::over`] on.
+    pub(super) fn across(&mut self, across: f64) {
+        self.beside = thousandth(across);
+    }
+
+    /// Straight to a place with the bar standing, through material: at the row's feed, and
+    /// never faster down than its plunge.
+    pub(super) fn cut(&mut self, x: f64, height: f64) {
+        let to = [thousandth(x), thousandth_up(height)];
+        let (way, down) = ((to[0] - self.at[0]).hypot(to[1] - self.at[1]), self.at[1] - to[1]);
+        let mill = self.mill();
+        let feed = if down > 0.0 { mill.feed.min(mill.plunge * way / down) } else { mill.feed };
+        self.path.feed_to(self.place(to), feed);
+        self.at = to;
+    }
+
+    /// Where the tip is along the bar.
+    pub(super) fn along(&self) -> f64 {
+        self.at[0]
     }
 
     /// Has the mill stand with its middle over the axis from the next

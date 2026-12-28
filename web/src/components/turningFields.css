@@ -77,3 +77,39 @@
   background: var(--warn-soft);
   color: var(--warn);
 }
+/* The two-way switches of a lathe profile: what is cut, and how the mill moves over picked faces. */
+.turning-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.turning-pair button[aria-pressed="true"],
+.turning-picks button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.turning-pair svg {
+  display: block;
+  width: 100%;
+  max-width: 130px;
+  margin: 2px auto 4px;
+}
+.turning-moves-bar {
+  fill: var(--stock);
+}
+.turning-moves-way {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.turning-count {
+  display: block;
+}
+.turning-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

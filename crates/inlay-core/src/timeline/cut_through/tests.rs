@@ -30,7 +30,7 @@ pub(crate) fn on_cells(p: &Project, parts: &Parts, cell: f64, change: &dyn Fn(&s
         let (mut problems, ..) = with.cut(&mut stock, &segments, None);
         let own = built.means.neck.map(|neck| (None, neck));
         necks.extend(own.clone());
-        found([&before, &stock], (&segments, &tools), &built.means, &necks, &mut problems);
+        found([&before, &stock], (&segments, &tools), false, (&built.means, &necks), &mut problems);
         if let Some((_, neck)) = own {
             *necks.last_mut().unwrap() = (Some(step.name.clone()), neck);
         }

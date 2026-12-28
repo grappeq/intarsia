@@ -5,7 +5,8 @@
 //!
 //! - **All of the stretch goes there**, its plunges, lifts and rapids and its
 //!   cuts with the bar standing as well, each at the angle the file has the bar
-//!   at. A step with no cut that turns is taken as it always was.
+//!   at. A step with no cut that turns is taken as it always was, but for a lathe
+//!   profile on picked faces: it turns the bar between its cuts, to many angles.
 //! - **It is checked on the round stock alone**: against each part's lines
 //!   ([`crate::between::round_maps`]), from how the bar stood before the step
 //!   to how it stands after. The check on the view up then says what the stock
@@ -28,16 +29,17 @@ use serde::Serialize;
 
 use super::{Pass, Snapshot, StepRun, Stretch, Window, Workpiece};
 use crate::around::{self, CutRound, RoundLeft, RoundMove, Shown, Stroke};
-use crate::axis::{module_of, InFile};
+use crate::axis::{module_of, turns_between, InFile};
 use crate::build::Built;
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
 use crate::sim::{self, Feeding, Holder, Least, SimProblem, ToolProfile};
 use crate::tools::Tool;
 
-/// Whether a stretch of moves is for the round stock of `stock`.
-fn turns(stock: &Workpiece, segments: &[Segment]) -> bool {
-    segments.iter().any(|s| s.turns.is_some()) && stock.laid_from_the_axis()
+/// Whether a stretch of moves is for the round stock of `stock`. `between`: whether its
+/// step turns the bar between its cuts ([`turns_between`]).
+fn turns(stock: &Workpiece, segments: &[Segment], between: bool) -> bool {
+    (between || segments.iter().any(|s| s.turns.is_some())) && stock.laid_from_the_axis()
 }
 
 /// The moves of step `index`, `segments` of the file read as `file`, as the
@@ -70,9 +72,10 @@ fn along(stock: &Workpiece, segments: &[Segment], tools: &HashMap<u32, Tool>) ->
 }
 
 /// The cells of the view up that a stretch can change: as `super::swept`, and
-/// of one that turns the bar all of them along the bar where it goes.
-pub(super) fn swept(stock: &Workpiece, segments: &[Segment], tools: &HashMap<u32, Tool>) -> Option<Window> {
-    if turns(stock, segments) { along(stock, segments, tools) } else { super::swept(&stock.map, segments, tools) }
+/// of one that turns the bar, `between` its cuts too, all of them along the bar where it
+/// goes.
+pub(super) fn swept(stock: &Workpiece, segments: &[Segment], tools: &HashMap<u32, Tool>, between: bool) -> Option<Window> {
+    if turns(stock, segments, between) { along(stock, segments, tools) } else { super::swept(&stock.map, segments, tools) }
 }
 
 /// What a stretch is cut with besides its moves.
@@ -93,7 +96,7 @@ impl With<'_> {
     /// Cuts `stock` with the stretch where it turns the bar, on its round
     /// stock. None, and nothing cut, where it does not.
     fn round(&self, stock: &mut Workpiece, segments: &[Segment], holder: Option<Holder>) -> Option<around::Ran> {
-        if !turns(stock, segments) {
+        if !turns(stock, segments, turns_between(self.project, self.index)) {
             return None;
         }
         let (moves, turn_rate) = moves_of(self.project, self.index, segments, self.file?)?;
@@ -137,9 +140,10 @@ impl Pass<'_> {
     }
 
     /// How the bar stands before a stretch that turns it, line by line round
-    /// it: for [`Pass::after_turning`]. None for any other stretch.
-    pub(super) fn before_turning(&self, stretch: Option<&Stretch>) -> Option<Vec<f32>> {
-        let (segments, ..) = stretch.filter(|(segments, ..)| turns(&self.stock, segments))?;
+    /// it: for [`Pass::after_turning`]. None for any other stretch, of step `index`.
+    pub(super) fn before_turning(&self, index: usize, stretch: Option<&Stretch>) -> Option<Vec<f32>> {
+        let between = turns_between(self.project, index);
+        let (segments, ..) = stretch.filter(|(segments, ..)| turns(&self.stock, segments, between))?;
         // Asked only where there is a part to hold it against.
         if self.checked.is_empty() || segments.is_empty() {
             return Some(Vec::new());
@@ -261,9 +265,11 @@ impl WorstRound {
     }
 }
 
-/// Whether the simulated stock was cut with the step while the bar turned.
+/// Whether the simulated stock was cut with the step while the bar turned, or between
+/// turns of it to its own angles.
 fn turned_the_bar(went: &StepRun) -> bool {
-    crate::build::counts::in_the_stock(went) && went.segments.iter().any(|s| s.turns.is_some())
+    let between = || matches!(went.part.as_deref(), Some(Ok(built)) if !built.bar_turns.is_empty());
+    crate::build::counts::in_the_stock(went) && (between() || went.segments.iter().any(|s| s.turns.is_some()))
 }
 
 /// The bar at the end of a list with steps that turned it, for what is left on each part.

@@ -32,6 +32,11 @@ pub(super) struct Made {
     pub(super) left_standing: Vec<LeftStanding>,
     pub(super) parted: Option<Parted>,
     pub(super) means: Means,
+    /// Whether every point of the moves was worked out against the part, and is to be
+    /// written as it is ([`Program::as_laid`]).
+    pub(super) as_laid: bool,
+    /// See [`Built::bar_turns`].
+    pub(super) bar_turns: Vec<f64>,
 }
 
 impl<'a> Turned<'a> {
@@ -109,14 +114,19 @@ impl<'a> Turned<'a> {
             side: side.header(true),
             tools: made.tools,
             safe_z: on.travel,
+            as_laid: if made.as_laid { vec![[0, made.moves.len()]] } else { Vec::new() },
             moves: made.moves,
-            as_laid: Vec::new(),
         };
         project_numbers(project, &mut program);
         let places = crate::axis::Places::of(lying, self.size).map_err(|why| vec![why])?;
         let frames = on.frames(&program.moves);
         let name = part_name(Part::Pocket, &step.task);
         let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, &project.machine, name, &frames, false, places.as_ref())?;
+        // One that turns the bar to angles of its own is held against its own moves.
+        let wrong = made.bar_turns.first().and_then(|_| crate::axis::otherwise_turned(&program.moves, &interpreted, &interpreted.segments));
+        if let Some(why) = wrong {
+            return Err(vec![why]);
+        }
         let mut before = side.before(false);
         before.extend(made.before);
         before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
@@ -147,6 +157,7 @@ impl<'a> Turned<'a> {
             left_standing: made.left_standing,
             parted: made.parted.into_iter().collect(),
             slowest: made.slowest.map(|slowest| slowest.share),
+            bar_turns: made.bar_turns,
             means: made.means,
             stick_out,
             on_axis,

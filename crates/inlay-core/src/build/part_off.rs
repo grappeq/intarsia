@@ -142,5 +142,5 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
     let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };
     let tools = vec![ProgramTool { number, tool: (*mill).clone() }];
-    turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name)], warnings, notes, left_standing, parted: Some(parted), means: parting::means(task, part, mill) })
+    turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name)], warnings, notes, left_standing, parted: Some(parted), means: parting::means(task, part, mill), as_laid: false, bar_turns: Vec::new() })
 }

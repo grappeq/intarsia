@@ -75,6 +75,13 @@ scrap. Report `leftStanding` (where the mills leave more than the part), `parted
 the warnings, and what the check says was cut into the part. A turning step's cut into a part is
 a fault.
 
+A `lathe` can cut picked faces of its part alone, the bar turned only as far as they need. List
+them with `model_faces`, then give their ids: `task: { faces: { picked: [0, 2] } }`, with
+`addAllAlike: true` for all those alike the last one, `moves` `along` (the default: no cut turns
+the bar; `round`, where the bar would rock as it cuts, is not built yet and is refused), and
+`faces: null` to go back to all round. After `step_build`, report `barTurns` and the minutes. It
+has not been tried on the machine: in air first, then on scrap material.
+
 ## What the service is
 
 `https://tools.example` is my **Intarsia** server: the app I make CNC files with, and the

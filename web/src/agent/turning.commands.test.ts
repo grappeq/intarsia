@@ -156,7 +156,7 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
 
     const settings = (await ok(host, "step_settings")).types;
     const of = (type: string) => settings.find((t: any) => t.type === type);
-    expect(Object.keys(of("lathe").settings)).toEqual(["model", "from", "to", "clearingToolIds", "allowance", "ridge", "neck"]);
+    expect(Object.keys(of("lathe").settings)).toEqual(["model", "from", "to", "clearingToolIds", "allowance", "ridge", "neck", "faces"]);
     expect(Object.keys(of("part_off").settings)).toEqual(["model", "toolId", "neck"]);
     expect(of("lathe").setupUsed).toContain("safeHeight");
     expect((await ok(host, "step_update", { id, setup: { safeHeight: 7 } })).step.setup.safeHeight).toBe(7);

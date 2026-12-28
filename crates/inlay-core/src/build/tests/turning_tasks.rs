@@ -169,7 +169,7 @@ fn a_file_of_version_31_with_both_steps_goes_round() {
 #[test]
 fn what_is_left_out_is_the_default() {
     let read = |json: &str| serde_json::from_str::<Task>(json).unwrap();
-    assert_eq!(read(r#"{"type":"lathe","model":4}"#), Task::Lathe(Lathe { model: 4, from: None, to: None, clearing_tool_ids: vec![], allowance: 0.2, ridge: 0.02, neck: 2.0 }));
+    assert_eq!(read(r#"{"type":"lathe","model":4}"#), Task::Lathe(Lathe { model: 4, from: None, to: None, clearing_tool_ids: vec![], allowance: 0.2, ridge: 0.02, neck: 2.0, faces: None }));
     assert_eq!(read(r#"{"type":"part_off","model":4}"#), Task::PartOff(PartOff { model: 4, tool_id: None, neck: 2.0 }));
 }
 
@@ -201,7 +201,7 @@ fn a_file_of_version_30_holds_a_finishing_step_and_none_that_turns_the_bar() {
     let part = p.design.as_ref().unwrap().models[0].id;
     p.steps.push(lathe("round", |task| task.model = part));
     let now = project_to_file_json(&p);
-    assert!(now.contains("\"formatVersion\": 32"));
+    assert!(now.contains("\"formatVersion\": 33"));
     assert_eq!(project_from_file_json(&now).unwrap(), p);
 }
 

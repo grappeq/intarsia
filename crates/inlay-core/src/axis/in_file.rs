@@ -18,7 +18,7 @@ use crate::toolpath::Move;
 
 /// How far an angle read back may be from the one it was written as,
 /// degrees: it is written to three places.
-const SAME_ANGLE: f64 = 0.0006;
+pub(super) const SAME_ANGLE: f64 = 0.0006;
 
 /// What the files of a bar on the axis hang on, of its project.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -148,9 +148,16 @@ pub(crate) fn misturned<'a>(
     })
 }
 
+/// Whether step `index` turns the bar between its cuts, to angles of its own.
+pub(crate) fn turns_between(project: &Project, index: usize) -> bool {
+    project.steps.get(index).is_some_and(|step| step.task.picked_faces().is_some())
+}
+
 /// As [`misturned`], of the moves of step `index` of the list, held against
 /// the angle the step lies at. A step that turns the bar in a cut is at no one
-/// angle, and is held only to have one said. None for every step on the bed.
+/// angle, and is held only to have one said; nor is one that turns it between its cuts, on
+/// picked faces of a part, which [`super::turned_otherwise`] holds against its own moves. None
+/// for every step on the bed.
 pub(crate) fn misturned_at<'a>(
     project: &Project,
     index: usize,
@@ -161,6 +168,6 @@ pub(crate) fn misturned_at<'a>(
     let angle = super::step_angles(project)?.get(index)?.angle;
     let to = f64::from(module_of(project).a_sign) * angle.degrees();
     let segments: Vec<&Segment> = segments.into_iter().collect();
-    let locked = segments.iter().all(|s| s.turns.is_none());
+    let locked = segments.iter().all(|s| s.turns.is_none()) && !turns_between(project, index);
     misturned(gcode, read, segments, locked.then_some(to))
 }

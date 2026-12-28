@@ -168,6 +168,7 @@ import { barReachCommand } from "./barReach";
 import { stockWithStartFace } from "./jawsStart";
 import { machineCommands } from "./machine";
 import { scaleCommand } from "./scaleModel";
+import { facesCommand, facesGiven, withPickedFaces } from "./pickedFaces";
 import { withFinishing } from "./finish";
 import { isHeld } from "../components/givenOut";
 import { boardSaid, fileBoardSaid, seenAtAngleSaid, shapeAngleSaid, shapesKept, thicknessSaid, withFaceAngle } from "./slant";
@@ -1492,7 +1493,7 @@ export const COMMANDS: Command[] = withFinishing([
         // Sides are said only once a turn counts in the list: before it every step is cut from side 1, and a project with no turn reads as it did.
         ...(lies ? { sides: lies } : {}),
         ...sidesError(said),
-        steps: await Promise.all(described.steps.map(async (step) => withSide(await withCuts(step, state), state.project.steps, sides, stockSizeOf(state.project)))),
+        steps: await Promise.all(described.steps.map(async (step) => withSide(await withPickedFaces(await withCuts(step, state), state.project), state.project.steps, sides, stockSizeOf(state.project)))),
       };
     },
   },
@@ -2294,6 +2295,7 @@ export const COMMANDS: Command[] = withFinishing([
       };
     },
   },
+  facesCommand((code, text) => new CommandError(code, text)),
   {
     name: "model_remove",
     title: "Take a model's part away",
@@ -3404,6 +3406,8 @@ export const COMMANDS: Command[] = withFinishing([
       index = placeAbove(project.steps, type, index, after);
       // A new step lies as the one before it where it goes: its depths are held to the stock as the material lies there.
       const where = stepWhereNew((await sidesFor(project)).sides, project.steps, { index, after }, project);
+      // Picked faces are named by their ids, and made what the step keeps of them.
+      input = await facesGiven(input, step, project, (code, text) => new CommandError(code, text));
       step = await withoutOwnDepths(applyStepInput(step, input, state, true, where.thickness), input, state);
       // Where the agent named no thread mill, the one sold for its thread, else the only one.
       if (step.task.type === "thread" && input.task?.toolId === undefined) {
@@ -3423,7 +3427,7 @@ export const COMMANDS: Command[] = withFinishing([
       await host.apply({ type: "setActiveStep", id: added.id });
       const said = await sidesFor(next.project);
       return {
-        step: withSide(await withCuts(describeStep(stepOf(next, added.id), next, said), next), next.project.steps, said.sides, stockSizeOf(next.project)),
+        step: withSide(await withPickedFaces(await withCuts(describeStep(stepOf(next, added.id), next, said), next), next.project), next.project.steps, said.sides, stockSizeOf(next.project)),
         ...sidesError(said),
         ...(isTied(added) ? { became: "tied to the model" } : {}),
         ...placedAboveSaid(project.steps, added, index, input.after),
@@ -3477,6 +3481,7 @@ export const COMMANDS: Command[] = withFinishing([
       // Held to the stock as the material lies where the step is cut.
       const where = stepWhereBy((await sidesFor(state.project)).sides, was.id, state.project);
       if (was.task.type === "turn") input = await withFaceAngle(input, state.project, state.project.steps.indexOf(was), (why) => new CommandError("invalid_input", why));
+      input = await facesGiven(input, was, state.project, (code, text) => new CommandError(code, text));
       let updated = await withoutOwnDepths(applyStepInput(was, input, state, false, where.thickness), input, state);
       const picked = withThreadMillPicked(was, updated, input.task, state.tools);
       updated = picked.step;
@@ -3492,7 +3497,7 @@ export const COMMANDS: Command[] = withFinishing([
       await host.apply({ type: "setActiveStep", id: input.id });
       const said = await sidesFor(next.project);
       return {
-        step: withSide(await withCuts(describeStep(stepOf(next, input.id), next, said), next), next.project.steps, said.sides, stockSizeOf(next.project)),
+        step: withSide(await withPickedFaces(await withCuts(describeStep(stepOf(next, input.id), next, said), next), next.project), next.project.steps, said.sides, stockSizeOf(next.project)),
         ...sidesError(said),
         ...(picked.mill ? { mill: picked.mill } : {}),
         ...(isTied(was) !== isTied(updated) ? { became: isTied(updated) ? "tied to the model" : "cut to its own numbers" } : {}),

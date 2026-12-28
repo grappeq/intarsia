@@ -1928,6 +1928,8 @@ export function stepSummary(step: Step, design: Design | null = null, side?: Pic
     case "turn":
       return turnLine(inlay, side, step.suppressed === true);
     case "lathe":
+      if (!inlay.faces) return STEP_LABELS[inlay.type];
+      return inlay.faces.picked.length === 0 ? "No faces picked" : `${inlay.faces.picked.length} face${inlay.faces.picked.length === 1 ? "" : "s"}`;
     case "part_off":
       return STEP_LABELS[inlay.type];
   }

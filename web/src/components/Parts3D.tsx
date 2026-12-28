@@ -36,6 +36,8 @@ import { firstDirection, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
 import { bringAsk } from "../state/bringAsk";
+import { faceHit, faceLooks, holdingInFront, toggledFace, type FacePicking } from "../model/latheFaces";
+import { useBarFaces } from "../model/useBarFaces";
 import { MODES, useModes } from "./modes";
 import type { ModeNow } from "./modes/mode";
 import { bodyPointer, meshPoser } from "./modes/scene";
@@ -95,6 +97,9 @@ interface Live {
   /** Whether the open turn on the 4th axis waits for a face, and the face clicked, looking out as `normal` in the view. */
   bringing: () => boolean;
   bringFace: (normal: Vec3) => void;
+  /** Set while the open step is a lathe profile on picked faces: a click on a face of its part picks it or takes it away. */
+  facePicking: FacePicking | null;
+  toggleFace: (face: number) => void;
 }
 
 /** What the component can ask of the scene it has made. */
@@ -168,6 +173,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const [x, y, z] = lay ? pointLying(lay, stock, [marked.at[0], marked.at[1], marked.height]) : [marked.at[0], marked.at[1], marked.height];
     return [...own, { id: -1, label: "▲", x, y, z, room: 0 }];
   }, [tags, face, lie, marked, arranging, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A lathe profile on picked faces that is open: its faces are picked here.
+  const onFaces = !arranging && active?.task.type === "lathe" && active.task.faces ? { id: active.id, task: active.task, faces: active.task.faces } : null;
+  const barFaces = useBarFaces(project, onFaces ? models.find((one) => one.id === onFaces.task.model) : undefined);
+  const facePicking: FacePicking | null = onFaces && { model: onFaces.task.model, faces: barFaces.faces, why: barFaces.why, picked: onFaces.faces.picked };
   const tip = useRef<HTMLDivElement>(null);
   const view = useRef<Scene | null>(null);
   // The menu a right click or a long press on a face of a part opens: "Bring this face up".
@@ -220,11 +229,18 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     // While the open turn asks for a face to bring up: the face clicked goes to it, as a direction of the material as it first lay.
     bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
     bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
+    facePicking,
+    toggleFace: (face) => {
+      const faces = barFaces.faces;
+      const pick = faces?.[face]?.pick;
+      if (!onFaces || !faces || !pick) return;
+      dispatch({ type: "updateStep", id: onFaces.id, update: (j) => (j.task.type === "lathe" && j.task.faces ? { ...j, task: { ...j.task, faces: { ...j.task.faces, picked: toggledFace(faces, j.task.faces.picked, pick) } } } : j) });
+    },
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what a mode works on, is
   // drawn without making the scene anew.
-  const looks = `${arranging}|${chosenParts.join(",")}|${modes.map((mode) => mode.looks).join("|")}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}`;
-  useEffect(() => view.current?.sync(), [looks, lied, read]);
+  const looks = `${arranging}|${chosenParts.join(",")}|${modes.map((mode) => mode.looks).join("|")}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tagsShown.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}|${marked?.model}:${marked?.face}|${facePicking ? `${facePicking.model}:${facePicking.picked.map((one) => one.first).join(",")}` : ""}`;
+  useEffect(() => view.current?.sync(), [looks, lied, read, barFaces.faces]);
 
   useEffect(() => {
     const el = host.current;
@@ -301,6 +317,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const table = tableOf(id);
       return table ? aimOffered(table, triangle, live.current.levels, live.current.yields, at, reach) : null;
     };
+    // While faces are picked for a lathe profile, the face under the pointer, by its place among the part's.
+    let hotFace = -1;
     /** Each triangle of a part lit as it is to be: all of it while it is selected in Edit; while picking, what is picked and pointed at. */
     const paint = (id: number, mesh: THREE.Mesh) => {
       const now = live.current;
@@ -310,6 +328,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const count = state.looks.length;
       const want = new Uint8Array(count);
       if (now.editing) want.fill(now.chosen.has(id) ? 1 : 0);
+      else if (now.facePicking) want.set(faceLooks(now.facePicking, id, count, hotFace));
       else {
         const table = tableOf(id);
         if (table) {
@@ -618,7 +637,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     // What is under the pointer.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3 } => {
+    const look = (e: { clientX: number; clientY: number }): { part: number | null; triangle: number; at?: [number, number, number]; reach?: number; normal?: Vec3; far?: number } => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return { part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
@@ -631,7 +650,16 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const reach = hit ? rimReachAt(depth, camera.fov, rect.height, raycaster.ray.direction.z) : undefined;
       // Where the face looks out: the way its triangle faces, turned toward the eye that saw it, since its winding is not trusted.
       const out = hit?.face ? hit.face.normal.clone().multiplyScalar(hit.face.normal.dot(raycaster.ray.direction) > 0 ? -1 : 1) : undefined;
-      return { part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
+      return { part, triangle: hit?.faceIndex ?? -1, far: hit?.distance, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
+    };
+    // The face under the pointer while faces are picked. A chuck, a jaw or the tailstock drawn in front of the part takes the pointer:
+    // then it is none, as off the part. Asked right after `look`, which leaves `raycaster` where the pointer is.
+    const faceUnder = (picking: FacePicking, { part, triangle, far }: ReturnType<typeof look>) => {
+      if (holding && far !== undefined) {
+        const inFront = raycaster.intersectObject(holding.holding, true).find((hit) => (hit.object as THREE.Mesh).isMesh);
+        if (holdingInFront(holding.holding.visible, inFront?.distance, far)) return null;
+      }
+      return faceHit(picking, part, triangle);
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
     let pointedHere = false;
@@ -644,9 +672,18 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     const hover = (e: PointerEvent) => {
       if (spins.some((spin) => spin.hover(e))) return;
-      const { part, triangle, at, reach } = look(e);
+      const seen = look(e);
+      const { part, triangle, at, reach } = seen;
       const canvas = renderer.domElement;
       const now = live.current;
+      if (now.facePicking) {
+        const found = faceUnder(now.facePicking, seen);
+        point(null);
+        lightFace(found && "face" in found ? found.face : -1);
+        canvas.style.cursor = found ? ("face" in found ? "pointer" : "not-allowed") : "";
+        say(e, found && "reason" in found ? found.reason : null);
+        return;
+      }
       // While shapes are picked: what the face under the pointer is picked as, or why it is none.
       const aim = !now.editing && !now.bringing() && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
       if (!now.editing) point(aim && "target" in aim ? aim.target : null);
@@ -661,17 +698,26 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
               ? "pointer"
               : "not-allowed"
             : "";
+      say(e, aim && part !== null ? aimWords(aim, pickOf(part)?.regions ?? [], now.model(part)?.name, now.thickness, "target" in aim && targetPicked(aim.target, now.picked, pickOf(part)?.outline)) : null);
+    };
+    /** The words beside the pointer, or none. */
+    const say = (e: PointerEvent, said: string | null) => {
       const words = tip.current;
-      const said = aim && part !== null ? aimWords(aim, pickOf(part)?.regions ?? [], now.model(part)?.name, now.thickness, "target" in aim && targetPicked(aim.target, now.picked, pickOf(part)?.outline)) : null;
-      if (words) {
-        words.hidden = said === null;
-        if (said !== null) {
-          words.textContent = said;
-          const rect = el.getBoundingClientRect();
-          words.style.left = `${e.clientX - rect.left + 14}px`;
-          words.style.top = `${e.clientY - rect.top + 14}px`;
-        }
-      }
+      if (!words) return;
+      words.hidden = said === null;
+      if (said === null) return;
+      words.textContent = said;
+      const rect = el.getBoundingClientRect();
+      words.style.left = `${e.clientX - rect.left + 14}px`;
+      words.style.top = `${e.clientY - rect.top + 14}px`;
+    };
+    const lightFace = (face: number) => {
+      if (face === hotFace) return;
+      hotFace = face;
+      const id = live.current.facePicking?.model;
+      const mesh = id === undefined ? undefined : partMeshes.get(id);
+      if (mesh) paint(id!, mesh);
+      render();
     };
     let moveFrame = 0;
     const onMove = (e: PointerEvent) => {
@@ -682,6 +728,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const onLeave = () => {
       cancelAnimationFrame(moveFrame);
       point(null);
+      lightFace(-1);
       renderer.domElement.style.cursor = "";
       if (tip.current) tip.current.hidden = true;
       render();
@@ -733,12 +780,20 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       }
       // A click while a mode picks something, such as a face to sit on, is the mode's.
       if (!ended || tookClick(e) || spins.some((spin) => spin.picking())) return;
-      const { part, triangle, at, reach, normal } = look(e);
+      const seen = look(e);
+      const { part, triangle, at, reach, normal } = seen;
       if (live.current.bringing()) {
         if (!ended.moved && part !== null && normal) live.current.bringFace(normal);
         return;
       }
       const now = live.current;
+      if (now.facePicking) {
+        const found = faceUnder(now.facePicking, seen);
+        if (ended.moved || !found) return;
+        if ("face" in found) now.toggleFace(found.face);
+        else say(e, found.reason);
+        return;
+      }
       const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
       const outline = part !== null ? pickOf(part)?.outline : undefined;
       const face = { aim, picked: aim !== null && "target" in aim && targetPicked(aim.target, now.picked, outline), stepOpen: now.stepOpen, outline };
@@ -747,7 +802,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // Two clicks on a part while shapes are picked take it whole, by its outline, with all its levels.
     const onDouble = (e: MouseEvent) => {
-      if (live.current.editing || live.current.bringing()) return;
+      if (live.current.editing || live.current.bringing() || live.current.facePicking) return;
       const { part } = look(e);
       if (part === null || !live.current.pickable(part)) return;
       const action = wholeAction(live.current.regionsOf(part), live.current.yields);

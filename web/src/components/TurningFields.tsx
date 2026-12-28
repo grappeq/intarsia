@@ -6,6 +6,7 @@ import { NOT_TAKEN } from "./numberEntry";
 import { useTurnedOutline } from "../model/useTurnedOutline";
 import { addedByButton, neckTaken, NOTHING_HOLDS, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
 import { insertNew } from "../model/newStepPlace";
+import { cutChanged } from "../model/latheFaces";
 import { partWords } from "../model/partName";
 import type { TurningType } from "../model/turningNew";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
@@ -14,6 +15,7 @@ import { useApp, useDispatch } from "../state/store";
 import { formatMinutes } from "./fileStatus";
 import { StepIcon } from "./icons";
 import { NumberField } from "./NumberField";
+import { PickedFaceFields } from "./PickedFaceFields";
 import { PartingPicture, ProfilePicture } from "./TurningPictures";
 import "./turningFields.css";
 
@@ -59,7 +61,7 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
       <label className="field">
         <span className="field-label">Part</span>
         {/* The stretch is the part's own: another part is turned from end to end. */}
-        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined } : { model: Number(e.target.value) })}>
+        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined, ...(task.faces ? { faces: { ...task.faces, picked: [] } } : {}) } : { model: Number(e.target.value) })}>
           {!model && <option value="">No longer in the drawing</option>}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
@@ -86,8 +88,29 @@ function ProfileFields({ task, outline, held, built, onChange }: { task: LatheSt
     onChange(next);
   };
   const line = unreachedLine(built?.leftStanding);
+  const cut = (
+    <div className="field">
+      <span className="field-label">Cut</span>
+      <div className="turning-pair" role="group" aria-label="Cut">
+        <button type="button" aria-pressed={!task.faces} onClick={() => onChange(cutChanged(task, false))}>
+          All round
+        </button>
+        <button type="button" aria-pressed={!!task.faces} onClick={() => onChange(cutChanged(task, true))}>
+          Picked faces
+        </button>
+      </div>
+    </div>
+  );
+  if (task.faces)
+    return (
+      <>
+        {cut}
+        <PickedFaceFields task={{ ...task, faces: task.faces }} built={built} onChange={onChange} />
+      </>
+    );
   return (
     <>
+      {cut}
       {outline && <ProfilePicture outline={outline} task={task} left={built?.leftStanding} onChange={onChange} />}
       <div className="row">
         <NumberField deferred optional label="From" unit="mm" min={RANGES.stretch[0]} max={RANGES.stretch[1]} value={from} placeholder="end" help="turnStretch" onChange={typed("from")} />

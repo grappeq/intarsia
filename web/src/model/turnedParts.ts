@@ -19,14 +19,15 @@ function lengthAlong(model: Placed): number {
   return Math.abs(Math.cos(turn)) * model.size[0] + Math.abs(Math.sin(turn)) * model.size[1];
 }
 
-/** The stretches of the part, from its low end, that the lathe profiles not suppressed take, those of `ids` alone where given; joined where they meet. */
+/** The stretches of the part, from its low end, that the lathe profiles not suppressed take, those of `ids` alone where given; joined where they meet. One on picked faces turns no
+ * stretch of it all round. */
 function turnedStretches(project: Project, model: Placed, ids?: ReadonlySet<string>): [number, number][] {
   if (project.base?.held !== "axis") return [];
   const length = lengthAlong(model);
   const spans = project.steps
     .flatMap((step): [number, number][] => {
       const task = step.task;
-      if (step.suppressed || task?.type !== "lathe" || task.model !== model.id || (ids && !ids.has(step.id))) return [];
+      if (step.suppressed || task?.type !== "lathe" || task.faces || task.model !== model.id || (ids && !ids.has(step.id))) return [];
       return [[task.from ?? 0, task.to ?? length]];
     })
     .sort((a, b) => a[0] - b[0]);

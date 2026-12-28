@@ -975,6 +975,23 @@ export interface LatheStep {
   ridge: number;
   /** How thick the bar is left at the part's far end where something holds it there. */
   neck: number;
+  /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. The core refuses `round` as not built yet. */
+  faces?: LatheFaces;
+}
+
+/** The picked faces of a lathe profile. */
+export interface LatheFaces {
+  /** Along the bar, held still for each line, or round it, the bar rocking under the mill. */
+  moves: "along" | "round";
+  picked: PickedFace[];
+}
+
+/** A picked face: its run of the triangles of the body placed, and that run's area, mm², and middle in the axes of the file, at the size the part is placed at. */
+export interface PickedFace {
+  first: number;
+  count: number;
+  area: number;
+  middle: [number, number, number];
 }
 
 /** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it. */
@@ -1637,6 +1654,8 @@ export interface Built {
   parted?: Parted[];
   /** Of a step that turns the bar in its cuts: how fast the material furthest out goes in its slowest cut, as a share of its row's feed. Null of every other. */
   slowest?: number | null;
+  /** Of a lathe profile on picked faces: how far the bar turns over the faces of each place it is cut at, degrees; 0 where it is held still. Missing of every other. */
+  barTurns?: number[];
 }
 
 /** How a part hangs on the bar after its parting off. `neck` is mm across, 0 where the part is free; `at` mm along the bar from the jaws' tips. */

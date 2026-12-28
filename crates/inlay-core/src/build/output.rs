@@ -324,7 +324,10 @@ pub fn join_at(
     for ((k, &from), &place) in starts.iter().enumerate().zip(places) {
         let to = starts.get(k + 1).copied().unwrap_or(u32::MAX);
         let own = interpreted.segments.iter().filter(|s| s.line >= from && s.line < to);
-        if let Some(why) = crate::axis::misturned_at(project, place, &gcode, &interpreted, own) {
+        if let Some(why) = crate::axis::misturned_at(project, place, &gcode, &interpreted, own.clone()) {
+            return Err(vec![why]);
+        }
+        if let Some(why) = crate::axis::turned_otherwise(project, place, parts[k].1, &interpreted, own) {
             return Err(vec![why]);
         }
         // Nor nearer the chuck or the tailstock, on the way from the part
@@ -422,6 +425,7 @@ pub fn join_at(
         left_standing: joined_standing(parts),
         parted: parts.iter().flat_map(|(_, b)| b.parted.clone()).collect(),
         slowest: parts.iter().filter_map(|(_, b)| b.slowest).reduce(f64::min),
+        bar_turns: parts.iter().flat_map(|(_, b)| b.bar_turns.clone()).collect(),
         means: Means::default(),
         stick_out,
         on_axis,

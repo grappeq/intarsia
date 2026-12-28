@@ -89,7 +89,7 @@ fn a_step_that_does_not_turn_is_cut_as_it_was() {
     let mut flat = (*stock_after(&cache, &p, 2).unwrap()).clone();
     let tools = t.files[0].built.as_ref().unwrap().program.tools.iter().map(|t| (t.number, t.tool.clone())).collect();
     let touched = super::super::super::swept(&flat.map, segments, &tools);
-    assert_eq!(swept(&flat, segments, &tools), touched);
+    assert_eq!(swept(&flat, segments, &tools, false), touched);
     crate::sim::simulate_segments(&mut flat.map, segments, &tools, THICK);
     flat.after_cut(touched);
     assert!(flat.map == stock.map);
