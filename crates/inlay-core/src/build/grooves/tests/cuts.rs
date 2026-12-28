@@ -165,8 +165,8 @@ fn slivers_of_a_wall() {
     let slivers: Vec<_> = grooves_of(&whole).unwrap().grooves.into_iter().filter(|groove| groove.width < 1.0).collect();
     assert!(!slivers.is_empty());
     for sliver in slivers {
-        let [x, angle] = sliver.middle[sliver.middle.len() / 2];
-        scene.p.steps = vec![grooves("x", vec![[x - low, 4.5 * angle.cos(), 4.5 * angle.sin()]], &["flat 1"])];
+        let [x, y, z] = middle_of(&whole, &sliver);
+        scene.p.steps = vec![grooves("x", vec![[x - low, y, z]], &["flat 1"])];
         match file_of(&scene) {
             Ok(_) => drop(holds(&scene, &moved(&part, low), None)),
             Err(why) => assert_eq!(why, ["\"flat 1\" is too wide for these grooves and cuts nothing: take a narrower one."]),

@@ -194,3 +194,19 @@ fn a_part_the_step_would_not_have_is_refused() {
     refused(&part, &|scene| scene.p.design.as_mut().unwrap().models[0].size[0] += 1.0);
     refused(&[], &|_| ());
 }
+
+/// A point is a groove's within half its width of the groove's own: the page takes it for gone
+/// further off, and so does the step. End for end the groove's own point stays where it is.
+#[test]
+fn a_point_too_far_from_the_middle_of_a_groove_picks_none() {
+    let part = wound(Section::Ball(1.0), 0.4, 20.0);
+    let scene = placed(&part, |_| (), Vec::new());
+    let groove = list(&scene, &part).grooves.remove(0);
+    let moved = |by: f64| picked(&scene, vec![[groove.at[0] + by, groove.at[1], groove.at[2]]]);
+    assert!(moved(0.45 * groove.width).is_ok());
+    assert!(moved(0.55 * groove.width).unwrap_err()[0].contains("is not where it was when it was picked"));
+
+    let turned = list(&placed(&part, |model| model.turn = 180.0, Vec::new()), &part);
+    let off = turned.grooves.iter().map(|other| (0..3).map(|k| (other.at[k] - groove.at[k]).powi(2)).sum::<f64>().sqrt()).fold(f64::INFINITY, f64::min);
+    assert!(off < 0.03, "{off}");
+}

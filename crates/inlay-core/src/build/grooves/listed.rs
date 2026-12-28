@@ -7,7 +7,6 @@ use serde::Serialize;
 
 use super::super::turning_tasks::{part_of, NEEDS_THE_AXIS, NO_PART};
 use super::*;
-use crate::lathe::Outline;
 
 /// The grooves of a part.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -51,7 +50,7 @@ pub fn listed(project: &Project, id: u32, triangles: &[Triangle]) -> Result<List
     let model = parts.of(placed).ok_or_else(|| parts.why_not(placed))?;
     let whole = OnTheAxis::about(project, &model.as_given());
     let (found, [low, _]) = found_in(placed, &whole).map_err(|why| why.join(" "))?;
-    let (tip, outline) = (Tip::new(&whole), Outline::of(&whole));
+    let about = (Tip::new(&whole), Outline::of(&whole));
     let mut kinds: Vec<Vec<&Groove>> = Vec::new();
     let (mut grooves, mut unheld) = (Vec::new(), Vec::new());
     // The number each groove that is found has in the list.
@@ -59,12 +58,7 @@ pub fn listed(project: &Project, id: u32, triangles: &[Triangle]) -> Result<List
     for (i, groove) in found.grooves.iter().enumerate() {
         let of_it = whole.iter().zip(&found.of).filter(|(_, of)| usize::from(**of) == i + 1).flat_map(|(t, _)| t);
         let [from, to] = of_it.fold([f64::INFINITY, f64::NEG_INFINITY], |[from, to], p| [from.min(p[0] - low), to.max(p[0] - low)]);
-        let course = Course::of(groove, &tip, &outline);
-        let [x, angle] = course.middle[course.middle.len() / 2];
-        // On the floor; or further out, up to the land, where deep grooves come so close that
-        // another holds that too.
-        let mut places = (0..=4).map(|k| (course.floor(x) + groove.depth * f64::from(k) / 4.0).max(0.0)).filter_map(|out| to_the_file(project, placed, model, [x, out * angle.cos(), out * angle.sin()]));
-        let Some(at) = places.find(|at| held_by(project, placed, model, &found, *at) == Some(i)) else {
+        let Some(at) = place_of(project, placed, model, &found, i, &about) else {
             // A step would take the other for it.
             unheld.push(Cannot { from, to, why: format!("The groove from {from:.1} to {to:.1} mm is not cut: it lies within another.") });
             number.push(0);

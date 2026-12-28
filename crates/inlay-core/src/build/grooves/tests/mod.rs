@@ -16,7 +16,8 @@ use super::turning_tasks::{Far, Scene};
 use super::*;
 use crate::axis::BarShape;
 use crate::build::{build_listed, Grooves};
-use crate::grooves::grooves_of;
+use crate::grooves::{grooves_of, Groove};
+use crate::lathe::Outline;
 use crate::model::Triangle;
 use crate::turn::tests::step;
 use judged::{judged, Judged};
@@ -43,10 +44,25 @@ fn mills() -> Vec<Tool> {
     flat.into_iter().chain(ball).chain([again, v]).collect()
 }
 
-/// A point of the middle of each groove that is found in a part.
+/// The point halfway along each groove that is found in a part, on its floor.
 fn middles(part: &[Triangle]) -> Vec<[f64; 3]> {
-    let found = grooves_of(part).unwrap().grooves;
-    found.iter().map(|groove| groove.middle[groove.middle.len() / 2]).map(|[x, angle]| [x, 4.0 * angle.cos(), 4.0 * angle.sin()]).collect()
+    grooves_of(part).unwrap().grooves.iter().map(|groove| middle_of(part, groove)).collect()
+}
+
+fn middle_of(part: &[Triangle], groove: &Groove) -> [f64; 3] {
+    let (line, outline) = (&groove.middle, Outline::of(part));
+    let floor = |x: f64| outline.at(x) - groove.depth;
+    let long = |leg: &[[f64; 2]]| (leg[1][0] - leg[0][0]).hypot((leg[1][1] - leg[0][1]) * floor(leg[0][0]));
+    let mut left = line.windows(2).map(long).sum::<f64>() / 2.0;
+    let leg = line.windows(2).find(|leg| {
+        left -= long(leg);
+        left <= 0.0
+    });
+    let leg = leg.unwrap();
+    let [x, angle] = [0, 1].map(|k| leg[1][k] + (leg[1][k] - leg[0][k]) * left / long(leg));
+    let out = floor(x);
+    // Rounded: a project's file keeps every place of a short number.
+    [x, out * angle.cos(), out * angle.sin()].map(|v| (v * 1e6).round() / 1e6)
 }
 
 fn grooves(id: &str, picked: Vec<[f64; 3]>, tools: &[&str]) -> Step {
