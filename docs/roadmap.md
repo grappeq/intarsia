@@ -217,6 +217,7 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W182 Thicker and longer bars were not timed.
 - W183 A faint real thread of material past the part's end.
 - W222 A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
+- W? Round the bar with two mills, what the sweeps do not come to on a curved face goes to the last mill alone: beside a wall the larger one can cut nothing. With 6 and 3 mm one such face took 6.9 min, with the 6 alone 2.9. The step's note says so.
 
 ## Further out
 
