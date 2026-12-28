@@ -4,6 +4,7 @@
 
 use super::lathe_roughed::{mill_of, whole};
 use super::picked_faces_along::{in_the_bar, uncut, RIDGE};
+use super::picked_faces_feet::walled_where_a_cell_ends;
 use super::picked_faces_round::{at_once, cuts_of, hold_beside, round, scene, tools_of, turns};
 use super::turning_tasks::Scene;
 use super::*;
@@ -99,6 +100,23 @@ fn an_upright_shoulder_round_the_bar() {
     let part = along(&[(0.0, round(4.0, 60)), (14.0, round(4.0, 60)), (14.0, round(6.0, 60)), (20.0, round(6.0, 60))]).turned(33.0);
     let file = cut_to_the_foot(&part, &[[0, 0]], 3.175, 0.9, 0.02 + flats(4.0, 60) + 0.001);
     assert_eq!(file.notes, [""; 0]);
+}
+
+/// The lines along the bar for what sweeps leave beside a wall are not left out where a cell of the
+/// bar ends at it: up to 0.137 mm was seen to stay there, with nothing said.
+fn a_foot_where_a_cell_of_the_bar_ends(diameter: f64, turned: f64) {
+    let file = cut_to_the_foot(&walled_where_a_cell_ends(turned), &[[0, 0]], diameter, 0.4, STAYS);
+    assert_eq!(file.notes, ["Where the mill does not come to all of a curved face as the bar turns, as in a hollow, it cuts along the bar."]);
+}
+
+#[test]
+fn a_foot_where_a_cell_ends_with_a_mill_of_four() {
+    a_foot_where_a_cell_of_the_bar_ends(4.0, 77.0);
+}
+
+#[test]
+fn a_foot_where_a_cell_ends_with_a_mill_of_six() {
+    a_foot_where_a_cell_of_the_bar_ends(6.0, -41.0);
 }
 
 /// A bar whose shoulder runs at a slant round it, its wall straight up from it everywhere: a sweep
