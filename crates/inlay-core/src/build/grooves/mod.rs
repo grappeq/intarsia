@@ -133,7 +133,9 @@ impl Job<'_> {
         let cutters: Vec<Cutter> = mills.iter().map(|(tool, _)| Cutter::of(tool)).collect();
         let mut path = turned.path(f64::INFINITY)?;
         let mut done: Vec<Vec<left::Done>> = courses.iter().map(|_| Vec::new()).collect();
-        let (mut used, mut beside_too): (Vec<ProgramTool>, bool) = (Vec::new(), false);
+        let mut used: Vec<ProgramTool> = Vec::new();
+        // How far to either side of each place of a middle a mill went.
+        let mut reached: Vec<Vec<[f64; 2]>> = courses.iter().map(|course| vec![[0.0; 2]; course.middle.len()]).collect();
         // Of the mills that go in: how much further each would go past the ends, and where it may.
         let mut short: Vec<([f64; 2], [f64; 2])> = Vec::new();
         // Where the bar stood before any of it was cut.
@@ -147,10 +149,11 @@ impl Job<'_> {
             let number = project.machine.first_tool + used.len() as u32;
             let (mut fits, mut started, mut apart) = (false, false, false);
             let mut ends: [Option<f64>; 2] = [None; 2];
-            for (course, done) in courses.iter().zip(&mut done) {
+            for ((course, done), reached) in courses.iter().zip(&mut done).zip(&mut reached) {
                 let (ways, fewer) = course.beside(&goes, row.stepover, task.ridge);
-                (apart, beside_too) = (apart | fewer, beside_too || ways.iter().flatten().any(|by| by.abs() > left::WALL));
+                apart |= fewer;
                 for beside in &ways {
+                    reached.iter_mut().zip(beside).for_each(|(reached, by)| *reached = [reached[0].min(*by), reached[1].max(*by)]);
                     let way = course.way(beside, ways.len() == 1, &goes, within);
                     ends = [0, 1].map(|k| ends[k].into_iter().chain(way.short[k]).reduce(f64::max));
                     for run in way.runs {
@@ -162,8 +165,8 @@ impl Job<'_> {
                         }
                         if passes::cut(&mut path, &into, &run, &tops, nothing) {
                             bar.cut(&cutter.profile, &run);
+                            done.push((&cutter.profile, run));
                         }
-                        done.push((&cutter.profile, run));
                     }
                 }
             }
@@ -187,7 +190,7 @@ impl Job<'_> {
         let low = short.iter().map(|(_, within)| within[0]).fold(f64::INFINITY, f64::min);
         let high = short.iter().map(|(_, within)| within[1]).fold(f64::NEG_INFINITY, f64::max);
         let asked = [if least[0] > 0.0 { low } else { f64::NEG_INFINITY }, if least[1] > 0.0 { high } else { f64::INFINITY }];
-        let stays = courses.iter().zip(&done).zip(&stood).flat_map(|((course, done), stood)| left::of(course, done, stood, task.ridge, asked, beside_too)).collect();
+        let stays = courses.iter().zip(&done).zip(stood.iter().zip(&reached)).flat_map(|((course, done), (stood, reached))| left::of(course, done, (stood, reached), task.ridge, asked)).collect();
         warnings.extend(left::said(stays, self.part.ends[0]));
         for (least, end) in least.iter().zip(["low", "far"]).filter(|(least, _)| **least > 0.0) {
             warnings.push(format!("The cut ends {} mm early at the grooves' {end} end: what holds the bar or another part is in the way there.", hundredth(*least)));

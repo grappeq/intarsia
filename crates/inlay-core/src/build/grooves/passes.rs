@@ -54,12 +54,12 @@ pub(super) fn cut(path: &mut TurnedPath, into: &Into, run: &[Place], tops: &[[f6
     for k in 1..=count {
         let to: Vec<Place> = run.iter().zip(&tops).map(|(p, top)| if k == count { *p } else { Place { low: p.low.max(top - deep * k as f64 / count as f64), ..*p } }).collect();
         for [from, end] in stretches(&run, into.width, |i| stands[i] > to[i].low + 1e-6) {
-            follow(path, &legs(&to[from..=end], stands[from..=end].to_vec(), into), furthest);
+            follow(path, &legs(&to[from..=end], stands[from..=end].to_vec(), into), into.slope, furthest);
         }
         stands = to.iter().map(|p| p.low).collect();
     }
     for [from, end] in all.into_iter().filter(|_| into.twice) {
-        follow(path, &run[from..=end], furthest);
+        follow(path, &run[from..=end], into.slope, furthest);
     }
     true
 }
@@ -123,8 +123,10 @@ fn legs(to: &[Place], mut stands: Vec<f64>, &Into { slope, width, .. }: &Into) -
     out
 }
 
-/// Goes over places one after the other, down to the first and up from the last.
-fn follow(path: &mut TurnedPath, places: &[Place], furthest: f64) {
+/// Goes over places one after the other, down to the first and up from the last. By what turns the
+/// bar in material the slowest cut is told, and not by what goes down steeper than `slope`, which
+/// the plunge holds back.
+fn follow(path: &mut TurnedPath, places: &[Place], slope: f64, furthest: f64) {
     let places = straight(places);
     let first = places[0];
     let angle = within_a_turn(first.angle);
@@ -132,8 +134,11 @@ fn follow(path: &mut TurnedPath, places: &[Place], furthest: f64) {
     path.over(first.x);
     path.straight(first.x, first.low);
     let turns = first.angle - angle;
-    for place in &places[1..] {
-        path.sweep(place.x, place.low, 0.0, place.angle - turns, furthest, true);
+    for w in places.windows(2) {
+        let [last, place] = [w[0], w[1]];
+        let gentle = last.low - place.low <= slope * far(&last, &place, place.low.max(0.0)) + STRAIGHT;
+        let counts = gentle && place.angle != last.angle && last.low.min(place.low) < furthest;
+        path.sweep(place.x, place.low, 0.0, place.angle - turns, furthest, counts);
     }
     path.up();
 }

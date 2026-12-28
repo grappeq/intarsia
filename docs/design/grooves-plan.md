@@ -79,7 +79,9 @@ in no groove after the file has changed is said.
 - **A step below grooves that are in another file** warns so, as below every step that turns the bar.
 - **What it leaves** is measured against the part from wall to wall, past closed ends to the wall
   there, and along the end face at open ones. Over 0.05 mm it is said, in one line for each reason: the most, from where to where, and in how
-  many places. Not said: up to 0.07 mm at the foot of a wall, and the corners that a flat mill as wide as
+  many places. What stands no higher than the ridge between a mill's ways is no fault; at the walls it is. A
+  wall left standing counts by its thickness where that is less than its height. Not said: up to 0.07 mm
+  at the foot of a wall and 0.11 on a slanted one, and the corners that a flat mill as wide as
   its groove leaves on a round floor, which stand no higher than the floor's middle. The list's check of the cut bar calls what
   stands in a groove "for other steps", and does not stand in for this.
 - **A cut that what holds the bar stops** says by how much, counted from where the mill stops. What stays

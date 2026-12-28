@@ -99,6 +99,41 @@ fn a_narrow_mill_goes_to_the_walls() {
     }
 }
 
+/// The ridge is what may stand between the ways, and nothing at the walls.
+#[test]
+fn a_ridge_hides_nothing_at_the_walls() {
+    for ridge in [0.005, 0.2, 0.5] {
+        for (part, mill, left) in [(walled(4.0, 2.0, 40.0), "flat 2", "0.3"), (walled(3.0, 1.0, 40.0), "ball 2", "0.4"), (wound(Section::V, 1.2, 40.0), "v 90", "0.1")] {
+            let mut scene = scene(&part, 12.0, &[mill]);
+            let Task::Grooves(task) = &mut scene.p.steps[0].task else { panic!() };
+            task.ridge = ridge;
+            let said = file_of(&scene).unwrap().warnings;
+            assert!(said.len() == 1 && said[0].starts_with(&format!("Up to {left} mm is left ")), "{ridge} {mill}: {said:?}");
+        }
+    }
+}
+
+/// The slowest cut is told where the axis turns too slowly for the feed, and by nothing else: not by
+/// a way straight down, nor by one over the bar.
+#[test]
+fn the_slowest_cut_is_told_by_the_axis_alone() {
+    let slowest = |part: &[Triangle], tools: &[&str], feed: f64| -> Option<f64> {
+        let mut scene = scene(part, 12.0, tools);
+        scene.p.tools.iter_mut().flat_map(|tool| &mut tool.cutting).for_each(|row| row.feed = feed);
+        let notes = file_of(&scene).unwrap().notes;
+        let said = notes.iter().find(|note| note.contains(" slowest cut "))?;
+        Some(said.split(" at ").nth(1)?.split(' ').next()?.parse().unwrap())
+    };
+    for lead in [f64::INFINITY, 60.0] {
+        assert_eq!(slowest(&walled(4.0, 2.0, lead), &["flat 3", "flat 2", "ball 1"], 120.0), None, "{lead}");
+        assert_eq!(slowest(&wound(Section::Ball(1.0), 0.4, lead), &["ball 2"], 120.0), None, "{lead}");
+    }
+    assert_eq!(slowest(&walled(4.0, 2.0, f64::INFINITY), &["flat 3", "ball 1"], 600.0), None);
+    // The outside of a bar 12 thick at five turns a minute, and a little along.
+    let steep = slowest(&wound(Section::Ball(1.0), 0.4, 8.0), &["ball 2"], 600.0).unwrap();
+    assert!((185.0..200.0).contains(&steep), "{steep}");
+}
+
 /// However little a row goes aside, the cut comes to an end.
 #[test]
 fn a_tiny_stepover_is_bounded_and_said() {

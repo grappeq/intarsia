@@ -42,17 +42,19 @@ pub(super) type Done<'a> = (&'a ToolProfile, Vec<Place>);
 /// A move of a mill from one place to the next.
 type Leg<'a> = (&'a ToolProfile, [Place; 2]);
 
-/// What stays in `course` after the runs `done`, at whose middle the bar `stood` so high, with
-/// `ridge` left on purpose. Only where along the bar it was `asked`; `beside` says whether a mill
-/// went beside the middle too, by more than [`WALL`].
-pub(super) fn of(course: &Course, done: &[Done], stood: &[f64], ridge: f64, asked: [f64; 2], beside: bool) -> Vec<Stays> {
+/// What stays in `course` after the runs `done`, at whose middle the bar `stood` so high and to
+/// either side of which the mills `reached` so far, with `ridge` left on purpose between their
+/// ways. Only where along the bar it was `asked`.
+pub(super) fn of(course: &Course, done: &[Done], (stood, reached): (&[f64], &[[f64; 2]]), ridge: f64, asked: [f64; 2]) -> Vec<Stays> {
+    let beside = reached.iter().flatten().any(|by| by.abs() > WALL);
+    let ridge = SAID.max(ridge + SAID - RIDGE);
     let mut out: Vec<Stays> = Vec::new();
     let mut before = [false; 2];
-    for (at, aside, stood) in places(course, stood) {
+    for (at, aside, i) in places(course) {
         let reach = |mill: &ToolProfile| mill.radius + course.groove.width * aside[0].abs();
         let near = |mill: &ToolProfile, w: &[Place]| w[0].x.min(w[1].x) < at[0] + reach(mill) && w[0].x.max(w[1].x) > at[0] - reach(mill);
         let legs: Vec<Leg> = done.iter().flat_map(|(mill, run)| run.windows(2).filter(|w| near(mill, w)).map(|w| (*mill, [w[0], w[1]]))).collect();
-        let most = if (asked[0]..=asked[1]).contains(&at[0]) { across(course, &legs, (at, aside), stood, SAID.max(ridge + SAID - RIDGE), beside) } else { [0.0; 2] };
+        let most = if (asked[0]..=asked[1]).contains(&at[0]) { across(course, &legs, (at, aside), stood[i], (reached[i], ridge), beside) } else { [0.0; 2] };
         for (k, why) in [Why::Deeper, Why::TooWide].into_iter().enumerate() {
             match out.iter_mut().rev().find(|last| last.why == why).filter(|_| before[k] && most[k] > 0.0) {
                 Some(last) => (last.along[1], last.by) = (at[0], last.by.max(most[k])),
@@ -70,21 +72,21 @@ pub(super) fn of(course: &Course, done: &[Done], stood: &[f64], ridge: f64, aske
 type Aside = [f64; 3];
 
 /// The places of a groove's middle, and those on from each end of it to the wall there: with what
-/// is beside them, and how high the bar stood. An open end is looked at along the part's end face
+/// is beside them, and which place of the middle that is. An open end is looked at along the part's end face
 /// too, for what stands in its corner is beside no place of the middle.
-fn places(course: &Course, stood: &[f64]) -> Vec<([f64; 2], Aside, f64)> {
+fn places(course: &Course) -> Vec<([f64; 2], Aside, usize)> {
     let last = course.middle.len() - 1;
     let square = |i: usize| [-course.goes(i)[1] * course.radius, -course.goes(i)[0], 0.0];
     let on = |i: usize, way: f64| {
         let ([x, angle], goes) = (course.middle[i], course.goes(i));
         let steps = (1..=(course.groove.width / APART) as usize).map(move |k| way * k as f64 * APART);
-        let mut on: Vec<_> = steps.map(move |by| [x + goes[0] * by, angle + goes[1] * by]).take_while(|at| course.surface(*at).and(under_the_land(course, *at, square(i), 0.0, WALL)).is_some()).map(|at| (at, square(i), stood[i])).collect();
+        let mut on: Vec<_> = steps.map(move |by| [x + goes[0] * by, angle + goes[1] * by]).take_while(|at| course.surface(*at).and(under_the_land(course, *at, square(i), 0.0, WALL)).is_some()).map(|at| (at, square(i), i)).collect();
         if on.is_empty() && goes[0].abs() > 0.05 {
-            on.push(([x, angle], [0.0, 0.0, 1.0 / goes[0] / course.radius.max(0.1)], stood[i]));
+            on.push(([x, angle], [0.0, 0.0, 1.0 / goes[0] / course.radius.max(0.1)], i));
         }
         on
     };
-    let middle = (0..=last).map(|i| (course.middle[i], square(i), stood[i]));
+    let middle = (0..=last).map(|i| (course.middle[i], square(i), i));
     on(0, -1.0).into_iter().rev().chain(middle).chain(on(last, 1.0)).collect()
 }
 
@@ -104,8 +106,8 @@ fn under_the_land(course: &Course, at: [f64; 2], aside: Aside, beside: f64, near
 /// The most that stays from wall to wall at a place of the middle, of each reason: how high it is,
 /// and where a mill is too wide its width if that is less. Of a mill as wide as the groove, which
 /// goes on the middle alone, the corners on a round floor are not counted: they stand no higher
-/// than the floor's middle.
-fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: f64, said: f64, beside_too: bool) -> [f64; 2] {
+/// than the floor's middle. Between the outermost ways, `reached`, the `ridge` is no fault.
+fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: f64, (reached, ridge): ([f64; 2], f64), beside_too: bool) -> [f64; 2] {
     let part = |beside: f64| Some((beside, under_the_land(course, at, aside, beside, WALL)?));
     let side = |way: f64| {
         let mut all: Vec<(f64, f64)> = (1..=(0.75 * course.groove.width / APART) as usize).map_while(|k| part(way * k as f64 * APART)).collect();
@@ -125,6 +127,9 @@ fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: 
         let out = if *beside == 0.0 { stood } else { stood.min(course.land_at(x)) };
         let top = (out * out - y * y).max(0.0).sqrt();
         let stays = |high: f64| high < top && !legs.iter().any(|leg| is_cut(leg, [x, y, high], angle));
+        // Flat pieces of a round floor lie under it between their edges.
+        let deeper = if *beside == 0.0 { *part < floor - SAID / 2.0 } else { part.hypot(y) < floor - LAND };
+        let said = if !deeper && reached[0] < *beside && *beside < reached[1] { ridge } else { SAID };
         let mut stands = part + said;
         let is_left = stays(stands);
         for step in [APART, APART / 5.0] {
@@ -132,8 +137,6 @@ fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: 
                 stands += step;
             }
         }
-        // Flat pieces of a round floor lie under it between their edges.
-        let deeper = if *beside == 0.0 { *part < floor - said / 2.0 } else { part.hypot(y) < floor - LAND };
         // In a hole a ball's underside stands over the floor beside its tip.
         let as_low = stands * (beside * aside[2]).cos() <= floor + if deeper { course.groove.depth / 2.0 } else { said };
         if is_left && (!as_low || !deeper && (beside_too || *beside == 0.0)) {
@@ -149,7 +152,7 @@ fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: 
         let walls = f64::from(u8::from(from == 0) + u8::from(to == last)) * WALL;
         most[1] = most[1].max(one.min(all[to].0 - all[from].0 + walls + APART / 2.0));
     }
-    if most[1] <= said {
+    if most[1] <= SAID {
         most[1] = 0.0;
     }
     most
