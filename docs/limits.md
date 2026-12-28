@@ -196,3 +196,8 @@ Looked at, and left for the reason given. None is waiting to be built.
 - W143 **Inserts packed to save material.** They are not.
 - W144 **A finer simulation.** It uses one grid of about 2 million cells. Tiles, and a finer
   pass over a chosen region, were planned and not built.
+- W220 **A file saved for some steps only**, left by the owner's decision of 2026-12-28. On
+  the bed, or below a step cut with the bar held still, it can come down fast into
+  material that a step left out would have cut away, and nothing says so: the step was
+  checked as if the steps above it had been cut. Only below a step that turns the bar is
+  it said.

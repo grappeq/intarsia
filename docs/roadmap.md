@@ -218,7 +218,6 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W183 A faint real thread of material past the part's end.
 - W? Milling picked faces round the bar is refused as not built yet.
 - W? A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
-- W220 A file saved for some steps only, on the bed or below a step cut with the bar held still, can come down fast into material that a step left out would have cut away, unsaid: only below a step that turns the bar is it said.
 
 ## Further out
 
