@@ -256,19 +256,19 @@ impl WorstRound {
     }
 
     /// With the steps that turned the bar and were not checked against the part `model`.
-    pub(super) fn not_checked(self, steps: &[StepRun], sides: &crate::between::Sides, model: u32) -> WorstRound {
+    pub(super) fn not_checked(self, project: &Project, steps: &[StepRun], sides: &crate::between::Sides, model: u32) -> WorstRound {
         if !sides.laid_from_the_axis() || sides.round(model).is_some() {
             return self;
         }
-        let unchecked = steps.iter().filter(|went| turned_the_bar(went)).map(|went| went.step_id.clone());
+        let unchecked = steps.iter().filter(|went| turned_the_bar(project, went)).map(|went| went.step_id.clone());
         WorstRound { not_checked_round_steps: unchecked.collect(), ..self }
     }
 }
 
 /// Whether the simulated stock was cut with the step while the bar turned, or between
 /// turns of it to its own angles.
-fn turned_the_bar(went: &StepRun) -> bool {
-    let between = || matches!(went.part.as_deref(), Some(Ok(built)) if !built.bar_turns.is_empty());
+fn turned_the_bar(project: &Project, went: &StepRun) -> bool {
+    let between = || project.steps.iter().position(|step| step.id == went.step_id).is_some_and(|index| turns_between(project, index));
     crate::build::counts::in_the_stock(went) && (between() || went.segments.iter().any(|s| s.turns.is_some()))
 }
 
@@ -281,8 +281,8 @@ pub(super) struct Turned<'a> {
 
 impl<'a> Turned<'a> {
     /// None where no step turned the bar in its cuts, or no part's lines are at hand.
-    pub(super) fn of(stock: &Workpiece, steps: &[StepRun], sides: &'a crate::between::Sides<'a>, smallest: f64) -> Option<Turned<'a>> {
-        if !sides.any_round() || !steps.iter().any(turned_the_bar) {
+    pub(super) fn of(project: &Project, stock: &Workpiece, steps: &[StepRun], sides: &'a crate::between::Sides<'a>, smallest: f64) -> Option<Turned<'a>> {
+        if !sides.any_round() || !steps.iter().any(|went| turned_the_bar(project, went)) {
             return None;
         }
         Some(Turned { stock: stock.round_stock()?.stock().clone(), sides, smallest })

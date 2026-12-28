@@ -132,7 +132,8 @@ impl<'a> Turned<'a> {
         let name = part_name(Part::Pocket, &step.task);
         let (gcode, interpreted, stats, stick_out, on_axis) = finish(&program, &project.machine, name, &frames, false, places.as_ref())?;
         // One that turns the bar to angles of its own is held against its own moves.
-        let wrong = made.bar_turns.first().and_then(|_| crate::axis::otherwise_turned(&program.moves, &interpreted, &interpreted.segments));
+        let between = crate::axis::turns_between(project, self.index);
+        let wrong = between.then(|| crate::axis::otherwise_turned(&program.moves, &interpreted, &interpreted.segments)).flatten();
         if let Some(why) = wrong {
             return Err(vec![why]);
         }

@@ -1111,7 +1111,7 @@ fn taken_through(
     // After a turn, the stock as the face first up sees it, every view counted.
     let first_face = crate::between::first_face(&pass.stock);
     if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
-        let turned = turning::Turned::of(&pass.stock, &steps, &sides, smallest);
+        let turned = turning::Turned::of(project, &pass.stock, &steps, &sides, smallest);
         let named: Vec<_> = checked
             .iter()
             .map(|(id, _, map)| {
@@ -1268,7 +1268,7 @@ fn taken_through(
                 tied: worst(By::Tied),
                 faced: worst(By::Faced),
                 drawn: worst(By::Drawn),
-                round: turning::WorstRound { left_round, ..turning::WorstRound::of(&steps, placed.id).not_checked(&steps, &sides, placed.id) },
+                round: turning::WorstRound { left_round, ..turning::WorstRound::of(&steps, placed.id).not_checked(project, &steps, &sides, placed.id) },
                 cut_loose: steps.iter().rev().find_map(|went| {
                     let loose = went.cut_loose.iter().find(|l| l.model == placed.id)?;
                     Some(CutLoose {

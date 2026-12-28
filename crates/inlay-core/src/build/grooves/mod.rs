@@ -5,7 +5,7 @@
 //!   that hold the points the step has.
 //! - **Each mill** goes along every groove, to its full depth, before the next: its ways and how
 //!   low they go are [`way`]'s, its passes [`passes`]', from what stands of the bar ([`bar`]).
-//! - **What stays along the middle** is said ([`left`]), and where a groove's end is not come to.
+//! - **What stays from wall to wall** is said ([`left`]), and where a groove's end is not come to.
 
 mod bar;
 mod left;
@@ -15,7 +15,7 @@ mod way;
 
 pub use task::Grooves;
 
-use super::lathe::{gaps_said, hundredth, in_the_way, out_of_the_bar, slowest_said, within};
+use super::lathe::{gaps_said, hundredth, others_within, out_of_the_bar, slowest_said, told_apart, within};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::OnTheAxis;
 use super::{checked_tool, Built, Means, Setup};
@@ -133,8 +133,9 @@ impl Job<'_> {
         let cutters: Vec<Cutter> = mills.iter().map(|(tool, _)| Cutter::of(tool)).collect();
         let mut path = turned.path(f64::INFINITY)?;
         let mut done: Vec<Vec<left::Done>> = courses.iter().map(|_| Vec::new()).collect();
-        let mut used: Vec<ProgramTool> = Vec::new();
-        let mut short: [Vec<f64>; 2] = Default::default();
+        let (mut used, mut beside_too): (Vec<ProgramTool>, bool) = (Vec::new(), false);
+        // Of the mills that go in: how much further each would go past the ends, and where it may.
+        let mut short: Vec<([f64; 2], [f64; 2])> = Vec::new();
         // Where the bar stood before any of it was cut.
         let hair = ToolProfile::flat(0.01);
         let stood: Vec<Vec<f64>> = courses.iter().map(|course| course.middle.iter().map(|at| bar.under(&hair, &course.place(*at))[0]).collect()).collect();
@@ -144,11 +145,13 @@ impl Job<'_> {
             let into = Into { stepdown: row.stepdown, slope, width: tool.diameter, twice: task.twice };
             let nothing = passes::NOTHING[usize::from(!used.is_empty())];
             let number = project.machine.first_tool + used.len() as u32;
-            let (mut fits, mut started) = (false, false);
+            let (mut fits, mut started, mut apart) = (false, false, false);
             let mut ends: [Option<f64>; 2] = [None; 2];
             for (course, done) in courses.iter().zip(&mut done) {
-                for beside in way::beside(course.groove, course.radius, &cutter.profile, row.stepover, task.ridge) {
-                    let way = course.way(beside, &goes, within);
+                let (ways, fewer) = course.beside(&goes, row.stepover, task.ridge);
+                (apart, beside_too) = (apart | fewer, beside_too || ways.iter().flatten().any(|by| by.abs() > left::WALL));
+                for beside in &ways {
+                    let way = course.way(beside, ways.len() == 1, &goes, within);
                     ends = [0, 1].map(|k| ends[k].into_iter().chain(way.short[k]).reduce(f64::max));
                     for run in way.runs {
                         fits = true;
@@ -171,19 +174,23 @@ impl Job<'_> {
             } else {
                 used.push(ProgramTool { number, tool: (*tool).clone() });
             }
-            short.iter_mut().zip(ends).for_each(|(short, end)| short.push(end.unwrap_or(0.0)));
+            if fits && apart {
+                notes.push(format!("\"{}\" goes along a groove at most {} times to either side of its middle: its ways lie further apart than its stepover or the ridge asks.", tool.name, way::MOST_WAYS));
+            }
+            short.extend(fits.then(|| (ends.map(|end| end.unwrap_or(0.0)), within)));
         }
         if used.is_empty() {
             return Err(if warnings.is_empty() { vec!["There is nothing to cut: the bar is no thicker than the floor of the grooves.".to_string()] } else { warnings });
         }
-        let stays = courses.iter().zip(&done).zip(&stood).flat_map(|((course, done), stood)| left::along(course, done, stood)).collect();
+        // The mill that comes the furthest says what stays there: no mill is too wide for that.
+        let least = [0, 1].map(|k| short.iter().map(|(short, _)| short[k]).fold(f64::INFINITY, f64::min));
+        let low = short.iter().map(|(_, within)| within[0]).fold(f64::INFINITY, f64::min);
+        let high = short.iter().map(|(_, within)| within[1]).fold(f64::NEG_INFINITY, f64::max);
+        let asked = [if least[0] > 0.0 { low } else { f64::NEG_INFINITY }, if least[1] > 0.0 { high } else { f64::INFINITY }];
+        let stays = courses.iter().zip(&done).zip(&stood).flat_map(|((course, done), stood)| left::of(course, done, stood, task.ridge, asked, beside_too)).collect();
         warnings.extend(left::said(stays, self.part.ends[0]));
-        // The mill that comes the furthest says what stays there.
-        for (short, end) in short.iter().zip(["low", "far"]) {
-            let least = short.iter().copied().fold(f64::INFINITY, f64::min);
-            if least > 0.0 {
-                warnings.push(format!("The cut ends {} mm early at the grooves' {end} end: what holds the bar or another part is in the way there.", hundredth(least)));
-            }
+        for (least, end) in least.iter().zip(["low", "far"]).filter(|(least, _)| **least > 0.0) {
+            warnings.push(format!("The cut ends {} mm early at the grooves' {end} end: what holds the bar or another part is in the way there.", hundredth(*least)));
         }
         let (moves, slowest) = path.finish();
         notes.extend(slowest.as_ref().filter(|slowest| slowest.share < SLOW).map(slowest_said));
@@ -193,7 +200,11 @@ impl Job<'_> {
     /// Where along the bar the middle of a mill may be.
     fn within(&self, mill: &Tool) -> Result<[f64; 2], Vec<String>> {
         let span = self.grooves.iter().map(|groove| [groove.middle[0][0], groove.middle[groove.middle.len() - 1][0]]).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], [from, to]| [low.min(from), high.max(to)]);
-        let there = in_the_way(self.project, self.placed, &[span], &[mill], false);
+        let radius = mill.diameter / 2.0;
+        let there: Vec<String> = others_within(self.project, self.placed, [span[0] - radius, span[1] + radius]).into_iter().map(|other| {
+            let [other, own] = told_apart(other, self.placed);
+            format!("{other} is in the way: this step would cut it as it goes along the grooves of {own}. Move one of them along the bar.")
+        }).collect();
         if there.is_empty() { within(self.project, self.placed, span, mill) } else { Err(there) }
     }
 }

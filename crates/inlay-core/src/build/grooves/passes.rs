@@ -133,7 +133,7 @@ fn follow(path: &mut TurnedPath, places: &[Place], furthest: f64) {
     path.straight(first.x, first.low);
     let turns = first.angle - angle;
     for place in &places[1..] {
-        path.sweep(place.x, place.low, place.angle - turns - angle, furthest);
+        path.wind(place.x, place.low, place.angle - turns - angle, furthest);
         angle = place.angle - turns;
     }
     path.up();

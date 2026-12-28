@@ -189,6 +189,17 @@ impl Lines {
     }
 }
 
+/// How far out from the axis the bar stands after a file, at a place along it and with the bar at
+/// `angle` where that is up.
+pub(super) fn stands(scene: &Scene, file: &Built, along: f64, angle: f64) -> f64 {
+    let mut stock = Around::uncut(Shape::of(&scene.p).unwrap(), crate::views::size_of(&scene.p)[0], LINES);
+    let mut cutting = stock.cutting();
+    let mill = |number: u32| ToolProfile::of(&file.program.tools.iter().find(|t| t.number == number).unwrap().tool);
+    moves_of(&scene.p, file, module_of(&scene.p).a_sign).iter().filter(|m| !m.rapid).for_each(|m| _ = cutting.cut(&mill(m.tool), &m.stroke));
+    drop(cutting);
+    stock.distance(along, angle).unwrap()
+}
+
 /// Judges a file of the bar as it was put in, or as the file `before` it left it.
 pub(super) fn judged(scene: &Scene, file: &Built, part: &[Triangle], before: Option<&Built>) -> Judged {
     let read = |file: &Built| -> (Vec<RoundMove>, Mills) {
