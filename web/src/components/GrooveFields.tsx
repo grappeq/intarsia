@@ -73,8 +73,8 @@ export function GrooveFields({ task, onChange }: { task: GroovesStep; onChange: 
           This part's grooves cannot be listed <Tip entry={{ title: "Why they cannot be listed", text: said.refused }} />
         </p>
       )}
-      {list?.cannot.map((one) => (
-        <p className="hint warn" key={`${one.from}-${one.to}-${one.why}`}>
+      {list?.cannot.map((one, i) => (
+        <p className="hint warn" key={i}>
           Not cut: {along(one.from)} to {along(one.to)} mm <Tip entry={{ title: "Why it is not cut", text: one.why }} />
         </p>
       ))}
