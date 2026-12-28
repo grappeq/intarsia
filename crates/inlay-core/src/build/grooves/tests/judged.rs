@@ -109,7 +109,7 @@ fn takes(cuts: &[RoundMove], mills: &Mills, scene: &Scene, before: Option<(Vec<R
     let mut stock = Around::uncut(shape, long, LINES);
     let mut cutting = stock.cutting();
     let (cut, with) = before.unwrap_or_default();
-    cut.iter().for_each(|m| drop(cutting.cut(&with[&m.tool], &m.stroke)));
+    cut.iter().for_each(|m| _ = cutting.cut(&with[&m.tool], &m.stroke));
     drop(cutting);
     let left = |i: usize, k: usize| if cut.is_empty() { f64::INFINITY } else { stock.distance((i as f64 + 0.5) * LINES, 360.0 * k as f64 / round as f64).unwrap() };
     let stands = (0..slices).flat_map(|i| whole.iter().enumerate().map(move |(k, out)| (i, k, *out))).map(|(i, k, out)| vec![[0.0, out.min(left(i, k)) as f32]]).collect();
