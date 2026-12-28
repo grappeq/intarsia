@@ -2,10 +2,13 @@
 
 use super::super::picked_faces::pick;
 use super::super::turning_tasks::{lathe, part_off};
+use super::judged::stands;
 use super::*;
+use crate::between::round_maps::give_round;
 use crate::lathe::faces::{Faces, Moves};
 use crate::parts::Parts;
 use crate::project::{project_from_file_json, project_to_file_json};
+use crate::timeline::tests::maps_of;
 use crate::timeline::{export_given, timeline_given, Cache};
 
 const WHY_WIDE: &str = "\"flat 3\" is too wide for these grooves and cuts nothing: take a narrower one.";
@@ -64,18 +67,105 @@ fn a_mill_that_cuts_nothing_is_said() {
 fn a_place_deeper_than_the_groove_is_left_and_said() {
     let part = bar(&[(0.0, 9.0, 45), (9.0, 11.0, 20), (11.0, 20.0, 45)], ROUND, |x| x * TAU / 60.0, |x, a| cut(Section::Ball(1.0), 0.4, R, a * R / slant(60.0, R)).min(if (9.0..11.0).contains(&x) && a.abs() < 0.06 { 3.6 } else { R }));
     let file = holds(&scene(&part, 12.0, &["ball 2"]), &moved(&part, LOW), None);
-    assert_eq!(file.warnings, ["Up to 1 mm is left from 9.2 to 10.8 mm: the part is deeper there than its grooves."]);
+    assert_eq!(file.warnings, ["Up to 1 mm is left from 9 to 11 mm: the part is deeper there than its grooves."]);
 }
 
 /// The far end of the part is close to a second chuck, whose jaws the mill does not come near.
 #[test]
 fn a_cut_that_what_holds_the_bar_stops_is_said() {
     let part = part();
-    let near = in_a(BarShape::Round, Far::Chuck(15.0), 12.0, &part, 64.0, &["ball 2"]);
-    let file = holds(&near, &moved(&part, 64.0), None);
+    let near = in_a(BarShape::Round, Far::Chuck(15.0), 12.0, &part, 74.0, &["ball 2"]);
+    let file = holds(&near, &moved(&part, 74.0), None);
     assert!(file.warnings.iter().any(|line| line.starts_with("The cut ends ") && line.ends_with(" mm early at the grooves' far end: what holds the bar or another part is in the way there.")), "{:?}", file.warnings);
     let clear = in_a(BarShape::Round, Far::Chuck(15.0), 12.0, &part, LOW, &["ball 2"]);
     assert_eq!(holds(&clear, &moved(&part, LOW), None).warnings, [""; 0]);
+}
+
+/// A mill narrower than its groove goes to both walls, and what the turning of the bar leaves at
+/// their feet is said.
+#[test]
+fn a_narrow_mill_goes_to_the_walls() {
+    for (wide, deep, lead, left) in [(3.0, 1.0, f64::INFINITY, "0.1"), (4.0, 2.0, 40.0, "0.3")] {
+        let part = walled(wide, deep, lead);
+        let scene = scene(&part, 12.0, &["flat 2"]);
+        let file = holds(&scene, &moved(&part, LOW), None);
+        let round = ((wide / 2.0 - 0.3) / R).asin().to_degrees();
+        for side in [-1.0, 1.0] {
+            // The line from the axis that comes out so far beside the top of a wall.
+            let out = stands(&scene, &file, LOW + 5.0, 90.0 - 5.0 / lead * 360.0 + side * round);
+            assert!(out < R - 0.3, "{wide} {lead} {side}: {out}");
+        }
+        assert!(file.warnings.len() == 1 && file.warnings[0].starts_with(&format!("Up to {left} mm is left ")), "{:?}", file.warnings);
+    }
+}
+
+/// However little a row goes aside, the cut comes to an end.
+#[test]
+fn a_tiny_stepover_is_bounded_and_said() {
+    let part = walled(3.0, 1.0, 40.0);
+    let mut scene = scene(&part, 12.0, &["flat 2"]);
+    scene.p.tools.iter_mut().find(|tool| tool.id == "flat 2").unwrap().cutting[0].stepover = 0.0005;
+    let file = file_of(&scene).unwrap();
+    assert!(file.notes.contains(&"\"flat 2\" goes along a groove at most 30 times to either side of its middle: its ways lie further apart than its stepover or the ridge asks.".to_string()), "{:?}", file.notes);
+}
+
+/// In a line, however many places there are.
+#[test]
+fn what_stays_in_many_places_is_one_line() {
+    let along: &[Stretch] = &[(0.0, 2.0, 10), (2.0, 3.0, 10), (3.0, 5.0, 10), (5.0, 6.0, 10), (6.0, 8.0, 10), (8.0, 9.0, 10), (9.0, 11.0, 10)];
+    let dent = |x: f64| [2.0, 5.0, 8.0].iter().any(|from| (*from..from + 1.0).contains(&x));
+    let part = bar(along, ROUND, |x| x * TAU / 60.0, |x, a| cut(Section::Ball(1.0), 0.4, R, a * R / slant(60.0, R)).min(if dent(x) && a.abs() < 0.06 { 3.6 } else { R }));
+    for tools in [&["ball 2"][..], &["ball 2", "ball 2 again"]] {
+        assert_eq!(cut_out(&part, tools), ["Up to 1 mm is left in 3 places from 2 to 9 mm: the part is deeper there than its grooves."]);
+    }
+}
+
+/// A ball leaves the corner at the foot of a wall.
+#[test]
+fn what_a_ball_leaves_at_walls_across_a_groove_is_said() {
+    let along: &[Stretch] = &[(0.0, 3.0, 15), (3.0, 13.0, 100), (13.0, 16.0, 15)];
+    let part = bar(along, ROUND, |x| x * TAU / 40.0, |x, a| if (3.0..13.0).contains(&x) { cut(Section::Ball(1.0), 0.8, R, from_nearest(1, a) * R / slant(40.0, R)) } else { R });
+    let left = cut_out(&part, &["ball 2"]);
+    assert!(left.len() == 1 && left[0].contains(" is left in 2 places from 3.") && left[0].contains(" to 12.9 mm: no mill"), "{left:?}");
+    let by: f64 = left[0].split(' ').nth(2).unwrap().parse().unwrap();
+    assert!((0.3..=0.8).contains(&by), "{left:?}");
+}
+
+/// How much is counted from where the mill stops, also with a mill beside it that never goes in.
+#[test]
+fn how_much_too_early_a_cut_ends() {
+    let part = part();
+    let early = |low: f64, tools: &[&str]| -> f64 {
+        let file = file_of(&in_a(BarShape::Round, Far::Chuck(15.0), 12.0, &part, low, tools)).unwrap();
+        assert!(!file.warnings.iter().any(|line| line.contains(" is left ")), "{:?}", file.warnings);
+        let line = file.warnings.iter().find(|line| line.starts_with("The cut ends ")).unwrap_or_else(|| panic!("{:?}", file.warnings));
+        line.split(' ').nth(3).unwrap().parse().unwrap()
+    };
+    let (one, further) = (early(71.0, &["ball 2"]), early(74.0, &["ball 2"]));
+    assert!((further - one - 3.0).abs() < 0.3, "{one} {further}");
+    assert_eq!(early(71.0, &["flat 3", "ball 2"]), one);
+}
+
+/// The words of a lathe profile do not hold here.
+#[test]
+fn another_part_in_the_way_is_said() {
+    let part = part();
+    let mut scene = scene(&part, 12.0, &["ball 2"]).with(&part, LOW + 10.5, [0.0; 2]);
+    scene.p.steps = vec![grooves("x", middles(&part), &["ball 2"])];
+    assert_eq!(file_of(&scene).unwrap_err(), ["\"part2.step\" is in the way: this step would cut it as it goes along the grooves of \"part1.step\". Move one of them along the bar."]);
+}
+
+/// Straight grooves are cut with the bar standing, and turned to between the cuts: what stays on
+/// the part is looked for as after any step that turns it.
+#[test]
+fn a_list_of_straight_grooves_is_checked_round_the_bar() {
+    let part = on(|_| R, SHORT, 2, Section::Ball(1.0), 0.4, f64::INFINITY);
+    let scene = scene(&part, 12.0, &["ball 2"]);
+    let mut maps = maps_of(&scene.p, &[(1, part.clone())]);
+    give_round(&mut maps, &scene.p, &part, &scene.p.design.as_ref().unwrap().models[0]);
+    let t = timeline_given(&scene.p, &mut Cache::default(), Some(&maps), &scene.parts).unwrap();
+    assert!(t.steps[0].segments.iter().all(|s| s.turns.is_none()) && t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+    assert!(t.models[0].round.left_round.is_some());
 }
 
 /// Faces a profile above cut alone are not counted: the file is that of the bar as it was.

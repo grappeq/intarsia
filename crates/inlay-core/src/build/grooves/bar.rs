@@ -74,6 +74,10 @@ fn on_the_stock(bar: &Around, corners: usize, profile: &ToolProfile, spare: f64,
         let column = |x: f64| map.column_of(x).floor().clamp(0.0, map.nx as f64) as usize;
         (column(place.x - r)..(column(place.x + r) + 1).min(map.nx)).map(|i| (i, map.centre(i, 0)[0] - place.x)).filter(|(_, off)| off.abs() < r).collect()
     };
+    // Of a mill narrower than the lines are apart nothing is known.
+    if columns.is_empty() {
+        return most;
+    }
     let steps = map.ny as i64;
     let up = bar.row(place.angle) as i64;
     // From straight up out to both sides, then those of a square bar's corners.

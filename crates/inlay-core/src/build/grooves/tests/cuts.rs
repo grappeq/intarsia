@@ -2,11 +2,11 @@
 
 use super::super::lathe_roughed::whole;
 use super::super::turning_tasks::lathe;
+use super::judged::stands;
 use super::*;
 use crate::build::turning_tasks::OnTheAxis;
 
 const NONE: [&str; 0] = [];
-const SHORT: &[Stretch] = &[(0.0, 10.0, 50)];
 
 /// What the others are held to: of a part a hair thicker the same file is told to cut into it.
 #[test]
@@ -39,7 +39,7 @@ fn a_ball_narrower_than_its_groove_goes_side_by_side() {
 #[test]
 fn a_v() {
     let left = cut_out(&wound(Section::V, 1.2, 40.0), &["v 90"]);
-    assert_eq!(left, ["Up to 0.1 mm is left from 0 to 20 mm: no mill of this step comes down there. A narrower one after the others may."]);
+    assert_eq!(left, ["Up to 0.1 mm is left in 2 places from 0 to 10 mm: no mill of this step comes down there. A narrower one after the others may."]);
 }
 
 /// The second mill leaves out what the first took, and takes no more at once for it.
@@ -49,16 +49,35 @@ fn two_mills_one_after_the_other() {
     assert_eq!(cut_out(&part, &["flat 1", "ball 2"]), NONE);
 }
 
+/// Its walls stand straight out from the axis, further apart at the top: a mill over the axis leaves
+/// some of that, however wide it is.
 #[test]
 fn a_flat_mill_in_a_groove_twice_as_wide() {
-    assert_eq!(cut_out(&slot(3.5, 1.5, 60.0, |_| true, LONG), &["flat 2"]), NONE);
-    assert_eq!(cut_out(&slot(3.0, 1.0, 15.0, |_| true, LONG), &["flat 2"]), NONE);
+    let said = cut_out(&slot(3.5, 1.5, 60.0, |_| true, SHORT), &["flat 2"]);
+    assert!(said.len() == 1 && said[0].starts_with("Up to 0.3 mm is left from 0 to 10 mm: no mill"), "{said:?}");
 }
 
 #[test]
 fn a_flat_mill_as_wide_as_its_groove() {
+    let said = cut_out(&slot(2.0, 1.0, 60.0, |_| true, SHORT), &["flat 2"]);
+    assert!(said.len() == 1 && ["Up to 0.1 mm is left ", "Up to 0.2 mm is left "].iter().any(|most| said[0].starts_with(most)) && said[0].contains(" from 0 to 10 mm: no mill"), "{said:?}");
     for lead in [60.0, 20.0, f64::INFINITY] {
-        assert_eq!(cut_out(&slot(2.0, 1.0, lead, |_| true, &[(0.0, 20.0, 400)]), &["flat 2"]), NONE, "{lead}");
+        assert_eq!(cut_out(&walled(2.05 * slant(lead, R), 1.0, lead), &["flat 2"]), NONE, "{lead}");
+    }
+}
+
+/// The ways beside the middle go out past an open end like the middle's own: a flank they stand on
+/// there is not the land. A groove that goes more round the bar than along it has walls as good as
+/// upright.
+#[test]
+fn the_corners_of_an_open_end_are_cut() {
+    let part = slot(3.0, 1.0, 15.0, |_| true, &[(0.0, 5.0, 25)]);
+    let scene = scene(&part, 12.0, &["flat 2"]);
+    let file = holds(&scene, &moved(&part, LOW), None);
+    assert_eq!(file.warnings, NONE);
+    for (x, side) in [(0.2, -35.0), (0.2, 35.0), (4.8, -35.0), (4.8, 35.0)] {
+        let out = stands(&scene, &file, LOW + x, 90.0 - x / 15.0 * 360.0 + side);
+        assert!(out < 4.15, "{x} {side}: {out}");
     }
 }
 
@@ -74,8 +93,8 @@ fn walls_at_both_ends() {
 #[test]
 fn a_steep_groove_at_a_square_wall() {
     for lead in [8.0, 10.0] {
-        let part = bar(&[(0.0, 15.0, 100), (15.0, 20.0, 25)], ROUND, |x| x * TAU / lead, |x, a| if x < 15.0 { cut(Section::Ball(1.0), 0.4, R, from_nearest(1, a) * R / slant(lead, R)) } else { R });
-        assert_eq!(cut_out(&part, &["ball 2"]), ["Up to 1.3 mm is left from 14.3 to 15 mm: no mill of this step comes down there. A narrower one after the others may."]);
+        let part = bar(&[(0.0, 5.0, 35), (5.0, 8.0, 15)], ROUND, |x| x * TAU / lead, |x, a| if x < 5.0 { cut(Section::Ball(1.0), 0.4, R, from_nearest(1, a) * R / slant(lead, R)) } else { R });
+        assert_eq!(cut_out(&part, &["ball 2"]), ["Up to 0.3 mm is left from 4.3 to 5 mm: no mill of this step comes down there. A narrower one after the others may."]);
     }
 }
 
@@ -96,8 +115,10 @@ fn through_a_chamfer() {
 /// The groove is narrower than its mill where the cone is thin.
 #[test]
 fn along_a_cone() {
-    let left = cut_out(&on(|x| 5.0 - x / 10.0, LONG, 1, Section::Ball(1.0), 0.4, 50.0), &["ball 2"]);
-    assert_eq!(left, ["Up to 0.3 mm is left from 3.9 to 20 mm: no mill of this step comes down there. A narrower one after the others may."]);
+    for tools in [&["ball 2"][..], &["ball 2", "ball 2 again"]] {
+        let left = cut_out(&on(|x| 5.0 - x / 10.0, LONG, 1, Section::Ball(1.0), 0.4, 50.0), tools);
+        assert_eq!(left, ["Up to 0.2 mm is left from 5.2 to 20 mm: no mill of this step comes down there. A narrower one after the others may."]);
+    }
 }
 
 #[test]
@@ -180,7 +201,7 @@ fn of_a_part_that_is_turned() {
     scene.parts.insert(1, std::rc::Rc::new(crate::parts::placed(&part, &placed)));
     scene.p.design.as_mut().unwrap().models[0] = placed;
     scene.p.steps = vec![grooves("x", middles(&part)[..1].to_vec(), &["ball 2"])];
-    let turned: Vec<Triangle> = part.iter().map(|t| t.map(|[x, y, z]| [LOW + 20.0 - x, -y, z])).collect();
+    let turned: Vec<Triangle> = part.iter().map(|t| t.map(|[x, y, z]| [LOW + 10.0 - x, -y, z])).collect();
     holds(&scene, &turned, None);
 }
 

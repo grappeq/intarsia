@@ -20,6 +20,8 @@ use crate::turn::tests::step;
 use judged::{judged, Judged};
 use shapes::{bar, cut, from_nearest, Section, Stretch, LONG, R, ROUND};
 
+const SHORT: &[Stretch] = &[(0.0, 10.0, 50)];
+
 /// Where the part's low end is along the bar.
 const LOW: f64 = 30.0;
 
@@ -95,11 +97,36 @@ fn on(land: impl Fn(f64) -> f64, along: &[Stretch], count: usize, section: Secti
 }
 
 fn wound(section: Section, deep: f64, lead: f64) -> Vec<Triangle> {
-    on(|_| R, LONG, 2, section, deep, lead)
+    on(|_| R, SHORT, 2, section, deep, lead)
 }
 
 /// A groove with upright walls, `wide` across its floor, where it is `within` the part.
 fn slot(wide: f64, deep: f64, lead: f64, within: impl Fn(f64) -> bool, along: &[Stretch]) -> Vec<Triangle> {
     let half = wide * slant(lead, R - deep) / 2.0 / (R - deep);
     bar(along, &[(-half, half, 40), (half, TAU - half, 260)], |x| x * TAU / lead, |x, a| if a.abs() < half && within(x) { R - deep } else { R })
+}
+
+/// The same with walls as far apart at the top as at the foot, `wide` across the bar.
+fn walled(wide: f64, deep: f64, lead: f64) -> Vec<Triangle> {
+    let [foot, edge] = [R - deep, R].map(|r| (wide / 2.0 / r).asin());
+    // A place of the land right over the foot, for the ends below.
+    let part = bar(SHORT, &[(-edge, edge, 40), (edge, foot, 1), (foot, TAU - foot, 260), (TAU - foot, TAU - edge, 1)], |x| x * TAU / lead, |_, a| if a.abs() < edge { R - deep } else { R });
+    let moved = |[x, y, z]: [f64; 3]| {
+        let (r, way) = (y.hypot(z), x * TAU / lead);
+        // The floor alone is wider round the bar than its opening.
+        let on = if r > 0.1 && r < R - 0.1 { from_nearest(1, z.atan2(y) - way) * foot / edge + way } else { z.atan2(y) };
+        [x, r * on.cos(), r * on.sin()]
+    };
+    // An end is laid out from the axis, which does not see the foot of a wall that leans over it:
+    // the piece over the foot is laid out from there, and the one up the wall has no width.
+    let beside = |[x, y, z]: [f64; 3]| from_nearest(1, z.atan2(y) - x * TAU / lead);
+    let ends = |t: [[f64; 3]; 3]| {
+        let edge_of = |p: &[f64; 3]| p[1].hypot(p[2]) > R - 0.1 && beside(*p).abs() < (edge + foot) / 2.0;
+        let Some(top) = t.iter().find(|p| edge_of(p)).filter(|_| t.iter().any(|p| p[1].hypot(p[2]) < 0.1)) else { return t };
+        let w = foot * beside(*top).signum() + top[0] * TAU / lead;
+        let at = |r: f64| [top[0], r * w.cos(), r * w.sin()];
+        let up_the_wall = t.iter().any(|p| (0.1..R - 0.1).contains(&p[1].hypot(p[2])));
+        t.map(|p| if up_the_wall && edge_of(&p) { at(R) } else if !up_the_wall && p[1].hypot(p[2]) < 0.1 { at(R - deep) } else { p })
+    };
+    part.into_iter().map(|t| ends(t.map(moved))).collect()
 }

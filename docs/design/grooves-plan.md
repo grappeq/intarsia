@@ -61,7 +61,10 @@ in no groove after the file has changed is said.
 ## The cut
 
 - **The path** is the middle, the mill's middle over the bar's axis, X and A together. A groove wider
-  than the mill takes more of them side by side. Each goes along the bar.
+  than the mill takes more of them side by side, at most 30 to either side of the middle; where the row
+  or the ridge asks for more, a note says so. Each goes along the bar. The outermost are as far aside as
+  the part lets the mill down, found at each place by trying: the bar turns under the mill, so the top of
+  an upright wall comes to it before the foot does, and a little stays at the foot.
 - **How low**: against the part itself, not the sheet, for a groove is narrower round at its floor
   than at the land. `heights_along` gives it, exact or too high, never too low.
 - **Never deeper than the groove** (the owner, 2026-12-27: "B: never deeper"). Whatever is deeper, a hole
@@ -74,8 +77,13 @@ in no groove after the file has changed is said.
 - **Past every end** the mill goes straight on until the part holds it up at the land, or it is clear of
   the part, as far as what holds the bar lets it. At a chamfer it runs out so; at a wall it goes no further.
 - **A step below grooves that are in another file** warns so, as below every step that turns the bar.
-- **What it leaves** is said along the middle: where a mill is too wide, or may not go. All else that is
-  left is found by the check of the cut bar against the part, as for every step.
+- **What it leaves** is measured against the part from wall to wall, past closed ends to the wall
+  there, and along the end face at open ones. Over 0.05 mm it is said, in one line for each reason: the most, from where to where, and in how
+  many places. Not said: up to 0.07 mm at the foot of a wall, and the corners that a flat mill as wide as
+  its groove leaves on a round floor, which stand no higher than the floor's middle. The list's check of the cut bar calls what
+  stands in a groove "for other steps", and does not stand in for this.
+- **A cut that what holds the bar stops** says by how much, counted from where the mill stops. What stays
+  past there is not put down to the mill's width.
 
 ## The slices
 

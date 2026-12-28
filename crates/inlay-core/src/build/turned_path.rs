@@ -251,7 +251,7 @@ impl TurnedPath {
     /// Straight along the bar and down or up while it turns by `degrees` more, so fast that the
     /// material furthest out, `furthest` from the axis, goes at the row's feed along the way the
     /// mill goes against it, round and along together.
-    pub(super) fn sweep(&mut self, x: f64, height: f64, degrees: f64, furthest: f64) {
+    pub(super) fn wind(&mut self, x: f64, height: f64, degrees: f64, furthest: f64) {
         let to = [thousandth(x), thousandth_up(height)];
         let Some(from) = self.path.angle() else { return };
         let a = thousandth(from + self.said(degrees));
