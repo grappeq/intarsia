@@ -42,6 +42,11 @@ Looked at, and left for the reason given. None is waiting to be built.
     take more than that at once beside a step of the part of 0.1 mm or less: 0.8 mm at a row
     of 0.3 was measured. The build warns wherever that much is left, by the owner's decision
     of 2026-12-28.
+  - On two shapes it takes a little more also with the default 0.2 mm left, and nothing is
+    said, by the owner's decision of 2026-12-29. A cone of 12 mm that comes to a point over
+    10 mm takes 0.36 at a row of 0.3 with a mill of 6, and 0.39 to 0.44 with a ridge on slopes
+    of 0.1 to 0.2. A neck 1.2 to 2 mm thick takes up to 0.38 at a row of 0.3 with a mill of 10,
+    0.59 at 0.5 and 0.18 at 0.1.
 - W195 **A V-carve on an outline that rounding to a thousandth of a millimetre breaks** is,
   since 2026-12-01, mended or refused with its place, and a build is the same every time.
   It was seen on shapes made at random, not on a drawing. Left of it:
