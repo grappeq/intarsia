@@ -25,12 +25,21 @@ The part comes as its triangles about the bar's axis, all of them, those that st
    round ten times stays one strip, without a seam. Its triangles are known, its walls' too.
 4. **Its outline** is the edges that only one of its triangles has, X by angle times how far out most
    of them lie. A hole across a groove is a hole in it, and is filled.
-5. **Its middle** is the longest way through the outline's medial axis, to the part's face, to where the
-   land falls to a level floor, or to where the widest round tool stands in a closed end. Its **depth**
-   is the one most of the middle has.
+5. **Its middle** is the longest way through the outline's medial axis, to the part's own face, or to
+   where the widest round tool stands: before a wall, and before a chamfer too. Where the groove narrows
+   up to such an end, its last bit goes straight on from before that, from two widths back at most: the
+   axis turns aside there. Its **depth** is the one most of the middle has.
+6. **A groove or a flat**: a groove dips more than 0.01 mm under a straight line from land to land, at two
+   of three places along its middle. The line lies across the piece at one X, or at one angle where the
+   middle goes more than three times as fast round the bar as along it.
 
-A groove is bent inwards along the bar, at its walls or within, and over twice as long as wide. A flat,
-a hole and a ring are none; grooves that cross say why they are not cut.
+A groove is over twice as long as wide. A flat, a hole and what lies straight round the bar are none;
+grooves that cross say why they are not cut.
+
+**Not found, and not said:** a groove that goes faster round the bar than along it, but less than three
+times as fast. At one X it is cut so slantwise that the bar's own roundness can hide the dip. On a bar of
+10 mm: 0.4 mm deep with a 1 mm ball, a turn in 10.5 to 13.5 mm; with a 2 mm ball, up to 20 mm. A shallow one,
+0.1 mm deep with a 3 mm ball, is lost up to a turn in 40 mm.
 
 | Said instead of grooves | When |
 |---|---|
@@ -54,7 +63,8 @@ in no groove after the file has changed is said.
   too, is left and said: "Up to 1.6 mm is left from 26 to 28 mm: the part is deeper there than its grooves."
 - **Each mill** cuts to its full depth before the next. Down by the row's depth a pass, in at the
   material's angle, from the far end towards the chuck. The last pass may be run twice.
-- **Past an open end** the mill goes on until it is clear, as far as what holds the bar lets it.
+- **Past every end** the mill goes straight on until the part holds it up at the land, or it is clear of
+  the part, as far as what holds the bar lets it. At a chamfer it runs out so; at a wall it goes no further.
 - **A step below grooves that are in another file** warns so, as below every step that turns the bar.
 - **What it leaves** is said along the middle: where a mill is too wide, or may not go. All else that is
   left is found by the check of the cut bar against the part, as for every step.

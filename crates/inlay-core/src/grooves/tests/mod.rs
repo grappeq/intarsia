@@ -175,6 +175,27 @@ fn a_plain_bar_a_ring_and_a_flat_have_no_groove() {
 }
 
 #[test]
+fn the_flats_of_a_hexagon_a_d_and_a_taper_are_no_grooves() {
+    const HEXAGON: &[Stretch] = &[(0.0, TAU, 360)];
+    let hexagon = |a: f64| R * (PI / 6.0).cos() / from_nearest(6, a).cos();
+    let flat = |a: f64, far: f64| if a.cos() > 0.0 { R.min(far / a.cos()) } else { R };
+    // Cones that take the corners off both ends, and that go from the flats up to a round land.
+    for lean in [45.0f64, 30.0, 17.0] {
+        let fall = |far: f64| R - far.max(0.0) * lean.to_radians().tan();
+        let long: &[Stretch] = &[(0.0, 30.0, 300)];
+        assert_eq!(found(&bar(long, HEXAGON, |_| 0.0, |x, a| hexagon(a).min(fall(3.0 - x)).min(fall(x - 27.0)))), [], "{lean} at the ends");
+        assert_eq!(found(&bar(long, HEXAGON, |_| 0.0, |x, a| hexagon(a).max(fall(x - 4.0)).max(fall(26.0 - x)).min(R))), [], "{lean} up to the land");
+    }
+    for lead in [30.0, -60.0, 400.0] {
+        assert_eq!(found(&bar(&[(0.0, 30.0, 300)], HEXAGON, |x| x * TAU / lead, |_, a| hexagon(a))), [], "a turn in {lead}");
+    }
+    for far in [4.5, 3.0, 2.0] {
+        assert_eq!(found(&bar(LONG, &[(0.0, TAU, 720)], |_| 0.0, |_, a| flat(a, far))), [], "a flat {far} from the axis");
+    }
+    assert_eq!(found(&bar(LONG, &[(0.0, TAU, 720)], |_| 0.0, |x, a| flat(a, 3.5 + x * 0.05))), [], "tapered");
+}
+
+#[test]
 fn grooves_that_cross_are_said() {
     let w = |a: f64, x: f64| from_nearest(1, a - x * TAU / 60.0) * R;
     let part = bar(LONG, ROUND, |_| 0.0, |x, a| cut(Section::V, 0.4, R, w(a, x - 10.0).abs().min(w(a, 10.0 - x).abs())));
@@ -241,8 +262,12 @@ fn a_wide_groove_is_found_however_shallow() {
         let g = one(&slot(radius, wide, deep, (0.0, 20.0, 40)));
         assert!(near(g.width, wide, 0.03 * wide) && near(g.depth, deep, 0.01) && g.open == [true, true], "{wide} wide, {deep} deep: {g:?}");
     }
-    let shallow = one(&bar(LONG, ROUND, |_| 0.0, |_, a| cut(Section::Ball(3.0), 0.08, R, a * R)));
-    assert!(near(shallow.depth, 0.08, 0.005), "{shallow:?}");
+    for round in [360, 1440, 4000] {
+        for (ball, deep) in [(3.0, 0.08), (5.0, 0.4)] {
+            let g = one(&bar(&[(0.0, 20.0, 20)], &[(-PI, PI, round)], |x| x * TAU / 200.0, |_, a| cut(Section::Ball(ball), deep, R, a * R)));
+            assert!(near(g.depth, deep, 0.005), "{round} round: {g:?}");
+        }
+    }
 }
 
 #[test]
@@ -262,9 +287,14 @@ fn a_groove_that_widens_is_kept_from_its_narrow_end() {
     assert!(near(ends(&g)[0], 1.35, 0.1) && near(ends(&g)[1], 12.6, 0.1) && g.open == [false, false], "{g:?}");
 }
 
+/// The land of a bar whose low end has a chamfer of 45 degrees: 0.05 mm over a floor
+/// 0.4 deep at 1.15 mm.
+fn chamfer(x: f64) -> f64 {
+    R - (1.5 - x).max(0.0)
+}
+
 #[test]
-fn a_level_floor_is_open_where_the_land_falls_to_it() {
-    let chamfer = |x: f64| R - (1.5 - x).max(0.0);
+fn a_middle_is_right_up_to_an_end_where_the_land_falls_to_the_floor() {
     let cone = |x: f64| R - (1.5 - x / 4.0).max(0.0);
     let tip = |x: f64| R - 2.0 + (4.0 - (2.0 - x.min(2.0)).powi(2)).sqrt();
     // With where the land is down to 0.05 mm over the floor.
@@ -276,9 +306,38 @@ fn a_level_floor_is_open_where_the_land_falls_to_it() {
             let square = if matches!(section, Section::Flat(_)) { 1.0 } else { (TAU * R / lead).hypot(1.0) };
             let half = 0.6 / R;
             let g = one(&bar(&[(0.0, 6.0, 120), (6.0, 20.0, 70)], &[(-half, half, 40), (half, TAU - half, 300)], turn, |x, a| cut(section, 0.4, R, from_nearest(1, a) * R / square).min(land(x))));
-            let off = off_by(&g, R, turn);
-            assert!(near(ends(&g)[0], from, 0.03) && g.open == [true, true] && off < 0.02 && near(g.depth, 0.4, 0.01), "{name}, {section:?}: off by {off}, {:?} for {from}, {:?}", ends(&g), g.open);
+            let (off, past) = (off_by(&g, R, turn), ends(&g)[0] - from);
+            assert!(off < 0.02 && past > 0.0 && past < g.width && g.open == [false, true] && near(g.depth, 0.4, 0.01), "{name}, {section:?}: off by {off}, {:?} for {from}, {:?}", ends(&g), g.open);
         }
+    }
+}
+
+#[test]
+fn a_groove_that_bends_before_a_chamfer_keeps_its_bend() {
+    let turn = |x: f64| if x < 3.0 { x * TAU / 60.0 } else { 3.0 * TAU / 60.0 + (x - 3.0) * TAU / 25.0 };
+    let way = [-9.0, 3.0, 29.0].map(|x| [x, turn(x) * R]);
+    let g = one(&bar(&[(0.0, 6.0, 120), (6.0, 20.0, 70)], ROUND, turn, |x, a| {
+        let off = way.windows(2).map(|w| point_segment_distance([x, (a + turn(x)) * R], w[0], w[1])).fold(f64::MAX, f64::min);
+        cut(Section::Ball(1.0), 0.4, R, off).min(chamfer(x))
+    }));
+    let off = off_by(&g, R, turn);
+    assert!(off < 0.02 && ends(&g)[0] < 2.2, "off by {off}, {:?}", ends(&g));
+}
+
+#[test]
+fn a_groove_is_closed_at_a_dam_and_where_it_is_narrow_before_a_chamfer() {
+    let ball = |a: f64| cut(Section::Ball(1.0), 0.4, R, from_nearest(1, a) * R);
+    let dam = |x: f64| (2.0..2.6).contains(&x) || x > 18.0;
+    let g = one(&bar(&[(0.0, 2.0, 40), (2.0, 2.6, 6), (2.6, 18.0, 77), (18.0, 20.0, 4)], ROUND, |_| 0.0, |x, a| if dam(x) { chamfer(x) } else { ball(a).min(chamfer(x)) }));
+    assert!(g.open == [false, false] && near(ends(&g)[0], 2.6 + g.width / 2.0, 0.03), "{g:?}");
+
+    // 0.8 wide up to 5 mm, then 3.2.
+    let half = |x: f64| if x < 5.0 { 0.08 } else { 0.32 };
+    let round = [(-0.32, -0.08, 24), (-0.08, 0.08, 16), (0.08, 0.32, 24), (0.32, TAU - 0.32, 300)];
+    for lead in [60.0, f64::INFINITY] {
+        let along = [(0.0, 5.0, 100), (5.0, 18.0, 65), (18.0, 20.0, 4)];
+        let g = one(&bar(&along, &round, |x| x * TAU / lead, |x, a| if a.abs() < half(x) && x < 18.0 { chamfer(x).min(R - 0.4) } else { chamfer(x) }));
+        assert!(g.open == [false, false] && ends(&g)[0] > 1.15 && ends(&g)[0] < 1.6, "lead {lead}: {g:?}");
     }
 }
 
