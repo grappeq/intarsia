@@ -216,7 +216,6 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W181 `web/src/agent/commands.ts` is near its size limit.
 - W182 Thicker and longer bars were not timed.
 - W183 A faint real thread of material past the part's end.
-- W220 A file saved for some steps only, on the bed or below a step cut with the bar held still, can come down fast into material that a step left out would have cut away, unsaid: only below a step that turns the bar is it said.
 
 ## Further out
 
