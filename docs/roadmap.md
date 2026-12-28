@@ -218,6 +218,7 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W183 A faint real thread of material past the part's end.
 - W221 Milling picked faces round the bar is refused as not built yet.
 - W222 A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
+- W? At a low feed a lathe profile over the whole bar goes faster through the material than its row says: the turn onto the axis by up to 8%, short moves on slopes by up to 76%, measured at 60 and 120 mm/min and not at 300 or 1000. Why the short moves go so far over is not found, and between 120 and 300 nothing was measured.
 
 ## Further out
 
