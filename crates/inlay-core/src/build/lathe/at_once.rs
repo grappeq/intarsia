@@ -20,9 +20,9 @@ use super::rough::BEFORE;
 use crate::lathe::{FlatMill, Heights, Outline};
 
 /// Over a row's depth by no more than this a cut takes no more than that, mm.
-const NO_MORE: f64 = 0.05;
+pub(super) const NO_MORE: f64 = 0.05;
 /// How wide a strip at the rim may be taken as high as it stands, of the mill's diameter.
-const STRIP: f64 = 0.1;
+pub(super) const STRIP: f64 = 0.1;
 /// How often one short place is gone down to before it is gone over at each height.
 const SPIRALS: usize = 3;
 

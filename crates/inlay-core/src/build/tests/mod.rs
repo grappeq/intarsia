@@ -39,6 +39,7 @@ mod turning_placed;
 mod lathe;
 mod lathe_at_once;
 mod lathe_finished;
+mod lathe_foot_turn;
 mod lathe_lowest;
 mod lathe_roughed;
 mod part_off;
