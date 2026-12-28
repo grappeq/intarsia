@@ -190,19 +190,19 @@ Looked at, and left for the reason given. None is waiting to be built.
 - W213 **A profile turned** (8b):
   - A hexagon whose corners reach 1.5 mm or less counts as round.
   - A groove narrower than the narrowest mill is left. Undercuts and hollows are not cut.
-- W? **Grooves.** The list of grooves may not be complete:
-  - Very wide or very shallow grooves that go a little slower round the bar than along it are not
-    offered, and nothing says so.
-  - A groove with upright walls may be offered in pieces.
-  - The flats of a hexagon twisted a turn in 30 mm or less are offered as grooves.
-  - At the foot of a wall up to 0.07 mm, on a slanted one 0.11 mm, stays without a word, as do the
-    corners a flat mill as wide as its groove leaves on a round floor.
-  - A part nearly 0.1 mm off the axis may have its grooves broken into more kinds.
   - The size turned hangs on Z0, twice its error on the diameter. No field corrects it after
     measuring.
   - How far a thin bar bends under the cut is not worked out. A stretch sticking out more
     than five times its thickness with a free end is said, but for a part alone on its neck.
   - Between two rings of a part's triangles a dome may be cut 0.005 mm small.
+- W? **Grooves.** The list of grooves may not be complete:
+  - Very wide or very shallow grooves that go a little slower round the bar than along it are not
+    offered, and nothing says so.
+  - A steep groove with upright walls may be offered in pieces.
+  - The flats of a hexagon twisted a turn in 30 mm or less are offered as grooves.
+  - At the foot of a wall up to 0.07 mm, on a slanted one 0.11 mm, stays without a word, as do the
+    corners a flat mill as wide as its groove leaves on a round floor.
+  - A part nearly 0.1 mm off the axis may have its grooves broken into more kinds.
 - W214 **Numbers kept in two places**, and those left fixed for now with the reason for each,
   are listed in [design/fixed-numbers.md](design/fixed-numbers.md).
 - W142 **Holes.** An end mill plunged for a hole is not checked for cutting at its centre: the
