@@ -40,7 +40,8 @@ grooves that cross say why they are not cut.
 
 - The flats of a hexagon twisted a turn in 30 mm or less are offered as grooves.
 - Wide or very shallow grooves a little slower round than along are not found, and nothing says so: of a
-  10 mm ball a turn in 32 to about 45 mm, of a 20 mm ball up to about 90 mm, 0.1 mm deep of a 6 mm ball 32 to 36 mm.
+  10 mm ball a turn in 32 to about 60 mm, of a 20 mm ball up to about 90 mm, 0.1 mm deep of a 6 mm ball 32 to 40 mm;
+  0.06 mm deep of one a turn in 20 mm and more.
 - A groove with upright walls, a turn in 5 to 8 mm, may come out with slivers of its walls as grooves beside
   it, by how the part's file lays its triangles.
 - Both are left so by the owner, 2026-12-28.
