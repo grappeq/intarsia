@@ -10,6 +10,8 @@
 //! - **Along with its middle over the axis** it goes where the rim cannot hold the
 //!   ridge, or only by shorter ways than the middle ([`Finish::for_the_middle`]):
 //!   at the tip of a dome.
+//! - **No more at once than the row's depth** is taken by any of these passes
+//!   ([`at_once`](super::at_once)).
 //! - **What is there to take** is asked of what the passes before really left. So a
 //!   later mill cuts only the places those before it did not reach.
 
@@ -19,7 +21,7 @@ use std::collections::HashMap;
 use super::super::turned_path::TurnedPath;
 use super::along::{Along, Stop};
 use super::limits::Limits;
-use super::rough::{BEFORE, PAST, SKIN};
+use super::rough::{PAST, SKIN};
 use crate::lathe::{left_over, FlatMill, Heights, Outline};
 use crate::tools::CuttingSettings;
 
@@ -149,24 +151,25 @@ impl Finish<'_> {
     pub(super) fn cut(&self, out: &mut TurnedPath, planned: &Planned, left: &Outline) {
         let rim = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long };
         let axis = Along { mill: self.on_the_axis(), ..rim };
-        // What stands under the mill where a pass goes down first, with the ridges
-        // that a reckoning of what is left does not hold.
-        let rests = |mill: FlatMill, way: &Heights, left: &Outline| {
-            let x = way.points().last().map_or(0.0, |last| last[0]);
-            mill.lowest_at(left, x) + self.rough.max(self.cutting.stepdown / 4.0) + BEFORE
-        };
+        // The bar as each pass leaves it.
+        let mut now = left.clone();
         for way in planned.rim.iter().rev() {
             let points = way.points();
             let within = |x: f64| x >= points[0][0] && x <= points[points.len() - 1][0];
-            let slides = planned.feet.iter().map(|[x, height]| Stop { x: *x, slide: Some((*height, &planned.after_the_rim)) });
+            self.down_to_depth(out, &rim, way, &mut now);
+            let feet: Vec<[f64; 2]> = planned.feet.iter().filter(|[x, _]| within(*x)).copied().collect();
+            let heights = self.slides(&rim, way, &feet, &mut now);
+            let slides = feet.iter().zip(&heights).map(|([x, _], heights)| Stop { x: *x, slide: Some((heights, &planned.after_the_rim)) });
             // Once round where the middle is to begin, so that it finds nothing there.
             let begins = planned.middle.iter().filter_map(|way| way.points().last()).map(|at| Stop { x: at[0], slide: None });
             let stops: Vec<Stop> = slides.chain(begins).filter(|stop| within(stop.x)).collect();
-            rim.pass(out, &self.fine_enough(way), rests(rim.mill, way, left), left, &stops, &|from, to| self.turns(self.mill, from, to));
+            rim.pass(out, &self.fine_enough(way), self.rests(rim.mill, way, left), left, &stops, &|from, to| self.turns(self.mill, from, to));
         }
         out.onto_the_axis(true);
         for way in planned.middle.iter().rev() {
-            axis.pass(out, way, rests(axis.mill, way, &planned.after_the_rim), &planned.after_the_rim, &[], &|from, to| self.turns(axis.mill, from, to));
+            self.down_to_depth(out, &axis, way, &mut now);
+            axis.pass(out, way, self.rests(axis.mill, way, &planned.after_the_rim), &planned.after_the_rim, &[], &|from, to| self.turns(axis.mill, from, to));
+            now = axis.mill.left_along(way, &now);
         }
         out.onto_the_axis(false);
     }
@@ -320,7 +323,7 @@ impl Finish<'_> {
 }
 
 /// `stretches` in order along the bar, those nearer than `near` as one.
-fn joined(mut stretches: Vec<[f64; 2]>, near: f64) -> Vec<[f64; 2]> {
+pub(super) fn joined(mut stretches: Vec<[f64; 2]>, near: f64) -> Vec<[f64; 2]> {
     stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mut found: Vec<[f64; 2]> = Vec::new();
     for [from, to] in stretches {

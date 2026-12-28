@@ -37,6 +37,7 @@ mod turning_tasks;
 mod turned_sides;
 mod turning_placed;
 mod lathe;
+mod lathe_at_once;
 mod lathe_finished;
 mod lathe_roughed;
 mod part_off;

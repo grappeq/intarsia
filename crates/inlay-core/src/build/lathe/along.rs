@@ -14,7 +14,7 @@ use crate::tools::CuttingSettings;
 pub(super) const ONE: f64 = 1e-6;
 /// How low a tip goes with the mill's middle over the axis, mm. At the axis itself
 /// it would go no way at all as the bar turns, and a file has no speed for that.
-const LEAST: f64 = 0.001;
+pub(super) const LEAST: f64 = 0.001;
 
 /// A mill over the bar.
 pub(super) struct Along<'a> {
@@ -28,9 +28,9 @@ pub(super) struct Along<'a> {
 /// after it.
 pub(super) struct Stop<'a> {
     pub(super) x: f64,
-    /// Where the mill goes onto the axis there and back: how low its tip may be
-    /// then, and the bar as the pass leaves it.
-    pub(super) slide: Option<(f64, &'a Outline)>,
+    /// Where the mill goes onto the axis there and back: the heights of its tip then, one
+    /// after the other and none under where it stands, and the bar as the pass leaves it.
+    pub(super) slide: Option<(&'a [f64], &'a Outline)>,
 }
 
 impl Along<'_> {
@@ -88,12 +88,12 @@ impl Along<'_> {
             out.turn(at[0], at[1], 1.0, self.furthest(left, *at, *at));
             *whole = true;
         }
-        if let Some((height, left)) = stop.slide {
-            // The rim may stand lower beside a slope than the middle.
-            let height = height.max(at[1]).max(LEAST);
-            out.straight(at[0], height);
+        if let Some((heights, left)) = stop.slide {
             let on = Along { mill: FlatMill { off: 0.0, ..self.mill }, ..*self };
-            out.slide(on.furthest(left, [at[0], height], [at[0], height]));
+            for height in heights.iter().map(|height| height.max(at[1])) {
+                out.straight(at[0], height);
+                out.slide(on.furthest(left, [at[0], height], [at[0], height]));
+            }
             out.straight(at[0], at[1]);
         }
     }
@@ -107,6 +107,15 @@ impl Along<'_> {
             out.turn(to[0], to[1], (deep / self.cutting.stepdown).max(1.0), furthest);
         }
         out.turn(to[0], to[1], 1.0, furthest);
+    }
+
+    /// The bar as it is `left`, cut besides at the places a pass along `way` goes down to depth
+    /// by depth: where it begins, and down a wall.
+    pub(super) fn gone_down(&self, way: &Heights, left: &Outline) -> Outline {
+        let points = way.points();
+        let begins = points.last().filter(|last| !self.past_the_end(last[0]));
+        let walls = points.windows(2).filter(|w| w[1][0] - w[0][0] < ONE && w[0][1] < w[1][1]).map(|w| &w[0]);
+        walls.chain(begins).fold(left.clone(), |left, [x, height]| self.mill.left_along(&Heights::level(*x, *x, *height), &left))
     }
 
     /// Whether the mill is past the bar's end all over.

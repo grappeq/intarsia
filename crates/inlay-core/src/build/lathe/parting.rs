@@ -224,6 +224,11 @@ impl Parting<'_> {
         let rests = mill.lowest_at(left, from) + finish.rough.max(self.cutting.stepdown / 4.0) + BEFORE;
         let along = Along { mill, cutting: self.cutting, long: self.long };
         out.onto_the_axis(true);
+        // Along a thin pin of the part's depth by depth, none of it down to the axis: the part is
+        // not free yet.
+        if finish.takes_too_much(&along, &way, left) {
+            finish.at_each_depth(out, &along, &way, &mut left.clone());
+        }
         along.pass(out, &way, rests, left, &[], &|from, to| finish.turns(mill, from, to));
         out.onto_the_axis(false);
     }

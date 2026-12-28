@@ -5,6 +5,7 @@
 
 mod above;
 mod along;
+mod at_once;
 mod faces;
 mod finish;
 mod limits;
@@ -106,6 +107,8 @@ pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, par
 thread_local! {
     /// Whether the tests of the roughing build it without the finish.
     pub(super) static ROUGH_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the finish takes at once whatever stands, as it did before [`at_once`].
+    pub(super) static ALL_AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether a stretch that ends at `to` goes to the part's far `end`.
