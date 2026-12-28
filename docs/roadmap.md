@@ -218,6 +218,8 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W183 A faint real thread of material past the part's end.
 - W221 Milling picked faces round the bar is refused as not built yet.
 - W222 A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
+- W? Very wide or very shallow grooves that go a little slower round the bar than along it are not offered, and nothing says so: left by the owner, 2026-12-28.
+- W? A steep groove with upright walls may be offered in pieces: left by the owner, 2026-12-28.
 
 ## Further out
 
