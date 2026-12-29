@@ -1,9 +1,9 @@
 # The drawing's 3D view at any angle of the 4th axis
 
-Plan of 2026-12-29 · 0 of 5 done
+Plan of 2026-12-29 · 2 of 5 done
 
-- [ ] W? The page's sums for a bar at any angle · building
-- [ ] W? The part, the bar and its holding drawn at the angle · building
+- [x] W? The page's sums for a bar at any angle · 2026-12-29 · bdddd6b9
+- [x] W? The part, the bar and its holding drawn at the angle · 2026-12-29 · bdddd6b9
 - [ ] W? Faces picked in 3D at the angle, and 3D offered there · to build, after the drawing
 - [ ] W? An open turn shows the bar at its angle, and a face clicked sets the angle, with no button first · to build, after the picking
 - [ ] W? "Turn to this face" from a right click, on the 4th axis · later
