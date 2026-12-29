@@ -243,5 +243,7 @@ export function turnTo(project: Project, stepId: string, to: number): AxisResult
   const step = project.steps.find((s) => s.id === stepId);
   if (step?.task.type !== "turn") return { refused: "That step is no turn." };
   const task: TurnStep = { type: "turn", to: coreAngle(to) };
+  // The angle it already has changes nothing: the project is left as it is.
+  if (step.task.to === task.to) return { project };
   return made({ ...project, steps: project.steps.map((s) => (s.id === stepId ? { ...s, task } : s)) });
 }

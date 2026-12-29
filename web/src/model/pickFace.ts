@@ -199,6 +199,13 @@ export function facesOfMesh(part: Pick<ReadPart, "triangles" | "starts" | "faces
   return { faces, file };
 }
 
+/**
+ * Whether what is at hand of a part's faces is of the triangles shown. It is not where a part that was shown before is shown again,
+ * whose triangles are kept while its faces come a moment later, nor while the triangles of its old body or file are still shown. A
+ * table made then would take every triangle for a face of its own, which for a part of a million of them holds the page for minutes.
+ */
+export const facesFit = (faces: ReturnType<typeof facesOfMesh> | undefined, mesh: Float32Array): faces is ReturnType<typeof facesOfMesh> => faces !== undefined && faces.file.length === mesh.length;
+
 /** The face a triangle of the mesh is of, by its place among the faces' runs: the face's place in `faces`, or -1. */
 export function faceAt(faces: readonly Pick<PartFace, "first" | "count">[], triangle: number): number {
   let [low, high] = [0, faces.length - 1];

@@ -18,7 +18,11 @@ import { slantRotation } from "../model/slant";
 import { axisFileLine, axisHeading } from "./axisList";
 import { lieOfAngle } from "./axisTurn";
 import { axisFacts, sideOfTurn, upWords } from "./axisTurnPanel";
-import { bringAsk, bringToAngle } from "./bringAsk";
+import { bringAsk, bringToAngle, faceClicks } from "./bringAsk";
+import { faceRunAt, flatDirection, pressedFace } from "./bringUp";
+import { turnTo } from "./axis";
+import { newProject } from "./model";
+import { turnView } from "../model/pickingFace";
 import { firstDirection } from "./bringUp";
 import { sideHeadings, type SideShown } from "./turn";
 
@@ -93,18 +97,18 @@ describe("bringing a face up", () => {
     expect(await bringToAngle(steps, "t2", [1, 0, 0], () => Promise.reject(new Error("along the bar")))).toEqual({ warn: "along the bar" });
   });
 
-  it("gives one clicked face to the turn that asked", () => {
+  it("gives every clicked face to the turn that asks, until it is stopped", () => {
     const take = vi.fn();
     bringAsk.ask("t2", take);
     expect(bringAsk.stepId()).toBe("t2");
     bringAsk.take([0, 1, 0]);
     bringAsk.take([0, 0, 1]);
-    expect(take.mock.calls).toEqual([[[0, 1, 0]]]);
-    expect(bringAsk.stepId()).toBeNull();
-    bringAsk.ask("t2", take);
+    expect(take.mock.calls).toEqual([[[0, 1, 0]], [[0, 0, 1]]]);
+    expect(bringAsk.stepId()).toBe("t2");
     bringAsk.stop();
     bringAsk.take([0, 0, 1]);
-    expect(take).toHaveBeenCalledTimes(1);
+    expect(take).toHaveBeenCalledTimes(2);
+    expect(bringAsk.stepId()).toBeNull();
   });
 
   it("reads a face of a turned view in the material as it first lay", () => {
@@ -161,3 +165,113 @@ describe("the sides asked for a file's rapid moves", () => {
     expect(asked.map((a) => (a[1] as Project).design)).toEqual([design, null]);
   });
 });
+
+describe("faces clicked one after another on an open turn", () => {
+  /** A core that answers when told to, in any order. */
+  const slow = () => {
+    const waiting: ((answer: { angle: number; there: boolean }) => void)[] = [];
+    const call = vi.fn(() => new Promise<{ angle: number; there: boolean }>((done) => waiting.push(done)));
+    return { call, answer: (i: number, angle: number) => waiting[i]({ angle, there: false }) };
+  };
+  const settled = () => new Promise((done) => setTimeout(done, 0));
+
+  it("keeps the last click's answer, whichever comes first", async () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const core = slow();
+      const done = vi.fn();
+      const clicks = faceClicks("t2", () => steps, core.call, done);
+      void clicks.take([0, 1, 0]);
+      void clicks.take([0, 0, 1]);
+      for (const i of order) {
+        core.answer(i, i === 0 ? 60 : 120);
+        await settled();
+      }
+      expect(done.mock.calls).toEqual([[{ angle: 120 }]]);
+    }
+  });
+
+  it("drops an answer that comes after the panel is left or an angle is typed, and takes the next click", async () => {
+    const core = slow();
+    const done = vi.fn();
+    const clicks = faceClicks("t2", () => steps, core.call, done);
+    void clicks.take([0, 1, 0]);
+    clicks.drop();
+    core.answer(0, 60);
+    await settled();
+    expect(done).not.toHaveBeenCalled();
+    void clicks.take([0, 1, 0]);
+    core.answer(1, 90);
+    await settled();
+    expect(done.mock.calls).toEqual([[{ angle: 90 }]]);
+  });
+
+  it("reads the steps as they are at the click", async () => {
+    let now: Step[] = steps;
+    const call = vi.fn(async () => ({ angle: 0, there: true }));
+    const clicks = faceClicks("t2", () => now, call, () => undefined);
+    await clicks.take([0, 0, 1]);
+    now = [turn("t1", 180), turn("t2", 30)];
+    await clicks.take([0, 0, 1]);
+    expect(call.mock.calls.map((c) => (c as unknown[])[0])).toEqual([90, 180]);
+  });
+});
+
+describe("an open turn to a slant", () => {
+  it("is shown at its angle, with the side the core has given it or the first", () => {
+    const open = turn("t", 60) as Parameters<typeof turnView>[2];
+    expect(turnView([], [open], open)).toEqual({ side: 1, face: "top", lie: null, turn: true, angle: 60 });
+    expect(turnView([{ side: 2, stepId: "t" } as never], [open], open).side).toBe(2);
+    const quarter = turn("t", 90) as Parameters<typeof turnView>[2];
+    expect(turnView([], [quarter], quarter)).not.toHaveProperty("angle");
+  });
+
+  it("lights the whole face the triangle under the pointer is of", () => {
+    const faces = [{ first: 0, count: 2 }, { first: 2, count: 4 }];
+    expect(faceRunAt(faces, 1)).toBe(faces[0]);
+    expect(faceRunAt(faces, 5)).toBe(faces[1]);
+    expect(faceRunAt(faces, 6)).toBeNull();
+    expect(faceRunAt(undefined, 0)).toBeNull();
+  });
+});
+
+describe("the angle a turn already has", () => {
+  it("leaves the project as it is", () => {
+    const made = newProject();
+    const project = { ...made, base: { ...made.base, held: "axis" as const }, steps: [turn("t", 60)] };
+    const same = turnTo(project, "t", 60);
+    expect("project" in same && same.project).toBe(project);
+    const other = turnTo(project, "t", 120);
+    expect("project" in other && other.project).not.toBe(project);
+  });
+});
+
+describe("where a flat face looks", () => {
+  it("is one direction from all its triangles, whichever way each is wound, on the side that was clicked", () => {
+    // A face up at z 1: a large triangle, one wound the other way, and a sliver that is a little off level.
+    const mesh = new Float32Array([0, 0, 1, 10, 0, 1, 0, 10, 1, 0, 0, 1, 0, 10, 1, -10, 0, 1, 0, 0, 1, 5, 0, 1, 2, 0.001, 1.00001]);
+    const face = { first: 0, count: 3 };
+    const up = flatDirection(mesh, face, [0, 0.01, 1]);
+    expect(up[2]).toBeGreaterThan(0.99999999);
+    expect(Math.abs(up[1])).toBeLessThan(1e-6);
+    expect(flatDirection(mesh, face, [0, 0, -1])[2]).toBeLessThan(-0.99999999);
+  });
+
+  it("is what was clicked where the triangles say none", () => {
+    expect(flatDirection(new Float32Array(9), { first: 0, count: 1 }, [0, 1, 0])).toEqual([0, 1, 0]);
+  });
+});
+
+describe("a press on a face of an open turn", () => {
+  const press = { id: 1, x: 10, y: 10, direction: [0, 0, 1] as [number, number, number] };
+
+  it("takes the face pressed, when let go where it went down", () => {
+    expect(pressedFace(press, 1, 11, 10)).toEqual([0, 0, 1]);
+  });
+
+  it("takes nothing for a drag, another pointer or a press on no face", () => {
+    expect(pressedFace(press, 1, 60, 10)).toBeNull();
+    expect(pressedFace(press, 2, 10, 10)).toBeNull();
+    expect(pressedFace(null, 1, 10, 10)).toBeNull();
+  });
+});
+

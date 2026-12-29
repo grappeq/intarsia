@@ -74,8 +74,11 @@ export function pageSize(page: { width: number; depth: number; thickness: number
 /** What the page and its shapes are of, for a screen reader: "the back edge's page", and on the axis "the back face". */
 export const pageName = (face: Face, onAxis: boolean): string => (onAxis ? `the ${faceShort(face).replace(/ edge$/, "")} face` : `the ${face} edge's page`);
 
+/** Which side is shown at a slant, said at the foot of the 3D view: "Side 2: at 60°". Null for a suppressed turn, which starts no side: "At 60°, once unsuppressed". */
+export const slantAt = (side: number | null, angle: number): string => (side === null ? `At ${angle}°, once unsuppressed` : `Side ${side}: at ${angle}°`);
+
 /** The line under the page of a slant: "Side 2: at 30°, from above. Drawing here comes later." */
-export const slantNote = (side: number, angle: number): string => `Side ${side}: at ${angle}°, from above. Drawing here comes later.`;
+export const slantNote = (side: number, angle: number): string => `${slantAt(side, angle)}, from above. Drawing here comes later.`;
 
 /** The sizes under the page of a slant, which are the core's. */
 export const slantSize = (size: readonly [number, number, number], bar: BarShape): string =>

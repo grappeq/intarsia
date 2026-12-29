@@ -256,3 +256,15 @@ describe("a bevel along part of a rim as the material lies", () => {
     }
   });
 });
+
+describe("the shapes at a slant", () => {
+  const shape = (key: string | null) => ({ id: 1, outer: [[1, 2], [3, 2], [3, 4]] as [number, number][], holes: [], ...(key === null ? {} : { feature: { model: 1, key, kind: "pocket", floor: 1 } as never }) });
+
+  it("are those of the angle, not turned: no drawn shape and none of a face or of another angle", () => {
+    const own = shape("a30:area@1.00,2.00,3.00");
+    const all = [shape(null), shape("area@1.00,2.00,3.00"), shape("a60:area@1.00,2.00,3.00"), own];
+    expect(regionsLying(all, "a30", null, [70, 44, 30])).toEqual([own]);
+    const tag = { id: 1, label: "1", x: 4, y: 5, z: 6, room: 0 };
+    expect(tagLying(tag, "a30", null, [70, 44, 30])).toBe(tag);
+  });
+});

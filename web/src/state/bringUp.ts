@@ -6,6 +6,7 @@ import type { Face, Nearest, Step, StepSide, Project } from "../core/types";
 import { faceShort, FIRST_LIE, moved, turnFields, type Move, type Rot } from "../model/lie";
 import { insertionIndex } from "../model/pickingFace";
 import { sidesNow } from "../model/sidesNow";
+import { isClick } from "../model/turnRings";
 import { fmt } from "./model";
 import { isTurn } from "./turn";
 import { asItLayFields, lieAtIndex, lieBefore, newTurn, withFields } from "./turnPanel";
@@ -23,6 +24,48 @@ export function firstDirection(lie: Rot | null, normal: Vec3): Vec3 {
   const m = lie ?? FIRST_LIE;
   return [0, 1, 2].map((j) => m[0][j] * normal[0] + m[1][j] * normal[1] + m[2][j] * normal[2]) as Vec3;
 }
+
+/**
+ * The face, as the run of triangles it is (`first`, `count`), that the triangle `triangle` of a part's mesh belongs to; null where the
+ * faces say none. What is lit under the pointer while a face to bring up is asked for.
+ */
+export function faceRunAt<F extends { first: number; count: number }>(faces: readonly F[] | undefined, triangle: number): F | null {
+  return faces?.find((face) => triangle >= face.first && triangle < face.first + face.count) ?? null;
+}
+
+/**
+ * Where a flat face looks out, from all its triangles (`triangles`, the part's as it first lay), each counted by its area: a sliver
+ * beside a hole gives its own direction only roughly, and a turn would be a thousandth of a degree off. `near` is where the triangle
+ * clicked looks, which says which side is out, the winding not being trusted.
+ */
+export function flatDirection(triangles: Float32Array, face: { first: number; count: number }, near: Vec3): Vec3 {
+  const sum: Vec3 = [0, 0, 0];
+  for (let i = face.first; i < face.first + face.count; i++) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = triangles.subarray(i * 9, i * 9 + 9);
+    const [ux, uy, uz, vx, vy, vz] = [bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az];
+    const n: Vec3 = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const way = n[0] * near[0] + n[1] * near[1] + n[2] * near[2] < 0 ? -1 : 1;
+    for (let k = 0; k < 3; k++) sum[k] += way * n[k];
+  }
+  const long = Math.hypot(...sum);
+  return long > 0 ? (sum.map((v) => v / long) as Vec3) : near;
+}
+
+/** A press on a face while a turn asks for one: which pointer, where it went down, and where that face looks. */
+export interface FacePress {
+  id: number;
+  x: number;
+  y: number;
+  direction: Vec3;
+}
+
+/**
+ * The direction a release takes: that of the face that was under the pointer as it was pressed. The press may itself turn the bar, by
+ * leaving a field with an angle typed in it, and the view is then made anew before the release. Null for a drag, another pointer, or a
+ * press on no face.
+ */
+export const pressedFace = (press: FacePress | null, id: number, x: number, y: number): Vec3 | null =>
+  press && press.id === id && isClick(press, { x, y }) ? press.direction : null;
 
 /** A face of the material said as it comes up: "the front edge up", "the face first underneath up", "the face first up". */
 export function comesUp(face: Face): string {

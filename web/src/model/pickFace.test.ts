@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DesignRegion, FlatArea, PlacedModel, Ring } from "../core/types";
-import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, RIM_CLICK, RIM_MOST, RIM_PIXELS, rimReach, rimReachAt, rimGrid, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
+import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, RIM_CLICK, RIM_MOST, RIM_PIXELS, rimReach, rimReachAt, rimGrid, tableCache, faceTable, facesFit, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
 import { givingWay } from "./tiedLook";
 import { pickAction } from "./turnRings";
 import { counted } from "../util/counted";
@@ -365,6 +365,20 @@ describe("the table of a part's faces kept between moves of the pointer", () => 
     // A part not in the view keeps nothing.
     const none = tableCache(() => undefined);
     expect(none(1, source)).toBeUndefined();
+  });
+});
+
+describe("whether a part's faces are of the triangles shown", () => {
+  it("is so only for the faces at hand of the very triangles: not before they come, nor for another body's", () => {
+    const part = { triangles: new Float32Array(27), starts: [0, 1], faces: [] };
+    expect(facesFit(undefined, new Float32Array(27))).toBe(false);
+    expect(facesFit(facesOfMesh(part, undefined), new Float32Array(27))).toBe(true);
+    expect(facesFit(facesOfMesh(part, 1), new Float32Array(27))).toBe(false);
+    expect(facesFit(facesOfMesh(part, 1), new Float32Array(18))).toBe(true);
+  });
+
+  it("is so for a part the reader gave no faces, which is picked by its triangles", () => {
+    expect(facesFit(facesOfMesh({ triangles: new Float32Array(9) }, undefined), new Float32Array(9))).toBe(true);
   });
 });
 

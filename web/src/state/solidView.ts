@@ -78,6 +78,28 @@ export const solidOffered = (now: { arranging: boolean; hasModels: boolean; isBa
  */
 export const turnSolidShown = (hasModels: boolean, chosen?: boolean): boolean => hasModels && (chosen ?? true);
 
+let turnChosen: { id: string; on: boolean } | null = null;
+const turnListeners = new Set<() => void>();
+
+/** Whether 3D was switched off or on for the open turn: the view's switch sets it, and the turn's panel reads it to offer 3D again. */
+export const turnSolidChoice = {
+  of: (): { id: string; on: boolean } | null => turnChosen,
+  set: (id: string, on: boolean) => {
+    turnChosen = { id, on };
+    turnListeners.forEach((listener) => listener());
+  },
+  subscribe: (listener: () => void) => {
+    turnListeners.add(listener);
+    return () => void turnListeners.delete(listener);
+  },
+};
+
+/** `turnSolidShown` for the turn `stepId`, with what was chosen for it. */
+export function useTurnSolidShown(stepId: string | null, hasModels: boolean): boolean {
+  const chosen = useSyncExternalStore(turnSolidChoice.subscribe, turnSolidChoice.of, turnSolidChoice.of);
+  return turnSolidShown(hasModels, chosen && chosen.id === stepId ? chosen.on : undefined);
+}
+
 /**
  * Whether the 3D view is shown: only where offered (`solidOffered`), and there unless the drawing was chosen (`choice`). A bar with no part
  * is edited on the drawing until 3D is asked for. While picking with a step of drawn shapes open, the drawing, unless 3D was asked for while it is open (`stepSolid`).
