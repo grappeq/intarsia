@@ -123,3 +123,23 @@ describe("the client of the core", () => {
     await expect(made).rejects.toThrow("The core worker failed to load");
   });
 });
+
+describe("a client that is disposed of", () => {
+  it("fails what was under way, and what is asked after, as cancelled", async () => {
+    const { client, workers } = setup();
+    const under = client.call("coreVersion");
+    client.dispose();
+    await expect(under).rejects.toSatisfy(isCancelled);
+    await expect(client.call("coreVersion")).rejects.toSatisfy(isCancelled);
+    expect(workers).toHaveLength(1);
+    expect(workers[0].ended).toBe(true);
+    expect(workers[0].sent).toHaveLength(1);
+  });
+
+  it("fails its calls when the worker cannot be loaded", async () => {
+    const { client, workers } = setup();
+    const under = client.call("coreVersion");
+    workers[0].onerror!({} as ErrorEvent);
+    await expect(under).rejects.toThrow("failed to load");
+  });
+});

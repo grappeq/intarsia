@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 import pkg from "../../package.json";
-import { PART_MADE, partKey } from "./live";
+import { notesMadeBy, PART_MADE, partKey } from "./live";
 import { ANGLE, DEFLECTION } from "./reader";
 
 const fp = (digit: string) => digit.repeat(64);
@@ -47,5 +47,14 @@ describe("what a read part is kept under, now that it has faces", () => {
     // As it was kept before: the same but for how the app makes a part.
     const before = `${fp("a")}|occt-wasm@${pkg.dependencies["occt-wasm"]}|${DEFLECTION}|${ANGLE}|2`;
     expect(partKey(of("a"))).not.toBe(before);
+  });
+});
+
+describe("what kept notes follow from", () => {
+  it("names the core and the reader, and is nothing where the core is not known", () => {
+    expect(notesMadeBy("abc")).toContain("abc");
+    expect(notesMadeBy("abc")).not.toBe(notesMadeBy("abd"));
+    expect(notesMadeBy("abc", "9.9.9")).not.toBe(notesMadeBy("abc"));
+    expect(notesMadeBy("")).toBe("");
   });
 });

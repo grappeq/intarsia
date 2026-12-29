@@ -1,0 +1,25 @@
+/* The card of a project's parts being loaded, in the 3D view where they will appear. The view is turned and zoomed through it. */
+.parts-3d .parts-loading {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform: translate(-50%, -50%);
+  width: min(270px, 86%);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  pointer-events: none;
+}
+/* In a part's row of the layers, while its shapes are checked. */
+.part-checking {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 8px 6px 28px;
+  font-size: 12px;
+}
+.part-checking .progress-bar {
+  height: 4px;
+}

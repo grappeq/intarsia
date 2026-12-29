@@ -32,6 +32,10 @@ The **Projects** tab lists every project kept, with its folders on the left.
   its own and those of the folders in it, each with where it is.
 - **A project's row** opens it. Its "⋯" renames, duplicates, moves it to a folder, saves
   it to a file or deletes it. The open project is not deleted from here.
+- **A project with a part** that takes long to open shows a bar in the 3D view, where the
+  part will appear, and in the header. Once the part is there it can be worked with; if its
+  shapes have not been checked in this browser before, or by this version of the app, its
+  line in **Layers** has a thin bar while they are.
 - **Several at once.** Tick projects to move them, save them (as one `.zip` of project
   files) or delete them together. Rows can be dragged onto a folder.
 - **New project** starts one in the folder shown, and **Open file…** opens a project file

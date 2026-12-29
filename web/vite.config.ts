@@ -2,6 +2,7 @@ import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import pkg from "./package.json";
+import { coreBuild } from "./build/coreBuild.mjs";
 import { devServerPort, devServerUrl } from "./build/devServer";
 import { assetName, chunkName } from "./src/model/readerName";
 
@@ -18,7 +19,7 @@ export default defineConfig(({ mode }) => {
   // INLAY_SERVER, the name before the rename, is read when that is not set.
   const server = devServerUrl(loadEnv(mode, ".", ["INTARSIA_", "INLAY_"]));
   return {
-    plugins: [react()],
+    plugins: [react(), coreBuild()],
     // Relative asset paths, so the built app works from any folder on a static host.
     base: "./",
     // The reader is asked for by its worker, so it is the worker's build that names it.

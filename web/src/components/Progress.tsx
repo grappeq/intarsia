@@ -34,7 +34,7 @@ export function Spinner() {
 }
 
 /** The bar of a task: in pieces for a few parts, one filling bar for many, and going on without an end when they cannot be counted. */
-function Bar({ task }: { task: Task }) {
+export function Bar({ task }: { task: Task }) {
   const parts = pieces(task);
   const part = fraction(task);
   return (

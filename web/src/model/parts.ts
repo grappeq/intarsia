@@ -87,6 +87,8 @@ export function createParts(readFile: (bytes: Uint8Array, scale: number, watch?:
     last?: ReadProgress;
   }
   const readings = new Map<PartName, Reading>();
+  /** The reads that have given their part. */
+  const given = new WeakSet<Promise<ReadPart>>();
 
   /** What one who asks for `part` is given: the part, or `Cancelled` as soon as they call it off. */
   function watched(name: PartName, part: Promise<ReadPart>, watch?: ReadWatch): Promise<ReadPart> {
@@ -162,6 +164,10 @@ export function createParts(readFile: (bytes: Uint8Array, scale: number, watch?:
       if (readings.get(name) === reading) readings.delete(name);
     };
     part.then(over, over);
+    void part.then(
+      () => given.add(part),
+      () => undefined,
+    );
     hold(of, part);
     // A reading that fails is not kept, so that it is tried again when it is next asked for.
     part.catch(() => {
@@ -170,11 +176,19 @@ export function createParts(readFile: (bytes: Uint8Array, scale: number, watch?:
     return part;
   }
 
+  /** Whether the part is read and held, so that asking for it costs nothing. */
+  const had = (of: PartOf): boolean => {
+    const part = parts.get(partName(of));
+    return !!part && given.has(part);
+  };
+
   /**
    * The part of the model with this fingerprint, of this size, as a placed model names both. With `bytes`, the STEP file as it was brought in, it is read from them; without,
    * from the store of models, and it fails as a `MissingModel` when the store does not have it.
    */
-  return function partOf(of: PartOf, bytes?: Uint8Array, watch?: ReadWatch): Promise<ReadPart> {
+  return Object.assign(partOf, { had });
+
+  function partOf(of: PartOf, bytes?: Uint8Array, watch?: ReadWatch): Promise<ReadPart> {
     if (watch?.signal?.aborted) return Promise.reject(new Cancelled());
     const name = partName(of);
     const going = parts.get(name);
@@ -189,5 +203,5 @@ export function createParts(readFile: (bytes: Uint8Array, scale: number, watch?:
       const since = parts.get(name);
       return watched(name, since && since !== going ? since : fresh(of, bytes), watch);
     });
-  };
+  }
 }

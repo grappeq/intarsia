@@ -1,4 +1,4 @@
-import { createCalls } from "./calls";
+import { Cancelled, createCalls } from "./calls";
 import type { CoreApi, CoreMessage, CoreMethod, CoreProgress, CoreRequest } from "./protocol";
 
 /** As much of a worker as the client needs: so that it can be tried with one that is not. */
@@ -12,6 +12,7 @@ export interface CoreWorker {
 /** Promise-based access to the core running in a worker that `spawn` starts. */
 export class CoreClient {
   private worker: CoreWorker;
+  private ended = false;
   private readonly calls: ReturnType<typeof createCalls>;
 
   constructor(private readonly spawn: () => CoreWorker) {
@@ -27,17 +28,17 @@ export class CoreClient {
   }
 
   call<M extends CoreMethod>(method: M, ...args: Parameters<CoreApi[M]>): Promise<ReturnType<CoreApi[M]>> {
-    return this.calls.call(method, args);
+    return this.ask(method, args);
   }
 
   /** As `call`, with `onProgress` told how far the work is, for the calls that say: those that build a file, cut a board or take the stock through the list. */
   watch<M extends CoreMethod>(onProgress: (progress: CoreProgress) => void, method: M, ...args: Parameters<CoreApi[M]>): Promise<ReturnType<CoreApi[M]>> {
-    return this.calls.call(method, args, onProgress);
+    return this.ask(method, args, onProgress);
   }
 
   /** As `watch`, as part of the work called `tag`, which `cancel` calls off. */
   work<M extends CoreMethod>(tag: string, onProgress: (progress: CoreProgress) => void, method: M, ...args: Parameters<CoreApi[M]>): Promise<ReturnType<CoreApi[M]>> {
-    return this.calls.call(method, args, onProgress, tag);
+    return this.ask(method, args, onProgress, tag);
   }
 
   /**
@@ -61,7 +62,18 @@ export class CoreClient {
     return true;
   }
 
+  /** Ends the worker for good: every call under way fails as cancelled, and so does any made after. */
   dispose(): void {
+    this.ended = true;
+    this.worker.onmessage = null;
+    this.worker.onerror = null;
     this.worker.terminate();
+    this.calls.failAll(new Cancelled());
+  }
+
+  private ask<M extends CoreMethod>(method: M, args: Parameters<CoreApi[M]>, onProgress?: (progress: CoreProgress) => void, tag?: string): Promise<ReturnType<CoreApi[M]>> {
+    // No worker would ever answer it.
+    if (this.ended) return Promise.reject(new Cancelled());
+    return this.calls.call(method, args, onProgress, tag);
   }
 }

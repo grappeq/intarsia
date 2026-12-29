@@ -1,11 +1,13 @@
 // What the core found of a part that is no shape of it: a round hole that
 // opens downward or lies closed inside the part, one at a slant, one whose
 // bottom is not given, faces it set aside. Said in sentences, worked out with
-// the shapes, and not kept in the project: kept for the visit, by the part's
-// file, body and side up, with the place it was worked out for, and carried
-// to wherever the part lies now. Free of the window, the reader and the core,
-// which it is given, so that it can be tested.
+// the shapes, and not kept in the project: kept by the part's file, body and
+// side up, for the visit and in the browser (keptNotes.ts), with the place it
+// was worked out for, and carried to wherever the part lies now. Free of the
+// window, the reader, the store and the core, which it is given, so that it
+// can be tested.
 
+import { isCancelled } from "../core/calls";
 import type { Design, FoundShape, PlacedModel } from "../core/types";
 import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
@@ -60,13 +62,29 @@ export function carryNotes(notes: readonly string[], from: PlacedModel, to: Plac
   );
 }
 
+/** What is kept of a part's notes: the sentences and keys, and the place they were worked out for. */
+export interface KeptNotes {
+  placed: PlacedModel;
+  notes: string[];
+  holes: string[];
+  plain: string[];
+  unreached?: number;
+}
+
+/** Where notes are kept from one visit to the next (`createKeptNotes`). */
+export interface NotesStore {
+  get(model: PlacedModel): Promise<KeptNotes | undefined>;
+  put(model: PlacedModel, notes: KeptNotes): Promise<unknown>;
+}
+
 /**
- * The notes of the parts, kept for the visit. `ask` works out a part's shapes and notes through the core, for a part whose shapes
- * were not worked out in this visit. `put` keeps what was worked out when its shapes were written.
+ * The notes of the parts. `search` works out a part's shapes and notes through the core, for a part of which nothing is kept;
+ * `signal` calls it off. `put` keeps what was worked out when its shapes were written. With `store`, what is kept is read
+ * before anything is searched, and what is put is written there.
  */
-export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) {
-  const known = new Map<string, { placed: PlacedModel; notes: string[]; holes: string[]; plain: string[]; unreached?: number } | { failed: string }>();
-  const asked = new Map<string, Promise<void>>();
+export function createFeatureNotes(search: (model: PlacedModel, signal: AbortSignal) => Promise<Found>, store?: NotesStore) {
+  const known = new Map<string, KeptNotes | { failed: string }>();
+  const asked = new Map<string, { going: Promise<void>; stop: AbortController }>();
   /** By file, body and side up: what was said of a part besides what the core found of it, such as that its underside could not be found. */
   const said = new Map<string, string[]>();
   let looks = 0;
@@ -76,11 +94,42 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
     for (const hearer of [...hearers]) hearer();
   };
 
+  /** Ends what is being asked of a key: nothing of it is remembered. */
+  function callOff(key: string): void {
+    const going = asked.get(key);
+    if (!going) return;
+    asked.delete(key);
+    going.stop.abort();
+  }
+
   function put(model: PlacedModel, found: Found): void {
     // The notes say what is of the part's top: the shapes of its other faces, found with them, are not what the drawing is held against.
     const top = found.shapes.filter((shape) => !isOtherFace(shape.feature));
-    known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(top), plain: plainOf(top), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
+    const key = standingKey(model);
+    const notes: KeptNotes = { placed: model, notes: found.notes, holes: holesOf(top), plain: plainOf(top), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) };
+    known.set(key, notes);
+    // A search for these is needless now.
+    callOff(key);
     told();
+    void store?.put(model, notes).catch(() => undefined);
+  }
+
+  /** Reads what is kept, or else searches. Whatever was put meanwhile, or called off, is left as it is. */
+  async function find(model: PlacedModel, key: string, signal: AbortSignal): Promise<void> {
+    const before = store ? await store.get(model).catch(() => undefined) : undefined;
+    const over = () => signal.aborted || known.has(key);
+    if (store && over()) return;
+    if (before) {
+      known.set(key, before);
+      told();
+      return;
+    }
+    try {
+      const found = await search(model, signal);
+      if (!over()) put(model, found);
+    } catch (error) {
+      if (!over() && !isCancelled(error)) known.set(key, { failed: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   return {
@@ -99,20 +148,29 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
       if (!one || "failed" in one) return undefined;
       return { notes: [...carryNotes(one.notes, one.placed, model), ...(said.get(standingKey(model)) ?? [])], holes: one.holes, plain: one.plain, ...(one.unreached !== undefined ? { unreached: one.unreached } : {}) };
     },
-    /** Works out a part's notes when nothing is known of them: once for a file, body and side up. Null when there is nothing to wait for. */
+    /** Reads or works out a part's notes when nothing is known of them: once for a file, body and side up. Null when there is nothing to wait for. */
     ask(model: PlacedModel): Promise<void> | null {
       const key = standingKey(model);
       if (known.has(key)) return null;
-      let going = asked.get(key);
-      if (!going) {
-        going = ask(model).then(
-          (found) => put(model, found),
-          (error: unknown) => void known.set(key, { failed: error instanceof Error ? error.message : String(error) }),
-        );
-        going.finally(() => asked.delete(key));
-        asked.set(key, going);
-      }
-      return going;
+      const now = asked.get(key);
+      if (now) return now.going;
+      const stop = new AbortController();
+      const one = { going: Promise.resolve(), stop };
+      asked.set(key, one);
+      one.going = find(model, key, stop.signal).finally(() => {
+        if (asked.get(key) === one) asked.delete(key);
+      });
+      return one.going;
+    },
+    /** Calls off what is asked of parts that are none of `models`, the parts of the open project. They are asked again when wanted. */
+    only(models: readonly PlacedModel[]): void {
+      const wanted = new Set(models.map(standingKey));
+      for (const key of [...asked.keys()]) if (!wanted.has(key)) callOff(key);
+    },
+    /** Whether a part's notes are at hand, known or kept, so that they need not be searched for. */
+    async kept(model: PlacedModel): Promise<boolean> {
+      if (known.has(standingKey(model))) return true;
+      return !!(await store?.get(model).catch(() => undefined));
     },
     /** Forgets what could not be had of a model, so that it is asked again: for when its file has been brought. */
     lookAgain(fingerprint: string): void {

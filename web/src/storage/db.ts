@@ -273,21 +273,42 @@ export async function deleteModel(fingerprint: string): Promise<void> {
   });
 }
 
-/** Takes away the parts of a model, but for the one kept under `but`. */
-function dropParts(parts: IDBObjectStore, fingerprint: string, but?: string): void {
+/**
+ * What the key of kept notes begins with: they lie in the store of parts, of the model they are of, so that they go with it
+ * (`model/keptNotes.ts`).
+ */
+export const NOTES = "notes|";
+
+const isNotes = (key: IDBValidKey) => typeof key === "string" && key.startsWith(NOTES);
+
+/** Takes away what is kept of a model, but for what `stays` says of its key. */
+function dropParts(parts: IDBObjectStore, fingerprint: string, stays: (key: IDBValidKey) => boolean = () => false): void {
   const keys = parts.index(BY_MODEL).getAllKeys(fingerprint);
   keys.onsuccess = () => {
-    for (const key of keys.result) if (key !== but) parts.delete(key);
+    for (const key of keys.result) if (!stays(key)) parts.delete(key);
   };
 }
 
-/** Keeps what the reader made of a model, in place of whatever was kept of that model before: one part to a model. */
+/** Keeps what the reader made of a model, in place of whatever was kept of that model before: one part to a model. Its notes stay. */
 export async function putPart(part: StoredPart): Promise<void> {
   if (!isFingerprint(part.fingerprint)) throw new Error("A part is kept for a model, which is known by its fingerprint.");
   await across([PARTS], (tx) => {
     const parts = tx.objectStore(PARTS);
-    dropParts(parts, part.fingerprint, part.key);
+    dropParts(parts, part.fingerprint, (key) => key === part.key || isNotes(key));
     parts.put(part);
+  });
+}
+
+/**
+ * Keeps notes of a model, a model having several. Those of the model whose key does not begin with `same` are of another core or
+ * reader, and go.
+ */
+export async function putNotes(notes: StoredPart, same: string): Promise<void> {
+  if (!isFingerprint(notes.fingerprint)) throw new Error("Notes are kept for a model, which is known by its fingerprint.");
+  await across([PARTS], (tx) => {
+    const parts = tx.objectStore(PARTS);
+    dropParts(parts, notes.fingerprint, (key) => !isNotes(key) || (key as string).startsWith(same));
+    parts.put(notes);
   });
 }
 
@@ -296,14 +317,14 @@ export function getPart<T>(key: string): Promise<StoredPart<T> | undefined> {
   return run<StoredPart<T> | undefined>(PARTS, "readonly", (s) => s.get(key));
 }
 
-/** Throws away everything the reader made of the models: it is made anew when it is next wanted. Says how many were thrown away. */
+/** Throws away everything the reader made of the models, and the notes: each is made anew when it is next wanted. Says how many parts were thrown away. */
 export async function clearParts(): Promise<number> {
   let gone = 0;
   await across([PARTS], (tx) => {
     const parts = tx.objectStore(PARTS);
-    const count = parts.count();
-    count.onsuccess = () => {
-      gone = count.result;
+    const keys = parts.getAllKeys();
+    keys.onsuccess = () => {
+      gone = keys.result.filter((key) => !isNotes(key)).length;
       parts.clear();
     };
   });

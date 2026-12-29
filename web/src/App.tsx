@@ -9,6 +9,7 @@ import {
 } from "react";
 import { answerPairing, getLink, startLink, subscribeLink } from "./agent/link";
 import { ArrangeBar, StageBar } from "./components/ArrangeBar";
+import { useOpeningParts } from "./components/PartLoading";
 import { DesignCanvas } from "./components/DesignCanvas";
 import { freshTabs } from "./state/tabPlaces";
 import { drawnLieOfStep, placedBoard, placesBack, tabsOfFile } from "./state/lieFrame";
@@ -67,6 +68,8 @@ export function App() {
 function Shell() {
   const { ready, view } = useApp();
   const { importAll } = useFileActions();
+  // Here, as it goes on whatever is shown: the project list does not call off a part's loading.
+  useOpeningParts();
   const [dragging, setDragging] = useState(false);
   const [dragTick, setDragTick] = useState(0);
 

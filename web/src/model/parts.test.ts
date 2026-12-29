@@ -283,3 +283,18 @@ describe("a part's reading that is watched", () => {
     expect(answered).toBe(0);
   });
 });
+
+describe("whether a part is read already", () => {
+  it("is so once its read has given it, and not for another size or a read that failed", async () => {
+    const w = world({ [fp("a")]: bytesOf("abc"), [fp("b")]: bytesOf("b") });
+    expect(w.partOf.had(of("a"))).toBe(false);
+    const going = w.partOf(of("a"));
+    expect(w.partOf.had(of("a"))).toBe(false);
+    await going;
+    expect(w.partOf.had(of("a"))).toBe(true);
+    expect(w.partOf.had(of("a", 2))).toBe(false);
+    w.failNext();
+    await w.partOf(of("b")).catch(() => undefined);
+    expect(w.partOf.had(of("b"))).toBe(false);
+  });
+});

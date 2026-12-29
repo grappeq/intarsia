@@ -3,7 +3,8 @@
 // models and the core. The worker is not started until a part is asked for.
 
 import { host, type Host } from "../agent/host";
-import { core } from "../core/client";
+import coreBuild from "virtual:core-build";
+import { core, newCore } from "../core/client";
 import type { Face, FoundShape, PlacedModel, Project } from "../core/types";
 import type { CoreApi, CoreMethod, GivenPart } from "../core/protocol";
 import * as models from "../storage/db";
@@ -13,7 +14,10 @@ import type { Replacing } from "./replace";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
 import { forgetUnreadable } from "./maps";
+import { createKeptNotes, NOTES_MADE } from "./keptNotes";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
+import { createNotesSearch } from "./shapesSearch";
+import { tasks } from "../state/tasks";
 import { createOutlines } from "./outlines";
 import { createGrooveLists } from "./grooves";
 import { createUnreachedNotes } from "./unreached";
@@ -47,6 +51,9 @@ export const PART_MADE = 3;
  * it was asked to read a part of its file's size, and how the app makes and holds a part, so that a part made otherwise is never taken for it.
  */
 export const partKey = (of: PartOf, reader = dependencies["occt-wasm"]): string => `${partName(of)}|occt-wasm@${reader}|${DEFLECTION}|${ANGLE}|${PART_MADE}`;
+
+/** What kept notes follow from, "" where the core is not known: see `createKeptNotes`. */
+export const notesMadeBy = (build: string, reader = dependencies["occt-wasm"]): string => (build ? `occt-wasm@${reader}|${DEFLECTION}|${ANGLE}|${PART_MADE}|${NOTES_MADE}|${build}` : "");
 
 /** The parts read on earlier visits, in the browser's store beside the models. */
 const keptParts: PartCache = {
@@ -136,8 +143,19 @@ async function featuresBoth(part: ReadPart, model: PlacedModel, watch?: ShapesWa
   }
 }
 
-/** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
-export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model), model));
+/** The search for a part's notes where none are kept, in a core of its own so that nothing waits for it. */
+const searchNotes = createNotesSearch({
+  spawn: () => newCore(),
+  part: (model) => partOf(model),
+  ask: async (own, part, model, onProgress) => {
+    const found = await withGiven((withPart) => own.work("shapes", onProgress, "modelFeaturesNoted", partName(model), model, bodyRange(part, model.body), sent(part, withPart)));
+    return withSetAside(found, part);
+  },
+  tasks,
+});
+
+/** What the core found of the parts that is no shape, for their cards: kept for the visit and in the browser, and asked for when a card wants them. */
+export const featureNotes = createFeatureNotes(searchNotes, createKeptNotes({ get: models.getPart, put: models.putNotes }, notesMadeBy(coreBuild)));
 
 /** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's row in the layers. */
 export async function featuresOf(part: ReadPart, model: PlacedModel, watch?: ShapesWatch): Promise<FoundShape[]> {

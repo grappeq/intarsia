@@ -14,6 +14,7 @@ import { countedIds } from "../model/features";
 import { aloneSelected, menuButtonKey, nameDoes, openKept, openOnSelect, partAsk, partCount, scrollWithin, toggled, unlayeredParts, unwrittenTitle, warningWords } from "../model/partRow";
 import type { PartSaid } from "../model/partRow";
 import { ADD_PART_TITLE, PartDetail, PartsFoot, useAddPart, usePartsSaid } from "./PartRow";
+import { PartChecking } from "./PartLoading";
 import { greyedName, partGreyed, partsIn } from "../state/arrangeParts";
 import { Grip, useSortable } from "./sortable";
 
@@ -683,6 +684,7 @@ export function LayersPanel({ design }: { design: Design }) {
                   }}
                 />
               )}
+              {model && <PartChecking model={model} />}
               {model && detail(model)}
             </li>
           );
@@ -698,6 +700,7 @@ export function LayersPanel({ design }: { design: Design }) {
                 {partCount(0, saidOf(model)?.writing ?? false).text}
               </span>
             </div>
+            <PartChecking model={model} />
             {detail(model)}
           </li>
         ))}

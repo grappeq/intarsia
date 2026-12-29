@@ -32,7 +32,7 @@ export interface Task {
   by: Actor;
   /** Where it shows besides the header: where its result lands, or the bar under the header. */
   place: "inline" | "notice";
-  /** Stands for whatever goes on inside it: left out of the header while another task is running. */
+  /** Stands for whatever goes on inside it, or goes on behind the rest: left out of the header while another task is running. */
   cover: boolean;
   /** Keeps the core busy, so that quick calls to it wait. */
   heavy: boolean;
@@ -44,6 +44,8 @@ export interface Task {
   cancellable: boolean;
   /** It makes anew something there is already, which stays to look at meanwhile. */
   again: boolean;
+  /** The header says how far it is in hundredths, having no count to say. */
+  percent?: boolean;
   /** It was asked to stop or called off, and has not ended yet. */
   stopping: boolean;
 }
@@ -64,6 +66,7 @@ export interface TaskStart {
   /** Calls the work off. With it, the task can be cancelled; the work is then to end, failing or not, and its task with it. */
   onCancel?: () => void;
   again?: boolean;
+  percent?: boolean;
 }
 
 export interface TaskHandle {
@@ -127,6 +130,7 @@ export function createTasks(deps: TaskDeps) {
       view: init.view ?? null,
       cancellable: init.onCancel !== undefined,
       again: init.again ?? false,
+      percent: init.percent ?? false,
       stopping: false,
     };
     if (init.onCancel) cancels.set(id, init.onCancel);
@@ -293,5 +297,6 @@ export function headline(list: readonly Task[]): { text: string; task: Task | nu
   if (said.length > 1) return { text: `${agent}${said.length} tasks`, task: null };
   const [task] = said;
   const count = countText(task);
-  return { text: `${agent}${task.label}${count ? ` · ${count}` : ""}`, task };
+  const far = task.percent && task.part !== null ? ` · ${Math.round(task.part * 100)}%` : "";
+  return { text: `${agent}${task.label}${count ? ` · ${count}` : ""}${far}`, task };
 }

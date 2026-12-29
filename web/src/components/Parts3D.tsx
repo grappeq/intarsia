@@ -13,6 +13,8 @@ import { capLooks, givingWay, partColour, rimLooks, pickedColour, pointedColour,
 import { partsBox, shownNote, viewDistance } from "../model/shown";
 import { pickAction, pressTracker } from "../model/turnRings";
 import { useParts, useShownParts } from "../model/useOutlines";
+import { useLoading, useShows3d } from "./PartLoading";
+import { ProgressLine } from "./Progress";
 import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
@@ -133,6 +135,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const host = useRef<HTMLDivElement>(null);
   const [broken, setBroken] = useState(false);
   const { parts: laid, key: laidKey, shown: showable, reading } = useShownParts(models);
+  // While the project's parts are first loaded and none can be shown yet, a card stands where they will appear.
+  useShows3d();
+  const loading = useLoading();
+  const waiting = loading !== null && showable === 0 && models.length > 0;
 
   const { arranging, project, selection, selectedLevels, selectedParts, activeStepId, hovered } = useApp();
   const dispatch = useDispatch();
@@ -985,11 +991,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
   });
 
-  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
+  const partsSaid = shownNote(models.length, showable, reading);
+  const note = broken ? "This browser cannot show 3D." : (waiting && partsSaid === "Reading…" ? "" : partsSaid) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
   return (
     <>
       <div className="parts-3d" ref={host} role="img" aria-label={models.length > 0 ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}>
         {note && !clearances.offered && <p className="parts-3d-note">{note}</p>}
+        {waiting && !broken && <ProgressLine task={loading} className="parts-loading" />}
         <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
         {faceMenu && <FaceMenu at={faceMenu} close={closeFaceMenu} />}
       </div>
