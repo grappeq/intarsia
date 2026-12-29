@@ -161,7 +161,8 @@ export async function withAnglesFound(top: Found, asks: readonly (readonly [numb
       const there = await ask();
       found = { ...found, shapes: [...found.shapes, ...there.shapes.filter((shape) => angleOfKey(shape.feature.key) === angle)] };
     } catch (error) {
-      found = { ...found, notes: [...found.notes, angleFailed(angle, error)] };
+      const note = angleFailed(angle, error);
+      found = { ...found, notes: [...found.notes, note], passing: [...(found.passing ?? []), note] };
     }
   }
   return found;

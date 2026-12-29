@@ -53,17 +53,20 @@ describe("the loading of a project's parts", () => {
     expect(countText(t.task()!)).toBe("");
   });
 
-  it("counts several parts by part, and names the one in hand", async () => {
+  it("counts several parts by part, and names none, as the reader may have any of them in hand", async () => {
     const t = setup();
     const models = [part(1, "a.step"), part(2, "b.step"), part(3, "c.step")];
     t.opened("p", models);
     await tick();
-    expect(t.task()).toMatchObject({ label: "Loading 3 parts", stage: "a.step", total: 3, done: 0 });
+    expect(t.task()).toMatchObject({ label: "Loading 3 parts", stage: "Reading the files", total: 3, done: 0 });
+    // How far it is comes from the one that says so, wherever it is in the list.
+    t.reads.get("b.step")!.tell({ done: 1, total: 2 });
+    expect(t.task()!.part).toBe(0.5);
     t.reads.get("a.step")!.answer();
     await tick();
     t.sights.get("a.step")!();
     await tick();
-    expect(t.task()).toMatchObject({ stage: "b.step", done: 1 });
+    expect(t.task()).toMatchObject({ stage: "Reading the files", done: 1 });
     expect(countText(t.task()!)).toBe("2 of 3");
   });
 

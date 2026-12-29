@@ -23,6 +23,8 @@ export interface Found {
   notes: string[];
   /** The area of the part's faces that nothing reaches from above, mm²: 0 for none, and for a part without faces. Missing from a core before slice 3.6. */
   unreached?: number;
+  /** Those of `notes` that say what went wrong this once, as a face whose shapes could not be found: said for the visit, and not kept for the next. */
+  passing?: string[];
 }
 
 /** What is known of a part's notes: the sentences, carried to where the part lies, and the round holes the core tells apart, by key and how each ends. */
@@ -111,7 +113,8 @@ export function createFeatureNotes(search: (model: PlacedModel, signal: AbortSig
     // A search for these is needless now.
     callOff(key);
     told();
-    void store?.put(model, notes).catch(() => undefined);
+    const passing = found.passing ?? [];
+    void store?.put(model, passing.length > 0 ? { ...notes, notes: notes.notes.filter((note) => !passing.includes(note)) } : notes).catch(() => undefined);
   }
 
   /** Reads what is kept, or else searches. Whatever was put meanwhile, or called off, is left as it is. */

@@ -59,7 +59,9 @@ export function createOpening(deps: OpeningDeps) {
       task.update({ label: `Loading ${first.model.name}`, stage: "Reading the file", total: first.kept === false ? 2 : 1, done: 0, part: first.part });
       return;
     }
-    task.update({ label: `Loading ${all.length} parts`, stage: first.model.name, total: all.length, done: all.filter((item) => item.done).length, part: first.part });
+    // Which file the reader has in hand is not known here, so none is named; one that says how far it is, is the one.
+    const read = all.find((item) => !item.done && item.part !== null && item.part < 1);
+    task.update({ label: `Loading ${all.length} parts`, stage: "Reading the files", total: all.length, done: all.filter((item) => item.done).length, part: read?.part ?? null });
   }
 
   function load(model: PlacedModel): void {

@@ -7,6 +7,8 @@ import type { PlacedModel } from "../core/types";
 import type { StoredPart } from "../storage/db";
 import { createKeptNotes, type NotesPlace } from "./keptNotes";
 import { createFeatureNotes, standingKey, type Found } from "./notes";
+import { withFacesFound } from "./undersides";
+import { withAnglesFound } from "./angleShapes";
 import point from "./fixtures/found-point-118.json";
 
 const part = (extra: Partial<PlacedModel> = {}): PlacedModel => ({ ...(point.placed as PlacedModel), ...extra });
@@ -36,6 +38,22 @@ describe("notes kept between visits", () => {
     expect(next.search).not.toHaveBeenCalled();
     expect(next.notes.get(part())).toEqual(first.notes.get(part()));
     expect(await next.notes.kept(part())).toBe(true);
+  });
+
+  it("leave out what went wrong this once: the next visit does not say that a face's or an angle's shapes could not be found", async () => {
+    const { place } = memory();
+    const fails = async (): Promise<Found> => {
+      throw new Error("out of memory");
+    };
+    const wrong = await withAnglesFound(await withFacesFound(found, [["bottom", fails]]), [[30, fails]]);
+    const now = visit(place);
+    now.notes.put(part(), wrong);
+    expect(now.notes.get(part())!.notes).toHaveLength(3);
+    await vi.waitFor(async () => expect(await visit(place).notes.kept(part())).toBe(true));
+    const next = visit(place);
+    await next.notes.ask(part());
+    expect(next.notes.get(part())!.notes).toEqual(["A note."]);
+    expect(next.search).not.toHaveBeenCalled();
   });
 
   it("are not taken for another core or reader, another size, body, side up or tilt", async () => {

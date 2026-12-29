@@ -74,7 +74,8 @@ export async function withFacesFound(top: Found, asks: readonly (readonly [Face,
       const there = await ask();
       found = { ...found, shapes: [...found.shapes, ...there.shapes.filter((shape) => faceOfShape(shape.feature) === face)] };
     } catch (error) {
-      found = { ...found, notes: [...found.notes, `${faceFailed(face, onAxis)}: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}.`] };
+      const note = `${faceFailed(face, onAxis)}: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}.`;
+      found = { ...found, notes: [...found.notes, note], passing: [...(found.passing ?? []), note] };
     }
   }
   return found;
