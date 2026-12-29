@@ -29,9 +29,9 @@ import { buildRoundStock } from "./roundStock";
 import { usePickView } from "../state/pickingNow";
 import { shownBy } from "../model/pickingFace";
 import { sidesNow } from "../model/sidesNow";
-import { slantRotation } from "../model/slant";
-import { angleKey, partsAtAngle, pointAtAngle, sizeAtAngle } from "../model/slantLying";
+import { angleKey, partsAtAngle, pointAtAngle, sizeAtAngle, viewTurnedBy } from "../model/slantLying";
 import { slantSizeOfSide } from "../model/slantThickness";
+import "./parts3dSide.css";
 import { slantAt } from "../model/edgeView";
 import { angleNews, angleWhy } from "../model/angleShapes";
 import { useSidesOf } from "../state/useStepSides";
@@ -102,7 +102,7 @@ interface Live {
   /** A face of a part that no side reaches, asked to be shown: its triangles are lit as pointed at. */
   marked: { model: number; face?: number } | null;
   /** Opens "Bring this face up" at a place in the window, for a face looking out as `normal` in the view. */
-  askFace: (x: number, y: number, normal: Vec3) => void;
+  askFace: (x: number, y: number, normal: Vec3) => boolean;
   /** Whether a turn on the 4th axis is open and asks for faces, and where the face of a triangle, looking out as `normal` in the view, looks in the material as it first lay. */
   bringing: () => boolean;
   faceDirection: (part: number, triangle: number, normal: Vec3) => Vec3;
@@ -207,7 +207,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const swingLive = useSyncExternalStore(subscribeSwing, () => liveSwing() !== null, () => false);
   const live = useRef<Live>(null as unknown as Live);
   // How the view has the bar turned from how it first lay: what a face's direction in the view is undone by.
-  const turnedBy = angle === undefined ? lay : slantRotation(angle);
+  const turnedBy = viewTurnedBy(angle, lay);
   live.current = {
     editing: arranging,
     levels: !arranging && (!active || active.task.type === "pocket"),
@@ -246,7 +246,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     dispatch,
     model: (id) => models.find((one) => one.id === id),
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
-    askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(turnedBy, normal) }),
+    askFace: (x, y, normal) => {
+      if (!bringsUp(project)) return false;
+      setFaceMenu({ x, y, direction: firstDirection(turnedBy, normal) });
+      return true;
+    },
     // While a turn is open it asks for faces to bring up: a face clicked goes to it, as a direction of the material as it first lay.
     bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
     faceDirection: (part, triangle, normal) => {
@@ -793,12 +797,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     const press = pressTracker();
     // "Bring this face up": a right click on a face of a part, or a finger held on it, opens the menu. Not while the drawing is edited.
-    const askAt = (e: { clientX: number; clientY: number }): boolean => {
-      if (live.current.editing) return false;
+    const askAt = (e: { clientX: number; clientY: number }): "menu" | "face" | null => {
+      if (live.current.editing) return null;
       const { part, normal } = look(e);
-      if (part === null || !normal) return false;
-      live.current.askFace(e.clientX, e.clientY, normal);
-      return true;
+      if (part === null || !normal) return null;
+      return live.current.askFace(e.clientX, e.clientY, normal) ? "menu" : "face";
     };
     let hold = 0;
     let held = false;
@@ -822,7 +825,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       if (e.pointerType !== "mouse") {
         holdFrom = { x: e.clientX, y: e.clientY };
         hold = window.setTimeout(() => {
-          held = askAt({ clientX: holdFrom.x, clientY: holdFrom.y });
+          // Where no menu is offered, as on the 4th axis, a finger held is a click like any other.
+          held = askAt({ clientX: holdFrom.x, clientY: holdFrom.y }) === "menu";
         }, 550);
       }
     };
@@ -1046,7 +1050,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
   const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : shownNote(models.length, showable, reading) || (axis ? axisCaption(axis) : null);
   // At a slant no face is up, so the foot says which side is shown and at what angle, on a line of its own.
-  const at = angle !== undefined && !waiting ? slantAt(pick.side, angle) : null;
+  const at = angle !== undefined && !waiting ? slantAt(turnOpen && active?.suppressed ? null : pick.side, angle) : null;
   // Why a part has no shapes of the angle, as its page says it: without it a click would only say the face is on nothing.
   // Not while a turn is open, when a click sets the angle and picks no shape.
   const why = at && !turnOpen ? models.map((model) => angleWhy(project, model.id, angle!)).filter((line): line is string => line !== null) : [];

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { lieShownKey } from "./boardLying";
 import { FIRST_LIE, moved, sizeLying } from "./lie";
 import { pointLying } from "./lying";
-import { angleKey, directionAtAngle, directionFromAngle, partsAtAngle, partsFromAngle, pointAtAngle, pointFromAngle, sizeAtAngle } from "./slantLying";
+import { angleKey, directionAtAngle, directionFromAngle, partsAtAngle, partsFromAngle, pointAtAngle, pointFromAngle, sizeAtAngle, viewTurnedBy } from "./slantLying";
+import { firstDirection } from "../state/bringUp";
+import { slantAt } from "./edgeView";
 import type { Shown } from "./shown";
 
 const FIRST = [70, 44, 30] as const;
@@ -29,6 +31,24 @@ describe("a bar at an angle", () => {
     near(directionAtAngle(90, [0, 1, 0]), [0, 0, 1]);
     near(directionFromAngle(300, directionAtAngle(300, [1, 2, 3])), [1, 2, 3]);
     near(pointFromAngle(30, FIRST, seen, pointAtAngle(30, FIRST, seen, [5, 7, 11])), [5, 7, 11]);
+  });
+
+  it("gives a face clicked in the view its direction as the bar first lay, whatever angle the bar stands at", () => {
+    for (const angle of [37.5, 60, 120, 240, 300]) {
+      for (const flat of [0, 60, 120, 180, 240, 300]) {
+        const a = (flat * Math.PI) / 180;
+        const first = [0, Math.sin(a), Math.cos(a)] as const;
+        near(firstDirection(viewTurnedBy(angle, null), directionAtAngle(angle, first)), first);
+      }
+    }
+    const over = moved(FIRST_LIE, { about: "x", angle: 90 });
+    expect(viewTurnedBy(undefined, over)).toBe(over);
+    expect(viewTurnedBy(undefined, null)).toBeNull();
+  });
+
+  it("is said by its side, and of a suppressed turn, which starts none, by the angle alone", () => {
+    expect(slantAt(2, 60)).toBe("Side 2: at 60°");
+    expect(slantAt(null, 300)).toBe("At 300°, once unsuppressed");
   });
 
   it("carries a part's triangles with its place worked in, there and back", () => {

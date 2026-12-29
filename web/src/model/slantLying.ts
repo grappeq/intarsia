@@ -4,6 +4,7 @@
 // moves. Free of the window and of the core, so that it can be tested.
 
 import { coreAngle, slantRotation } from "./slant";
+import type { Rot } from "./lie";
 import type { Size } from "./lying";
 import type { Shown } from "./shown";
 
@@ -29,6 +30,9 @@ export function directionAtAngle(angle: number, [x, y, z]: readonly [number, num
   const [, [, c, ms], [, s]] = slantRotation(angle);
   return [x, c * y + ms * z, s * y + c * z];
 }
+
+/** How a view has the bar turned from how it first lay, what a face's direction in it is undone by (`firstDirection`): the whole rotation at a slant, else the lie. */
+export const viewTurnedBy = (angle: number | undefined, lie: Rot | null): Rot | null => (angle === undefined ? lie : slantRotation(angle));
 
 /** `directionAtAngle` undone. */
 export const directionFromAngle = (angle: number, direction: readonly [number, number, number]): P3 => directionAtAngle(-angle, direction);
