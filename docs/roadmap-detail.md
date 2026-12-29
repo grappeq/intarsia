@@ -167,9 +167,9 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
 
 <a id="w174"></a>
 
-### W174 Slice 8 in four parts, 8b and 8c next
+### W174 Slice 8 in four parts: the thread on the bar is next
 
-- **Slice 8 in four parts, 8b and 8c next** (the owner, 2026-12-25). Slice 8 is cut into
+- **Slice 8 in four parts: the thread on the bar is next** (the owner, 2026-12-25). Slice 8 is cut into
   four parts, and 8a to 8c are built before slice 7, one after another: 8b and 8c stand
   on 8a, which is built. 8d is under [Further out](design/setups-plan.md#left-open-as-the-roadmap-had-it-on-2026-12-27). The split came of a
   small round job of the owner's in brass held against this list: of what its parts hold,
@@ -178,8 +178,9 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
   carving all round: a profile turned as a lathe turns it, a cut along a helix, a cut
   right through. A ball end mill on a round map leaves no square shoulder and no narrow
   groove. They come before slice 7 because that job has no drawing on a side.
-  [design/turning-plan.md](design/turning-plan.md) is the plan of all three: 8b and 8c
-  each add their part to it, with the owner's word on its open choices. Its files are
+  [design/turning-plan.md](design/turning-plan.md) is the plan of 8a and 8b, and the
+  grooves of 8c have [design/grooves-plan.md](design/grooves-plan.md), each with the
+  owner's word on its open choices. Their files are
   given out, on the owner's word of 2026-12-27, before a cut while the bar turns was tried
   on the machine. The tries are in the plan's "Only the machine can answer", and are made
   with a real file, in air first.
@@ -192,9 +193,12 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
       said, where material stays beside it: `in_the_bar` asks the bar uncut.
     - Nothing was tried on the machine. The tries are the plan's "Only the machine can
       answer: 8b".
-  - **8c, a cut along a helix.** X and A move together, one pass to a groove, and the
-    tool's shape is the groove's: grooves by their lead, count and hand from the part.
-    An outside thread is the same move with a 60° cutter.
+  - **8c, a cut along a helix: the grooves are built** (2026-12-29), picked on the part
+    in 3D and cut with ball, V and flat mills, with their plan in
+    [design/grooves-plan.md](design/grooves-plan.md). What they leave is W228 to W230 and,
+    in the limits, W231. Nothing was tried on the machine.
+  - **The thread on the bar is not built**, and has no plan yet: an outside thread as the
+    same move, X and A together, with a 60° cutter.
 
 <a id="w187"></a>
 

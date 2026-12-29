@@ -204,9 +204,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ## Cutting while the bar turns
 
-Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when the cut along a helix is on main, and until then its open items stand here. This part stands in for that list: a session at work on a cut while the bar turns writes what it finds and leaves here, as `- W? ` lines.
+Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when the thread on the bar, the last of the cut along a helix, is on main, and until then its open items stand here. This part stands in for that list: a session at work on a cut while the bar turns writes what it finds and leaves here, as `- W? ` lines.
 
-- W174 **Slice 8 in four parts, 8b and 8c next** [More](roadmap-detail.md#w174)
+- W174 **Slice 8 in four parts: the thread on the bar is next** [More](roadmap-detail.md#w174)
 - W175 A flat over the stem of a turned profile warns only below half the part's reach.
 - W176 A neck over the part is said twice.
 - W177 A neck covering under 1 mm of a domed tip is silent.

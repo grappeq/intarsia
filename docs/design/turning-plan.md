@@ -1,12 +1,11 @@
 # Cutting while the bar turns: the plan
 
 Slice 8 of [the setups plan](setups-plan.md) was cut into four parts by the owner on
-2026-12-25: 8a, 8b, 8c, then slice 7, then 8d. This file holds 8a in full. 8b (a profile
-turned with a flat end mill) and 8c (a cut along a helix) add their parts under their own
-headings at its end, and stand on what 8a makes.
+2026-12-25: 8a, 8b, 8c, then slice 7, then 8d. This file holds 8a in full, and 8b (a profile
+turned with a flat end mill) under its own heading at its end, which stands on what 8a
+makes. The grooves of 8c (a cut along a helix) have [a plan of their own](grooves-plan.md).
 
-8b's part begins at [8b: a profile turned](#8b-a-profile-turned-with-a-flat-end-mill): designed,
-not built.
+8b's part begins at [8b: a profile turned](#8b-a-profile-turned-with-a-flat-end-mill).
 
 **8a: an A word in a cutting move (the move list, the post, the reader), and a round
 stock in the simulation, so that a bar cut while it turns is read and checked.**
