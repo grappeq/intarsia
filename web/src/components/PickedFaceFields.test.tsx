@@ -24,4 +24,12 @@ describe("the fields of a lathe profile on picked faces", () => {
     expect(html).toContain("Ridge on curves");
     expect(html).toContain('value="0.013"');
   });
+
+  it("wait for a click on the part, with no button to press first and no numbers of a file not made", () => {
+    const html = panel("along");
+    expect(html).toContain("Click faces on the part");
+    expect(html).not.toContain("Pick faces");
+    expect(html).not.toContain("Clear");
+    expect(html).not.toContain("Bar turns");
+  });
 });

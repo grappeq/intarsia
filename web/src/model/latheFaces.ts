@@ -113,7 +113,7 @@ export function barFacesOfPart(
   part: Pick<ReadPart, "triangles" | "starts" | "faces" | "facesSetAside">,
   mesh: { triangles: Float32Array; at: readonly [number, number, number] } | undefined,
 ): BarFacesOfPart {
-  if (!part.faces) return { faces: null, why: /\.stl$/i.test(model.name) || !part.facesSetAside ? NO_FACES_STL : NO_FACES_READ };
+  if (!part.faces) return { faces: null, why: noFacesWhy(model) ?? (part.facesSetAside ? NO_FACES_READ : NO_FACES_STL) };
   if (!mesh) return { faces: null, why: null };
   let of: ReturnType<typeof facesOfMesh>;
   try {
@@ -125,6 +125,9 @@ export function barFacesOfPart(
   const deep = design ? design.height * design.scale : 0;
   return { faces: barFaces({ faces: of.faces!, file: of.file, mesh: mesh.triangles, at: mesh.at, axis: [deep / 2, project.base.thickness / 2] }), why: null };
 }
+
+/** Why a part has no faces to pick, as far as its file's name says: an STL file holds triangles alone. */
+export const noFacesWhy = (model: Pick<PlacedModel, "name"> | undefined): string | undefined => (model && /\.stl$/i.test(model.name) ? NO_FACES_STL : undefined);
 
 /** The face a picked entry is of, by its place in `faces`, as the core would take it; -1 where the part was read otherwise since. */
 export function faceOfPick(faces: readonly BarFace[], picked: PickedFace): number {

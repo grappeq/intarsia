@@ -17,17 +17,17 @@ vi.mock("../state/store", async (original) => {
   return { ...store, useApp: () => ({ ...store.useApp(), ...seen.app }) };
 });
 vi.mock("./PickingFor", () => ({ PickingFor: () => null }));
-// Picking is in the flat drawing in this browser, so that a part's shapes are looked at there and not in 3D.
-vi.stubGlobal("localStorage", { getItem: () => keptPickView(false), setItem: () => undefined });
 
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Design } from "../core/types";
 import { moveRotation } from "../model/lie";
-import { keptPickView } from "../state/solidView";
+import { viewChoice } from "../state/solidView";
 import { initial } from "../state/store";
 import { DesignCanvas } from "./DesignCanvas";
 
 const initialProject = initial.project;
+// The flat drawing was chosen, so that a part's shapes are looked at there and not in 3D.
+viewChoice.set(initialProject.id, { pick: false });
 const design: Design = { sourceName: "", width: 200, height: 120, scale: 1, mirror: false, regions: [{ id: 1, outer: [[10, 20], [60, 20], [60, 50], [10, 50]], holes: [] }], layers: [] };
 
 const draw = (lie: typeof seen.lie, shown = "drawn", of: Design = design) => {

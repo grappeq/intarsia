@@ -77,39 +77,55 @@
   background: var(--warn-soft);
   color: var(--warn);
 }
-/* The two-way switches of a lathe profile: what is cut, and how the mill moves over picked faces. */
-.turning-pair {
+/* A lathe profile's choices, by pictures: what is cut, and how the mill moves over picked faces. */
+.lathe-choice .pictures {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-.turning-pair button[aria-pressed="true"],
-.turning-picks button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
+.lathe-choice .picture {
+  max-width: none;
 }
-.turning-pair svg {
-  display: block;
-  width: 100%;
-  max-width: 130px;
-  margin: 2px auto 4px;
+.lathe-choice .picture svg {
+  max-width: 112px;
 }
-.turning-moves-bar {
-  fill: var(--stock);
+.lathe-cut {
+  fill: var(--accent);
 }
-.turning-moves-way {
+.lathe-way {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 3;
+  stroke-width: 2.5;
+}
+.lathe-turn,
+.lathe-turn-gap {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.lathe-turn-gap {
+  stroke: var(--surface);
+  stroke-width: 5;
+}
+/* What is picked, on one line with what can be done to it; dashed while it waits for a click. */
+.picked-faces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.picked-faces strong {
+  flex: 1 1 auto;
+}
+.picked-faces.none {
+  border: 1px dashed var(--accent);
+  color: var(--accent);
 }
 .turning-count {
   display: block;
-}
-.turning-picks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
 }

@@ -8,7 +8,7 @@ import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sam
 import { givingWay } from "./tiedLook";
 import { pickAction } from "./turnRings";
 import { counted } from "../util/counted";
-import { keptPickView, pickIn3d, solidShown } from "../state/solidView";
+import { solidShown } from "../state/solidView";
 import type { PartFace } from "./reader";
 import { TURN } from "./turn";
 
@@ -391,20 +391,18 @@ describe("a click in the view of the parts while shapes are picked", () => {
 });
 
 describe("whether the drawing is looked at in 3D", () => {
-  it("while shapes are picked: when it has a part, unless the drawing was chosen in this browser", () => {
-    expect(pickIn3d(null)).toBe(true);
-    expect(pickIn3d(keptPickView(false))).toBe(false);
-    expect(pickIn3d(keptPickView(true))).toBe(true);
-    const now = { arranging: false, hasModels: true, editSolid: false, pickSolid: pickIn3d(null) };
+  it("while shapes are picked: when it has a part, unless the drawing was chosen", () => {
+    const now = { arranging: false, hasModels: true, choice: {} };
     expect(solidShown(now)).toBe(true);
     expect(solidShown({ ...now, hasModels: false })).toBe(false);
-    expect(solidShown({ ...now, pickSolid: false })).toBe(false);
+    expect(solidShown({ ...now, choice: { pick: false } })).toBe(false);
   });
 
-  it("while the drawing is edited: only when asked for there, as before", () => {
-    const now = { arranging: true, hasModels: true, editSolid: false, pickSolid: true };
-    expect(solidShown(now)).toBe(false);
-    expect(solidShown({ ...now, editSolid: true })).toBe(true);
+  it("while the drawing is edited: the same, by a choice of its own", () => {
+    const now = { arranging: true, hasModels: true, choice: { pick: false } };
+    expect(solidShown(now)).toBe(true);
+    expect(solidShown({ ...now, hasModels: false })).toBe(false);
+    expect(solidShown({ ...now, choice: { edit: false } })).toBe(false);
   });
 });
 

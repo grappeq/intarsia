@@ -1,4 +1,4 @@
-// Whether the open step asks for the 3D view to pick in, faces of a lathe profile or grooves. While it does, the
+// Whether the open step asks for the 3D view to pick in, faces of a lathe profile or grooves: from when its panel opens. While it does, the
 // view is the 3D one; a click there picks or takes away whether or not it asks. Free of the window.
 
 import { useSyncExternalStore } from "react";
