@@ -77,8 +77,8 @@ export function createCalls(post: (request: CoreRequest) => void) {
 
 /**
  * Lets through as much progress as can be followed. Of the cutting of a
- * board, which says very often how far it is: its start, and then one word
- * each `ms`. Every other word says something new, where the work is, and
+ * board and the finding of a part's shapes, which say very often how far
+ * they are: the start, and then one word each `ms`. Every other word says something new, where the work is, and
  * always goes through. `now` is the clock. Gives what says whether a word
  * goes through.
  */
@@ -86,7 +86,7 @@ export function createPace(now: () => number, ms: number) {
   let last: { stage: string; at: number } | null = null;
   const pass = (progress: CoreProgress): boolean => {
     const at = now();
-    if (progress.stage === "cut" && last && last.stage === "cut" && progress.done !== 0 && at - last.at < ms) return false;
+    if ((progress.stage === "cut" || progress.stage === "shapes") && last && last.stage === progress.stage && progress.done !== 0 && at - last.at < ms) return false;
     last = { stage: progress.stage, at };
     return true;
   };

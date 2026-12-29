@@ -4,7 +4,7 @@
 // key a part, or anything worked out of one, is kept under. Free of the window, the reader and the core.
 
 import type { PlacedModel } from "../core/types";
-import { DEFLECTION, type PartFace, type ReadPart } from "./reader";
+import { DEFLECTION, type PartFace, type ReadPart, type ReadWatch } from "./reader";
 
 /** The least and the most a part may be of its size in the file: the core's `scaled::LEAST` and `MOST`. */
 export const LEAST_SCALE = 0.1;
@@ -66,6 +66,6 @@ export function scaledPart(part: ReadPart, scale: number): ReadPart {
 
 /** What reads a STEP file's bytes at a scale, over what reads them so finely (`createReader`'s `read`). */
 export const readScaled =
-  (read: (bytes: Uint8Array, deflection: number) => Promise<ReadPart>) =>
-  async (bytes: Uint8Array, scale: number): Promise<ReadPart> =>
-    scaledPart(await read(bytes, deflectionFor(scale)), scale);
+  (read: (bytes: Uint8Array, deflection: number, watch?: ReadWatch) => Promise<ReadPart>) =>
+  async (bytes: Uint8Array, scale: number, watch?: ReadWatch): Promise<ReadPart> =>
+    scaledPart(await read(bytes, deflectionFor(scale), watch), scale);

@@ -3,6 +3,8 @@
 // window but for the worker it is given, so that it can be tested with one
 // that is made up.
 
+import { Cancelled } from "../core/calls";
+
 /** A part as the reader gives it. */
 export interface ReadPart {
   /** Nine numbers a triangle: the x, y and z of three corners, mm, in the axes of the file. */
@@ -71,7 +73,33 @@ export interface ReadRequest {
   deflection: number;
 }
 
-export type ReadReply = { id: number; part: ReadPart } | { id: number; error: string };
+export type ReadReply = { id: number; part: ReadPart } | { id: number; error: string } | { id: number; progress: ReadProgress };
+
+/** How far a read is: the faces meshed, of all there are to be meshed. */
+export interface ReadProgress {
+  done: number;
+  total: number;
+}
+
+/** Who watches a read: told how far it is, and able to call it off. */
+export interface ReadWatch {
+  onProgress?: (progress: ReadProgress) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Lets through a word each time another hundredth is done, and the last: a part may have thousands of faces, and the page draws
+ * anew at every word it is told.
+ */
+export function everyPercent(say: (progress: ReadProgress) => void): (done: number, total: number) => void {
+  let said = -1;
+  return (done, total) => {
+    const percent = total > 0 ? Math.floor((done * 100) / total) : 0;
+    if (percent === said && done !== total) return;
+    said = percent;
+    say({ done, total });
+  };
+}
 
 /** How far a triangle may lie off the true surface, mm: finer than any cut in wood, and coarse enough for a part to be read in a moment. */
 export const DEFLECTION = 0.01;
@@ -89,25 +117,48 @@ export interface ReaderWorker {
   terminate(): void;
 }
 
+/** A read that waits for its answer. */
+interface Waiting {
+  request: ReadRequest;
+  onProgress?: (progress: ReadProgress) => void;
+  resolve: (part: ReadPart) => void;
+  reject: (error: Error) => void;
+}
+
 /** A reader of STEP files over a worker made by `spawn` when it is first wanted. */
 export function createReader(spawn: () => ReaderWorker) {
   let worker: ReaderWorker | null = null;
   let asked = 0;
-  const waiting = new Map<number, { resolve: (part: ReadPart) => void; reject: (error: Error) => void }>();
+  const waiting = new Map<number, Waiting>();
+
+  function failAll(why: string) {
+    const all = [...waiting.values()];
+    waiting.clear();
+    for (const one of all) one.reject(new Error(why));
+  }
 
   function start(): ReaderWorker {
     const made = spawn();
     made.onmessage = (event) => {
       const reply = event.data;
       const one = waiting.get(reply.id);
+      // A word of how far it is, which is no answer: the read goes on waiting.
+      if ("progress" in reply) {
+        // A watcher that fails is not the read's business.
+        try {
+          one?.onProgress?.(reply.progress);
+        } catch {
+          // Nothing to do: the read goes on.
+        }
+        return;
+      }
       waiting.delete(reply.id);
       if ("part" in reply) one?.resolve(reply.part);
       else one?.reject(new Error(reply.error));
     };
     // A worker that fails as a whole, as one whose reader could not be fetched, fails every read that waits, and is not kept.
     const fall = (why: string) => {
-      for (const one of waiting.values()) one.reject(new Error(why));
-      waiting.clear();
+      failAll(why);
       made.terminate();
       if (worker === made) worker = null;
     };
@@ -117,17 +168,57 @@ export function createReader(spawn: () => ReaderWorker) {
     return made;
   }
 
+  /**
+   * Calls off one read. The worker reads without a pause and cannot be told to leave a file, so it is ended, and every other read
+   * that waits is sent again to a new one, from its beginning.
+   */
+  function callOff(id: number) {
+    const one = waiting.get(id);
+    if (!one) return;
+    waiting.delete(id);
+    one.reject(new Cancelled());
+    if (!worker) return;
+    // Nothing more is heard from the old one.
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
+    worker.terminate();
+    worker = null;
+    if (waiting.size === 0) return;
+    try {
+      worker = start();
+      for (const other of waiting.values()) worker.postMessage(other.request);
+    } catch (error) {
+      failAll(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   return {
-    /** Reads a STEP file's bytes into a part. Fails with what the reader says of a file it cannot read. */
-    read(bytes: Uint8Array, deflection = DEFLECTION): Promise<ReadPart> {
+    /**
+     * Reads a STEP file's bytes into a part. Fails with what the reader says of a file it cannot read, and as `Cancelled` when
+     * `watch.signal` calls it off.
+     */
+    read(bytes: Uint8Array, deflection = DEFLECTION, watch?: ReadWatch): Promise<ReadPart> {
       return new Promise((resolve, reject) => {
+        const signal = watch?.signal;
+        if (signal?.aborted) return reject(new Cancelled());
         const id = ++asked;
-        waiting.set(id, { resolve, reject });
+        const off = () => callOff(id);
+        const done = () => signal?.removeEventListener("abort", off);
+        const request = { id, bytes, deflection };
+        waiting.set(id, {
+          request,
+          onProgress: watch?.onProgress,
+          resolve: (part) => (done(), resolve(part)),
+          reject: (error) => (done(), reject(error)),
+        });
+        signal?.addEventListener("abort", off);
         try {
           worker ??= start();
-          worker.postMessage({ id, bytes, deflection });
+          worker.postMessage(request);
         } catch (error) {
           waiting.delete(id);
+          done();
           reject(error instanceof Error ? error : new Error(String(error)));
         }
       });

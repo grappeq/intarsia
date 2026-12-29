@@ -5,7 +5,7 @@
 import { host, type Host } from "../agent/host";
 import { core } from "../core/client";
 import type { Face, FoundShape, PlacedModel, Project } from "../core/types";
-import type { GivenPart } from "../core/protocol";
+import type { CoreApi, CoreMethod, GivenPart } from "../core/protocol";
 import * as models from "../storage/db";
 import * as home from "../storage/home";
 import { bodyRange, rangeOf } from "./bodies";
@@ -17,6 +17,7 @@ import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { createGrooveLists } from "./grooves";
 import { createUnreachedNotes } from "./unreached";
+import { createShapesRun, type ShapesRun, type ShapesWatch } from "./shapesRun";
 import { createUndersideKeeper, facesAsked, projectForFaces, projectForReach, withFacesFound } from "./undersides";
 import { anglesAsked, createAngleKeeper, withAnglesFound } from "./angleShapes";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
@@ -60,7 +61,7 @@ home.nameModelsBy((fingerprint) => host()?.state().project.design?.models?.find(
 
 /** The part of a model: see `createParts`. A model the browser does not have is fetched from the place in use. */
 export const partOf = createParts(
-  readScaled((bytes, deflection) => reader.read(bytes, deflection)),
+  readScaled((bytes, deflection, watch) => reader.read(bytes, deflection, watch)),
   async (fingerprint) => (await home.models.get(fingerprint))?.bytes,
   keptParts,
   home.modelsWhere,
@@ -81,21 +82,32 @@ export const meshes = createOutlines<Float32Array>(
   (part, model) => withGiven((withPart) => core.call("modelMesh", partName(model), model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
+/** A question of a part's shapes: one of `run`, watched and able to be called off, where there is one. */
+function askShapes<M extends CoreMethod>(run: ShapesRun | undefined, method: M, args: (withPart: boolean) => Parameters<CoreApi[M]>): Promise<ReturnType<CoreApi[M]>> {
+  if (!run) return withGiven((withPart) => core.call(method, ...args(withPart)));
+  return run.call((tag, onProgress) =>
+    withGiven((withPart) => {
+      run.stopped();
+      return core.work(tag, onProgress, method, ...args(withPart));
+    }),
+  );
+}
+
 /** The core's shapes of a part and what it found that is no shape, placed as `model` says. */
-async function featuresNoted(part: ReadPart, model: PlacedModel): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesNoted", partName(model), model, bodyRange(part, model.body), sent(part, withPart)));
+async function featuresNoted(part: ReadPart, model: PlacedModel, run?: ShapesRun): Promise<Found> {
+  const found = await askShapes(run, "modelFeaturesNoted", (withPart) => [partName(model), model, bodyRange(part, model.body), sent(part, withPart)]);
   return withSetAside(found, part);
 }
 
 /** The core's shapes of a part seen from `face`, the face first underneath or an edge, placed as `model` says, for the material of `project`. */
-async function faceNoted(part: ReadPart, model: PlacedModel, project: Project, face: Face): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesOfFace", partName(model), model, bodyRange(part, model.body), projectForFaces(project), face, sent(part, withPart)));
+async function faceNoted(part: ReadPart, model: PlacedModel, project: Project, face: Face, run?: ShapesRun): Promise<Found> {
+  const found = await askShapes(run, "modelFeaturesOfFace", (withPart) => [partName(model), model, bodyRange(part, model.body), projectForFaces(project), face, sent(part, withPart)]);
   return withSetAside(found, part);
 }
 
 /** The core's shapes of a part seen with the bar on the 4th axis turned to `angle`, placed as `model` says, for the bar of `project`. */
-export async function angleNoted(part: ReadPart, model: PlacedModel, project: Project, angle: number): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesOfAngle", partName(model), model, bodyRange(part, model.body), projectForFaces(project), angle, sent(part, withPart)));
+export async function angleNoted(part: ReadPart, model: PlacedModel, project: Project, angle: number, run?: ShapesRun): Promise<Found> {
+  const found = await askShapes(run, "modelFeaturesOfAngle", (withPart) => [partName(model), model, bodyRange(part, model.body), projectForFaces(project), angle, sent(part, withPart)]);
   return withSetAside(found, part);
 }
 
@@ -107,21 +119,29 @@ export const shapesOfAngle = async (model: PlacedModel, project: Project, angle:
  * holds shapes of (the underside and the edges) and each slant angle of a bar on the axis, its shapes seen from there after those of the face first up. What a part's shapes are
  * written from.
  */
-async function featuresBoth(part: ReadPart, model: PlacedModel): Promise<Found> {
-  const top = await featuresNoted(part, model);
+async function featuresBoth(part: ReadPart, model: PlacedModel, watch?: ShapesWatch): Promise<Found> {
   const project = host()?.state().project;
   const faces = project?.design ? facesAsked(project) : [];
-  const found = await withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face)] as const) : [], project?.base.held === "axis");
   const angles = project?.design ? anglesAsked(project) : [];
-  return withAnglesFound(found, project ? angles.map((angle) => [angle, () => angleNoted(part, model, project, angle)] as const) : []);
+  const run = watch && createShapesRun(watch, 1 + faces.length + angles.length, (tag) => core.cancel(tag));
+  try {
+    const top = await featuresNoted(part, model, run);
+    const found = await withFacesFound(top, project ? faces.map((face) => [face, () => faceNoted(part, model, project, face, run)] as const) : [], project?.base.held === "axis");
+    const all = await withAnglesFound(found, project ? angles.map((angle) => [angle, () => angleNoted(part, model, project, angle, run)] as const) : []);
+    // A face or an angle that was called off is noted as one that could not be found: the whole is called off all the same.
+    run?.stopped();
+    return all;
+  } finally {
+    run?.end();
+  }
 }
 
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
 export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model), model));
 
 /** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's row in the layers. */
-export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<FoundShape[]> {
-  const found = await featuresBoth(part, model);
+export async function featuresOf(part: ReadPart, model: PlacedModel, watch?: ShapesWatch): Promise<FoundShape[]> {
+  const found = await featuresBoth(part, model, watch);
   featureNotes.put(model, found);
   return found.shapes;
 }
@@ -244,6 +264,6 @@ export function bringingTo(app: Host): Bringing {
     project: () => app.state().project,
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
     checks: (changed) => core.call("modelChecks", changed),
-    features: (part, placed) => featuresOf(part, placed),
+    features: (part, placed, watch) => featuresOf(part, placed, watch),
   };
 }

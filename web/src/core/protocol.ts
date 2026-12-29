@@ -260,9 +260,9 @@ export type CoreResponse =
  * "paths" its toolpaths are worked out, counted in levels (`done` of `total`) for a pocket down to the part, else with no count,
  * "write" it is written and read back,
  * "cut" a board is cut with it, counted in its moves. "fit": a plug is fitted
- * into its pocket.
+ * into its pocket. Of a part: "shapes" its shapes are being found, counted (`done` of `total`).
  */
-export type ProgressStage = "list" | "plug" | "build" | "ahead" | "step" | "paths" | "write" | "cut" | "fit";
+export type ProgressStage = "list" | "plug" | "build" | "ahead" | "step" | "paths" | "write" | "cut" | "fit" | "shapes";
 
 /** How far a call is: its stage and, for a stage that is counted, how many of its `total` parts are `done`. Both are 0 for one that is not. */
 export interface CoreProgress {

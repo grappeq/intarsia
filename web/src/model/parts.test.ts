@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { Cancelled } from "../core/calls";
 import { createParts, isPart, MissingModel, type PartCache } from "./parts";
-import type { ReadPart } from "./reader";
+import type { ReadPart, ReadWatch } from "./reader";
 
 const fp = (digit: string) => digit.repeat(64);
 const of = (digit: string, scale?: number) => ({ fingerprint: fp(digit), scale });
@@ -191,5 +192,94 @@ describe("a part kept from one visit to the next", () => {
     const w = parts({ [fp("a")]: bytesOf("abc") }, broken);
     expect((await w.partOf(of("a"))).size[0]).toBe(3);
     expect(w.reads.length).toBe(1);
+  });
+});
+
+/** Parts whose reads wait to be answered, with what each read was given to watch it by. */
+function waitingWorld() {
+  const reads: { watch: ReadWatch; answer: () => void }[] = [];
+  const partOf = createParts(
+    (bytes, _scale, watch) =>
+      new Promise((resolve, reject) => {
+        watch!.signal!.addEventListener("abort", () => reject(new Cancelled()));
+        reads.push({ watch: watch!, answer: () => resolve(partFrom(bytes)) });
+      }),
+    async () => undefined,
+  );
+  return { partOf, reads };
+}
+
+describe("a part's reading that is watched", () => {
+  it("that is called off fails as cancelled, and the same file brought again is read again", async () => {
+    const { partOf, reads } = waitingWorld();
+    const stop = new AbortController();
+    const first = partOf(of("a"), bytesOf("abc"), { signal: stop.signal });
+    stop.abort();
+    await expect(first).rejects.toBeInstanceOf(Cancelled);
+    expect(reads[0].watch.signal!.aborted).toBe(true);
+    const again = partOf(of("a"), bytesOf("abc"));
+    expect(reads.length).toBe(2);
+    reads[1].answer();
+    expect((await again).size[0]).toBe(3);
+  });
+
+  it("goes on for who else asked, and tells each of them how far it is", async () => {
+    const { partOf, reads } = waitingWorld();
+    const stop = new AbortController();
+    const told: number[] = [];
+    const late: number[] = [];
+    const first = partOf(of("a"), bytesOf("abc"), { signal: stop.signal, onProgress: (p) => told.push(p.done) });
+    reads[0].watch.onProgress!({ done: 1, total: 4 });
+    const second = partOf(of("a"), bytesOf("abc"), { onProgress: (p) => late.push(p.done) });
+    stop.abort();
+    await expect(first).rejects.toBeInstanceOf(Cancelled);
+    expect(reads[0].watch.signal!.aborted).toBe(false);
+    reads[0].watch.onProgress!({ done: 2, total: 4 });
+    reads[0].answer();
+    expect((await second).size[0]).toBe(3);
+    expect(reads.length).toBe(1);
+    expect(told).toEqual([1]);
+    expect(late).toEqual([1, 2]);
+  });
+
+  it("ends when all who asked have called it off", async () => {
+    const { partOf, reads } = waitingWorld();
+    const [a, b] = [new AbortController(), new AbortController()];
+    const first = partOf(of("a"), bytesOf("abc"), { signal: a.signal });
+    const second = partOf(of("a"), bytesOf("abc"), { signal: b.signal });
+    a.abort();
+    expect(reads[0].watch.signal!.aborted).toBe(false);
+    b.abort();
+    await expect(first).rejects.toBeInstanceOf(Cancelled);
+    await expect(second).rejects.toBeInstanceOf(Cancelled);
+    expect(reads[0].watch.signal!.aborted).toBe(true);
+  });
+
+  it("is not called off by one who calls off a part that is read already", async () => {
+    const { partOf, reads } = waitingWorld();
+    const first = partOf(of("a"), bytesOf("abc"));
+    reads[0].answer();
+    await first;
+    const stop = new AbortController();
+    expect((await partOf(of("a"), bytesOf("abc"), { signal: stop.signal })).size[0]).toBe(3);
+    stop.abort();
+    expect((await partOf(of("a"))).size[0]).toBe(3);
+    expect(reads.length).toBe(1);
+  });
+
+  it("is not begun when it was called off while the store was looked into", async () => {
+    let answered = 0;
+    let letGo = () => {};
+    const partOf = createParts(
+      async (bytes) => (answered++, partFrom(bytes)),
+      () => new Promise<Uint8Array>((go) => (letGo = () => go(bytesOf("abc")))),
+    );
+    const stop = new AbortController();
+    const reading = partOf(of("a"), undefined, { signal: stop.signal });
+    stop.abort();
+    letGo();
+    await expect(reading).rejects.toBeInstanceOf(Cancelled);
+    await Promise.resolve();
+    expect(answered).toBe(0);
   });
 });

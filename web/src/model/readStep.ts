@@ -140,8 +140,12 @@ export function facesOfBody(k: OcctKernel, solid: ShapeHandle, mesh: Mesh, first
  * Reads a STEP file's bytes into a part: its triangles in the file's own axes, body by body for a file with several, how large it
  * is, how many faces of each kind it has, and its faces. Fails for a file the reader cannot read, or that has no body with a
  * surface. Leaves the reader's shapes to whoever gave it the reader, to let go of.
+ *
+ * `onProgress` is told, face by face, how many of the faces to be meshed are done. Each face is then meshed by itself before its
+ * body is: the body's meshing takes the faces' triangles as they are, so the part is the same, and nearly all the time is spent
+ * where it can be told.
  */
-export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions): ReadPart {
+export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions, onProgress?: (done: number, total: number) => void): ReadPart {
   const shape = k.importStep(bytes);
   const bodies = k.subShapeCount(shape, "solid");
   const kinds: Record<string, number> = {};
@@ -152,9 +156,23 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
   // A file with several bodies is read body by body, so that one of them can be placed by itself. What of such a file is in no
   // body is then left out.
   const solids = bodies > 1 ? k.getSubShapes(shape, "solid") : [shape];
+  const fineness = { linearDeflection: options.deflection, angularDeflection: options.angle };
+  const toMesh = onProgress ? solids.map((solid) => k.getSubShapes(solid, "face")) : [];
+  const total = toMesh.reduce((sum, faces) => sum + faces.length, 0);
+  let done = 0;
   // A body the reader makes no triangle of is none that can be placed: it is left out, and not counted.
   const meshed = solids
-    .map((solid) => ({ solid, mesh: k.meshShape(solid, { linearDeflection: options.deflection, angularDeflection: options.angle }) }))
+    .map((solid, i) => {
+      for (const face of toMesh[i] ?? []) {
+        try {
+          k.meshShape(face, fineness);
+        } catch {
+          // Passed over: the call for the body decides what comes of the face.
+        }
+        onProgress!(++done, total);
+      }
+      return { solid, mesh: k.meshShape(solid, fineness) };
+    })
     .filter(({ mesh }) => mesh.indices.length >= 3);
   // Nine numbers a triangle, and the box round them all.
   const triangles = new Float32Array(meshed.reduce((sum, { mesh }) => sum + mesh.indices.length, 0) * 3);

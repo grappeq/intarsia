@@ -1090,6 +1090,8 @@ each round hole as a shape of its own, and its bevelled or rounded edges. The ou
 keeps the part's areas at flat heights, its **levels**: they are not shapes of their own,
 but a pocket can take them one by one. The shapes go
 with the part and cannot be changed one by one. **Add a part…**, under the **+** at the head of **Layers**, brings another STEP file.
+A file that takes longer to bring in shows a bar, its reading and then the finding of its shapes,
+with **Cancel**: nothing of it is then added.
 
 #### Placing a part
 

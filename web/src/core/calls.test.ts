@@ -187,3 +187,15 @@ describe("the pace of progress", () => {
     expect(pass(cut(12))).toBe(true);
   });
 });
+
+describe("the pace of a part's shapes", () => {
+  it("is that of a board's cutting: the start, and then one word each while", () => {
+    let now = 0;
+    const pass = createPace(() => now, 100);
+    const shapes = (done: number) => pass({ stage: "shapes", done, total: 9 });
+    expect(shapes(0)).toBe(true);
+    expect(shapes(1)).toBe(false);
+    now = 100;
+    expect(shapes(2)).toBe(true);
+  });
+});
