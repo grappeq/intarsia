@@ -6,6 +6,7 @@
 // but what it is given.
 
 import type { Mesh, OcctKernel, ShapeHandle, SurfaceData } from "occt-wasm";
+import { MOST_TRIANGLES, meshToFit } from "./meshToFit";
 import type { FaceKind, PartFace, ReadPart } from "./reader";
 
 /** The bound hash codes are taken under, the same for the faces of a mesh's groups and for a shape's faces and edges. */
@@ -144,8 +145,10 @@ export function facesOfBody(k: OcctKernel, solid: ShapeHandle, mesh: Mesh, first
  * `onProgress` is told, of a file with several bodies, how many of them are meshed; of a single body nothing can be told. Its
  * faces are never meshed one by one to have more to tell: a curved face meshed by itself divides its edges in another way than
  * its body does, and the part then has cracks where its faces meet.
+ *
+ * A body of more than `most` triangles is read at a coarser angle where that brings it within them (`meshToFit`).
  */
-export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions, onProgress?: (done: number, total: number) => void): ReadPart {
+export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions, onProgress?: (done: number, total: number) => void, most = MOST_TRIANGLES): ReadPart {
   const shape = k.importStep(bytes);
   const bodies = k.subShapeCount(shape, "solid");
   const kinds: Record<string, number> = {};
@@ -156,13 +159,12 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
   // A file with several bodies is read body by body, so that one of them can be placed by itself. What of such a file is in no
   // body is then left out.
   const solids = bodies > 1 ? k.getSubShapes(shape, "solid") : [shape];
-  const fineness = { linearDeflection: options.deflection, angularDeflection: options.angle };
   // A body the reader makes no triangle of is none that can be placed: it is left out, and not counted.
   const meshed = solids
     .map((solid, i) => {
-      const mesh = k.meshShape(solid, fineness);
+      const made = meshToFit(k, solid, options, most);
       if (solids.length > 1) onProgress?.(i + 1, solids.length);
-      return { solid, mesh };
+      return made;
     })
     .filter(({ mesh }) => mesh.indices.length >= 3);
   // Nine numbers a triangle, and the box round them all.
@@ -190,6 +192,8 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
       }
     }
   }
+  // Numbered as the bodies are that have triangles, which is how a placed model names one.
+  const coarser = meshed.flatMap(({ angle }, body) => (angle === undefined ? [] : [{ body, angle }]));
   if (triangles.length === 0) throw new Error("the file has no body with a surface in it");
   return {
     triangles,
@@ -197,6 +201,7 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
     bodies: bodies > 1 ? starts.length : bodies,
     kinds,
     ...(starts.length > 1 ? { starts } : {}),
+    ...(coarser.length > 0 ? { coarser } : {}),
     ...(facesFit ? { faces } : { facesSetAside: true }),
   };
 }

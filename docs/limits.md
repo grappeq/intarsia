@@ -226,3 +226,6 @@ Looked at, and left for the reason given. None is waiting to be built.
   material that a step left out would have cut away, and nothing says so: the step was
   checked as if the steps above it had been cut. Only below a step that turns the bar is
   it said.
+- W? **A part with very many triangles.** A step takes at most 1,000,000. A body with more is
+  read again with a coarser angle, as near its true surface as before; one still over at the
+  coarsest, 0.2 rad, is refused. So are several bodies that fit alone and not together.

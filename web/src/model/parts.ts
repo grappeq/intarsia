@@ -29,6 +29,14 @@ export interface PartCache {
   put(of: PartOf, part: ReadPart): Promise<unknown>;
 }
 
+/** True for what a part's `coarser` can be: bodies the part has, each with its angle. */
+function areCoarser(value: unknown, bodies: number): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((one) => !!one && Number.isInteger(one.body) && one.body >= 0 && one.body < bodies && Number.isFinite(one.angle) && one.angle > 0)
+  );
+}
+
 /** True for what a part is: numbers by nines, a size, and faces that fit them where it has faces. What was kept by a version that held parts otherwise is not one. */
 export function isPart(value: unknown): value is ReadPart {
   const part = value as Partial<ReadPart> | null | undefined;
@@ -44,6 +52,7 @@ export function isPart(value: unknown): value is ReadPart {
     typeof part.kinds === "object" &&
     part.kinds !== null &&
     (part.starts === undefined || areStarts(part.starts, part.triangles.length / 9)) &&
+    (part.coarser === undefined || areCoarser(part.coarser, part.starts?.length ?? 1)) &&
     // A part read before the reader gave faces has none, and is one all the same.
     (part.faces === undefined || areFaces(part.faces, part.triangles.length / 9, part.starts))
   );

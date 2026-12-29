@@ -40,12 +40,12 @@ describe("what a read part is kept under", () => {
   });
 });
 
-describe("what a read part is kept under, now that it has faces", () => {
-  it("is not what a part kept before faces was kept under, so that such a part is read once more", () => {
-    expect(PART_MADE).toBe(3);
-    expect(partKey(of("a")).endsWith("|3")).toBe(true);
+describe("what a read part is kept under, now that a dense body is read coarser", () => {
+  it("is not what a part kept before was kept under, so that such a part is read once more", () => {
+    expect(PART_MADE).toBe(4);
+    expect(partKey(of("a")).endsWith("|4")).toBe(true);
     // As it was kept before: the same but for how the app makes a part.
-    const before = `${fp("a")}|occt-wasm@${pkg.dependencies["occt-wasm"]}|${DEFLECTION}|${ANGLE}|2`;
+    const before = `${fp("a")}|occt-wasm@${pkg.dependencies["occt-wasm"]}|${DEFLECTION}|${ANGLE}|3`;
     expect(partKey(of("a"))).not.toBe(before);
   });
 });

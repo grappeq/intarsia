@@ -18,6 +18,11 @@ export interface ReadPart {
    * in the file's order. Missing for a file with one body or none, whose triangles are of all of it.
    */
   starts?: number[];
+  /**
+   * The bodies with too many triangles to be cut, which were read with the surface let turn further from one triangle to the next,
+   * radians (meshToFit.ts), `body` counted as a placed model's is. Missing where none was.
+   */
+  coarser?: { body: number; angle: number }[];
   /** How many faces of each kind: plane, cylinder, cone and so on. */
   kinds: Record<string, number>;
   /**
