@@ -7,12 +7,12 @@ import { along, grooveLines, grooveRow, groovesWords, NO_GROOVE_HERE, withAllGro
 import { RANGES } from "../model/turningPanel";
 import { useGrooveLists } from "../model/useGrooveLists";
 import { grooveChoice, useGrooveChoice, useGroovePointed } from "../state/grooveChoice";
-import { pickAsk, usePickAsked } from "../state/pickAsk";
 import { fmt } from "../state/model";
 import { useApp } from "../state/store";
 import { formatMinutes } from "./fileStatus";
 import { HelpTip, Tip } from "./HelpTip";
 import { NumberField } from "./NumberField";
+import { ShowIn3d, useAsked3d } from "./pickedIn3d";
 import "./grooveFields.css";
 
 type Change = (change: Partial<GroovesStep>) => void;
@@ -23,23 +23,10 @@ export function GrooveFields({ task, onChange }: { task: GroovesStep; onChange: 
   const answer = useGrooveLists(project, model ? [model] : []);
   const said = model && answer.of(model);
   const list = said && "list" in said ? said.list : null;
-  const asking = usePickAsked(activeStepId);
   const lit = useGroovePointed() === "groove";
   const row = list && grooveRow(list, task.picked);
-  // An open step turns the view 3D: the flat drawing shows no groove. Leaving the panel, or Escape, asks for the view no more.
-  useEffect(() => {
-    if (activeStepId !== null) pickAsk.ask(activeStepId);
-    return () => {
-      pickAsk.stop();
-      grooveChoice.point(null);
-    };
-  }, [activeStepId]);
-  useEffect(() => {
-    if (!asking) return;
-    const away = (e: KeyboardEvent) => e.key === "Escape" && pickAsk.stop();
-    window.addEventListener("keydown", away);
-    return () => window.removeEventListener("keydown", away);
-  }, [asking]);
+  useAsked3d(activeStepId);
+  useEffect(() => () => grooveChoice.point(null), [activeStepId]);
   return (
     <div className="field">
       <span className="field-label">Grooves</span>
@@ -79,11 +66,7 @@ export function GrooveFields({ task, onChange }: { task: GroovesStep; onChange: 
         </p>
       ))}
       {model && !said && <p className="hint">Looking for grooves…</p>}
-      <div className="turning-picks">
-        <button type="button" aria-pressed={asking} disabled={!list || activeStepId === null} onClick={() => (asking ? pickAsk.stop() : pickAsk.ask(activeStepId!))}>
-          Pick grooves in 3D ◎
-        </button>
-      </div>
+      <ShowIn3d stepId={activeStepId} />
     </div>
   );
 }
