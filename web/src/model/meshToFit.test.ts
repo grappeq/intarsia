@@ -169,6 +169,14 @@ describe("the most triangles", () => {
   });
 });
 
+describe("what the page calls upright", () => {
+  it("is what the core calls so", () => {
+    const [page, core] = ["./meshToFit.ts", "../../../crates/inlay-core/src/model.rs"].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
+    const said = Number(core.match(/^const UPRIGHT: f64 = ([\de.-]+);/m)![1]);
+    expect(Number(page.match(/^const UPRIGHT = ([\de.-]+);/m)![1])).toBe(said);
+  });
+});
+
 describe("the real reader on a filleted block", () => {
   /** The edges of a mesh that one triangle only has, corners at one point taken as one. */
   function open(triangles: Float32Array): number {

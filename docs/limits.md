@@ -230,4 +230,5 @@ Looked at, and left for the reason given. None is waiting to be built.
   read again with a coarser angle, as near its true surface as before; one still over at the
   coarsest, 0.2 rad, is refused. So are several bodies that fit alone and not together.
   So is a body that would fit lying on another side, its upright triangles not counted there:
-  it is left as it is, for a project that has it so.
+  it is left as it is, for a project that has it so. One that fits only tilted off the file's
+  axes is read coarser all the same: how it is placed is not known when it is read.
