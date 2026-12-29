@@ -678,6 +678,14 @@ input[aria-invalid="true"] {
   font-size: 12px;
   color: var(--muted);
 }
+/* The side and angle of a slant, above the view's caption. */
+.parts-3d-side {
+  display: block;
+  color: var(--text);
+}
+.parts-3d-side.warn {
+  color: var(--warn);
+}
 .canvas-zoom {
   z-index: 1;
 }

@@ -35,6 +35,7 @@ import { createAngleCalls } from "../core/angleCalls";
 import type { Design, PlacedModel, Project, SeenAtAngle, Step, StepSide, Tool } from "../core/types";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject, newStepOn } from "../state/model";
 import { sidesQuestion } from "../state/sidesAsked";
+import { viewChoice } from "../state/solidView";
 import { stepWhereBy } from "../state/stepWhere";
 import { createAngleKeeper } from "./angleShapes";
 import { blockPart } from "./edgeMesh";
@@ -104,6 +105,8 @@ describe.skipIf(!built)("the depths said of a level on a 60 by 40 bar turned to 
   const draw = ({ project, sides, step }: Awaited<ReturnType<typeof made>>, said = sides) => {
     seen.sides = said;
     seen.app = { project, activeStepId: step.id };
+    // The flat page was asked for: at a slant 3D is what opens.
+    viewChoice.set(project.id, { pick: false });
     try {
       return renderToStaticMarkup(<DesignCanvas design={project.design!} narrow={[]} cuttable={[]} />);
     } finally {

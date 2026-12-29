@@ -43,6 +43,12 @@ export function shapeOnPage(region: DesignRegion, depth: number): { d: string; l
   return { d: pagePath([region.outer, ...region.holes], depth), line: false };
 }
 
+/** The page's shapes in the order they are drawn: the largest first, so that a shape inside another is on top and takes the click. */
+export function orderedOnPage(shapes: readonly DesignRegion[]) {
+  const outlines = new Map(shapes.filter((r) => r.feature?.kind === "outline" && !r.feature.lost).map((r) => [r.feature!.model, ringArea(r.outer)]));
+  return drawOrder(shapes.map((region) => ({ region, depth: 0, area: drawnArea(ringArea(region.outer), region.feature, outlines), part: region.feature?.model, feature: region.feature })));
+}
+
 /** The page of an edge, or with `slant` that of the bar turned so: its size the core's, none until it has said it. */
 export function EdgePage({ design, face, slant }: { design: Design; face: Face; slant?: { angle: number; size: [number, number, number] | null } }) {
   const { project, selection, selectedLevels, activeStepId, hovered, lists } = useApp();
@@ -64,10 +70,7 @@ export function EdgePage({ design, face, slant }: { design: Design; face: Face; 
   // A part's levels are picked one by one with nothing open or a Pocket, the one step that takes them, as in the drawing.
   const levelsShown = !active || active.task.type === "pocket";
   // Largest first, so that a shape inside another is on top; an outline's levels go over it and under what lies on it.
-  const ordered = useMemo(() => {
-    const outlines = new Map(shapes.filter((r) => r.feature?.kind === "outline" && !r.feature.lost).map((r) => [r.feature!.model, ringArea(r.outer)]));
-    return drawOrder(shapes.map((region) => ({ region, depth: 0, area: drawnArea(ringArea(region.outer), region.feature, outlines), part: region.feature?.model, feature: region.feature })));
-  }, [shapes]);
+  const ordered = useMemo(() => orderedOnPage(shapes), [shapes]);
   const ink = inkOn(stock, INK_DARK, INK_LIGHT);
   const name = slant ? `The page of the bar turned to ${slant.angle}°` : pageName(face, bar !== undefined).replace(/^t/, "T");
   if (!page) return <div className="edge-page"><p className="edge-page-size muted">The bar's size at {slant!.angle}° is being worked out.</p></div>;

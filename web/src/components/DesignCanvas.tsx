@@ -310,7 +310,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
   const drawnStep = drawnStepOpen(project.steps.find((j) => j.id === activeStepId), design);
   const [stepSolid, setStepSolid] = useState<{ id: string; on: boolean } | null>(null);
-  // A side with an edge up is picked in 3D too; its flat page stands in place of the drawing where that was chosen.
+  // A side with an edge up, or with the bar at a slant, is picked in 3D too; its flat page stands in place of the drawing where that was chosen.
   // While a turn is open the view is the 3D one where there are parts, edge up or not, so that the material is seen turning; 3D is the default.
   const [turnSolid, setTurnSolid] = useState<{ id: string; on: boolean } | null>(null);
   const edgePicked = !arranging && hasModels && (pickedAngle !== undefined || isEdgeFace(pickedView.face));
@@ -318,8 +318,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const bringing = useBringAsked(activeStepId);
   // So are the faces of a lathe profile and grooves, while their panel is open.
   const askingFaces = usePickAsked(activeStepId) && !arranging;
-  // The 3D view does not show a slant yet: it would show the bar as it first lay, so it is not offered there.
-  const solid = askingFaces ? true : turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked && pickedAngle !== undefined ? false : solidShown({ arranging, hasModels, isBar, choice: brought ? { ...choice, edit: false } : choice, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined, placing: placing !== null });
+  const solid = askingFaces ? true : turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : solidShown({ arranging, hasModels, isBar, choice: brought ? { ...choice, edit: false } : choice, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined, placing: placing !== null });
   const onEdgePage = edgePicked && !solid;
   const solid3d = solid && solidOffered({ arranging, hasModels, isBar });
   const reach = useReach(!solid3d && !onEdgePage);
@@ -1243,9 +1242,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         {solidOffered({ arranging, hasModels, isBar }) && (
           <button
             aria-pressed={solid}
-            disabled={edgePicked && pickedAngle !== undefined && !turnOpen}
             onClick={() => setSolid(!solid)}
-            title={edgePicked && pickedAngle !== undefined && !turnOpen ? "3D does not show a slant yet" : hasModels ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}
+            title={hasModels ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}
           >
             3D
           </button>

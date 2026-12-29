@@ -32,6 +32,8 @@ import { sidesNow } from "../model/sidesNow";
 import { slantRotation } from "../model/slant";
 import { angleKey, partsAtAngle, pointAtAngle } from "../model/slantLying";
 import { slantSizeOfSide } from "../model/slantThickness";
+import { slantAt } from "../model/edgeView";
+import { angleNews, angleWhy } from "../model/angleShapes";
 import { useSidesOf } from "../state/useStepSides";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
 import { cameraPlan, copyCamera, directionOf, fittedToBox, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
@@ -164,6 +166,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const waiting = angle !== undefined && !slantSize;
   const [width, depth, thickness] = slantSize ?? sizeLying(lay ?? FIRST_LIE, stock);
   const marked = useUnreachedMark(project.id);
+  useSyncExternalStore(angleNews.subscribe, angleNews.version);
   // A bar on the 4th axis: the chucks and the tailstock, as the view of the stock draws them; the same sizes give the same object.
   const held = useMaterialHeldOf(project);
   const jaws = useJawsOnBar(project)?.now;
@@ -1004,10 +1007,23 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   });
 
   const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
+  // At a slant no face is up, so the foot says which side is shown and at what angle, on a line of its own.
+  const at = angle !== undefined && !waiting ? slantAt(pick.side, angle) : null;
+  // Why a part has no shapes of the angle, as its page says it: without it a click would only say the face is on nothing.
+  const why = at ? models.map((model) => angleWhy(project, model.id, angle!)).filter((line): line is string => line !== null) : [];
+  const words = (at || note) && (
+    <p className="parts-3d-note">
+      {why.map((line) => (
+        <span key={line} className="parts-3d-side warn">{line}</span>
+      ))}
+      {at && <span className="parts-3d-side">{at}</span>}
+      {note}
+    </p>
+  );
   return (
     <>
       <div className="parts-3d" ref={host} role="img" aria-label={models.length > 0 ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}>
-        {note && !clearances.offered && <p className="parts-3d-note">{note}</p>}
+        {!clearances.offered && words}
         <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
         {faceMenu && <FaceMenu at={faceMenu} close={closeFaceMenu} />}
       </div>
@@ -1015,7 +1031,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         // One column, so that the caption is never under the switch.
         <div className="parts-3d-foot">
           <ClearancesBar shown={clearances} className="parts-3d-clear" />
-          {note && <p className="parts-3d-note">{note}</p>}
+          {words}
         </div>
       )}
     </>

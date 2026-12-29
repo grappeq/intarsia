@@ -1976,6 +1976,9 @@ an inlay and locating holes are cut with the material on the bed.
   the panel says so under it. Where the facing then cuts into a part, the step warns of it.
 - The part's shapes of that angle are written by themselves, and written again when the part, the
   bar or the material's size changes.
+- While shapes are picked for such a side, **3D** shows the part and the bar turned to the angle,
+  and a face is clicked there as a shape is on the page of that angle. The foot of the view says the
+  side and the angle. The **3D** button shows the page in its place.
 - Headings and a step's file say how large the bar is as it lies. **Look from** offers each angle
   that was cut. The material may be shown a little fuller than it is, and the view says how much.
 - In the stock view from above, the front and back faces of a rectangular bar show what was cut

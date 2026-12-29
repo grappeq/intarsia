@@ -87,6 +87,14 @@ export function blockPart(w: number, d: number, h: number, pockets: Pockets): { 
     [pockets.right, d, h, (u, v, n) => [w + n, u, v]],
     [pockets.left, d, h, (u, v, n) => [-n, d - u, v]],
   ];
+  return builtPart(faces);
+}
+
+/** One face of a part to be built: what is in it, its size, and where a point of it (u, v) and the way out of it (n) lie in the part. */
+export type BuiltFace = [Pocket | Round | undefined, number, number, (u: number, v: number, n: number) => [number, number, number]];
+
+/** The triangles and faces of a part made of flat rectangles, each put in its place by a turn: see `blockPart`. */
+export function builtPart(faces: readonly BuiltFace[]): { mesh: Float32Array; faces: BlockFace[] } {
   const tris: Tri[] = [];
   const said: BlockFace[] = [];
   for (const [pocket, a, b, place] of faces) {
