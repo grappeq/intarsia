@@ -17,7 +17,7 @@ import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { lieKey, pointLying, regionsLying, shownLying, tagLying } from "../model/lying";
 import { FIRST_LIE, sizeLying } from "../model/lie";
-import { axisCaption, boxDistance, boxWith, fitBox, slantDrawn } from "../model/axisView";
+import { axisCaption, boxDistance, boxWith, fitBox } from "../model/axisView";
 import { barHolding, plainRoundBar } from "../model/barHolding";
 import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { useJawsOnBar } from "../state/useJawsOnBar";
@@ -30,7 +30,7 @@ import { usePickView } from "../state/pickingNow";
 import { shownBy } from "../model/pickingFace";
 import { sidesNow } from "../model/sidesNow";
 import { slantRotation } from "../model/slant";
-import { angleKey, partsAtAngle, pointAtAngle } from "../model/slantLying";
+import { angleKey, partsAtAngle, pointAtAngle, sizeAtAngle } from "../model/slantLying";
 import { slantSizeOfSide } from "../model/slantThickness";
 import { slantAt } from "../model/edgeView";
 import { angleNews, angleWhy } from "../model/angleShapes";
@@ -40,7 +40,7 @@ import { cameraPlan, copyCamera, directionOf, fittedToBox, keepAt, shiftedCamera
 import { partName } from "../model/scaledPart";
 import { useUnreachedMark } from "../state/unreachedMark";
 import { chucksView } from "../state/chucksView";
-import { firstDirection, type Vec3 } from "../state/bringUp";
+import { faceRunAt, firstDirection, flatDirection, pressedFace, type FacePress, type Vec3 } from "../state/bringUp";
 import { FaceMenu, type FaceMenuAt } from "./FaceMenu";
 import { bringsUp } from "../state/bringUp";
 import { bringAsk } from "../state/bringAsk";
@@ -103,9 +103,9 @@ interface Live {
   marked: { model: number; face?: number } | null;
   /** Opens "Bring this face up" at a place in the window, for a face looking out as `normal` in the view. */
   askFace: (x: number, y: number, normal: Vec3) => void;
-  /** Whether the open turn on the 4th axis waits for a face, and the face clicked, looking out as `normal` in the view. */
+  /** Whether a turn on the 4th axis is open and asks for faces, and where the face of a triangle, looking out as `normal` in the view, looks in the material as it first lay. */
   bringing: () => boolean;
-  bringFace: (normal: Vec3) => void;
+  faceDirection: (part: number, triangle: number, normal: Vec3) => Vec3;
   /** What is picked on the parts now, but for their shapes: a triangle is asked of it first. */
   picking: PartPicking | null;
 }
@@ -162,7 +162,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   // At a slant the size is the one the core says for the side, and nothing is drawn until it has.
   const [first0, first1, first2] = stock;
   const sides = useSidesOf(project);
-  const slantSize = angle === undefined ? null : slantSizeOfSide(sidesNow(sides, project.steps), pick.side);
+  // An open turn may have no side yet, or one of the angle before: its size is worked out here.
+  const slantSize = angle === undefined ? null : turnOpen ? sizeAtAngle(angle, stock, project.base.bar === "round") : slantSizeOfSide(sidesNow(sides, project.steps), pick.side);
   const waiting = angle !== undefined && !slantSize;
   const [width, depth, thickness] = slantSize ?? sizeLying(lay ?? FIRST_LIE, stock);
   const marked = useUnreachedMark(project.id);
@@ -194,6 +195,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   }, [tags, face, lie, marked, arranging, first0, first1, first2, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
   const picking = usePartPicking(project, active, models, arranging);
   const tip = useRef<HTMLDivElement>(null);
+  // Kept over the scenes: a press may have the view made anew before the release (`pressedFace`).
+  const facePress = useRef<FacePress | null>(null);
   const view = useRef<Scene | null>(null);
   // The menu a right click or a long press on a face of a part opens: "Bring this face up".
   const [faceMenu, setFaceMenu] = useState<FaceMenuAt | null>(null);
@@ -244,9 +247,15 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     model: (id) => models.find((one) => one.id === id),
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
     askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(turnedBy, normal) }),
-    // While the open turn asks for a face to bring up: the face clicked goes to it, as a direction of the material as it first lay.
+    // While a turn is open it asks for faces to bring up: a face clicked goes to it, as a direction of the material as it first lay.
     bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
-    bringFace: (normal) => bringAsk.take(firstDirection(turnedBy, normal)),
+    faceDirection: (part, triangle, normal) => {
+      const near = firstDirection(turnedBy, normal);
+      // A flat face says one direction, whichever of its triangles is clicked.
+      const face = faceRunAt(live.current.facesOf(part)?.faces, triangle);
+      const mesh = laid.find((one) => one.id === part);
+      return face?.kind === "plane" && mesh ? flatDirection(mesh.triangles, face, near) : near;
+    },
     picking,
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what a mode works on, is
@@ -332,6 +341,20 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // What is under the pointer of what is picked (`picking`), by its part.
     let hot: { part: number; pick: number } | null = null;
+    // The face under the pointer while a turn asks for one.
+    let hotFace: { part: number; first: number; count: number } | null = null;
+    const lightFace = (part: number | null, triangle: number) => {
+      const found = part === null ? null : faceRunAt(live.current.facesOf(part)?.faces, triangle);
+      const next = found && part !== null ? { part, first: found.first, count: found.count } : null;
+      if (next?.part === hotFace?.part && next?.first === hotFace?.first) return;
+      const before = hotFace?.part;
+      hotFace = next;
+      for (const id of new Set([before, next?.part])) {
+        const mesh = id === undefined ? undefined : partMeshes.get(id);
+        if (mesh) paint(id!, mesh);
+      }
+      render();
+    };
     /** Each triangle of a part lit as it is to be: all of it while it is selected in Edit; while picking, what is picked and pointed at. */
     const paint = (id: number, mesh: THREE.Mesh) => {
       const now = live.current;
@@ -378,6 +401,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       // A face that no side reaches, asked to be shown, is lit as pointed at.
       const face = !now.editing && now.marked?.model === id && now.marked.face !== undefined ? now.facesOf(id)?.faces?.[now.marked.face] : undefined;
       if (face) want.fill(2, face.first, face.first + face.count);
+      if (hotFace?.part === id) want.fill(2, hotFace.first, hotFace.first + hotFace.count);
       const attribute = mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
       const out = attribute.array as Float32Array;
       const again = state.colours !== colours;
@@ -669,15 +693,18 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const out = hit?.face ? hit.face.normal.clone().multiplyScalar(hit.face.normal.dot(raycaster.ray.direction) > 0 ? -1 : 1) : undefined;
       return { part, triangle: hit?.faceIndex ?? -1, far: hit?.distance, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}), ...(out ? { normal: [out.x, out.y, out.z] as Vec3 } : {}) };
     };
+    // Whether a chuck, a jaw or the tailstock is drawn in front of where `look` hit: asked right after it, as `under` is.
+    const behindHolding = (far: number | undefined): boolean => {
+      if (!holding || far === undefined) return false;
+      const inFront = raycaster.intersectObject(holding.holding, true).find((one) => (one.object as THREE.Mesh).isMesh);
+      return holdingInFront(holding.holding.visible, inFront?.distance, far);
+    };
     // What the pointer is on of what is picked: something of it or a reason, "shapes" where the triangle is left to them, or nothing.
     // A chuck, a jaw or the tailstock drawn in front of the part takes the pointer: then it is nothing, as off the part. Asked right
     // after `look`, which leaves `raycaster` where the pointer is.
     const under = (picking: PartPicking, { part, triangle, far }: ReturnType<typeof look>): PickHit | "shapes" | null => {
       const hit = part === null ? null : picking.hit(part, triangle);
-      if (holding && far !== undefined) {
-        const inFront = raycaster.intersectObject(holding.holding, true).find((one) => (one.object as THREE.Mesh).isMesh);
-        if (holdingInFront(holding.holding.visible, inFront?.distance, far)) return picking.through && !hit ? "shapes" : null;
-      }
+      if (behindHolding(far)) return picking.through && !hit ? "shapes" : null;
       return hit ?? (picking.through ? "shapes" : null);
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
@@ -706,11 +733,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         }
       }
       light(null);
+      const facing = now.bringing() && part !== null && !behindHolding(seen.far) ? part : null;
+      lightFace(facing, triangle);
       // While shapes are picked: what the face under the pointer is picked as, or why it is none.
       const aim = !now.editing && !now.bringing() && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
       if (!now.editing) point(aim && "target" in aim ? aim.target : null);
       canvas.style.cursor = now.bringing()
-        ? part !== null
+        ? facing !== null
           ? "crosshair"
           : ""
         : part !== null && now.editing && now.pickable(part)
@@ -754,6 +783,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       cancelAnimationFrame(moveFrame);
       point(null);
       light(null);
+      lightFace(null, -1);
       renderer.domElement.style.cursor = "";
       if (tip.current) tip.current.hidden = true;
       render();
@@ -782,6 +812,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     const onDown = (e: PointerEvent) => {
       press.down(e.pointerId, e.clientX, e.clientY, e.button);
+      facePress.current = null;
+      if (live.current.bringing() && e.button === 0 && e.isPrimary) {
+        const seen = look(e);
+        if (seen.part !== null && seen.normal && !behindHolding(seen.far)) facePress.current = { id: e.pointerId, x: e.clientX, y: e.clientY, direction: live.current.faceDirection(seen.part, seen.triangle, seen.normal) };
+      }
       held = false;
       letGo();
       if (e.pointerType !== "mouse") {
@@ -798,19 +833,22 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const onUp = (e: PointerEvent) => {
       letGo();
       const ended = press.up(e.pointerId, e.clientX, e.clientY);
+      const aimed = pressedFace(facePress.current, e.pointerId, e.clientX, e.clientY);
+      facePress.current = null;
       // A press that opened the menu is not a click on the face.
       if (held) {
         held = false;
         return;
       }
+      // While a turn is open: the face pressed sets its angle, though the view may have been made anew since. A drag sets nothing.
+      if (live.current.bringing()) {
+        if (aimed) bringAsk.take(aimed);
+        return;
+      }
       // A click while a mode picks something, such as a face to sit on, is the mode's.
       if (!ended || tookClick(e) || spins.some((spin) => spin.picking())) return;
       const seen = look(e);
-      const { part, triangle, at, reach, normal } = seen;
-      if (live.current.bringing()) {
-        if (!ended.moved && part !== null && normal) live.current.bringFace(normal);
-        return;
-      }
+      const { part, triangle, at, reach } = seen;
       const now = live.current;
       if (now.picking) {
         const found = under(now.picking, seen);
@@ -1006,11 +1044,12 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
   });
 
-  const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
+  const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : shownNote(models.length, showable, reading) || (axis ? axisCaption(axis) : null);
   // At a slant no face is up, so the foot says which side is shown and at what angle, on a line of its own.
   const at = angle !== undefined && !waiting ? slantAt(pick.side, angle) : null;
   // Why a part has no shapes of the angle, as its page says it: without it a click would only say the face is on nothing.
-  const why = at ? models.map((model) => angleWhy(project, model.id, angle!)).filter((line): line is string => line !== null) : [];
+  // Not while a turn is open, when a click sets the angle and picks no shape.
+  const why = at && !turnOpen ? models.map((model) => angleWhy(project, model.id, angle!)).filter((line): line is string => line !== null) : [];
   const words = (at || note) && (
     <p className="parts-3d-note">
       {why.map((line) => (

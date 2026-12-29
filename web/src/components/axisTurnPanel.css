@@ -64,7 +64,7 @@ button.chip.axis-angle[aria-pressed="true"] {
   color: var(--accent-text);
 }
 
-/* The angle typed beside the four quarters; and the button that asks for a face in 3D. */
+/* The angle typed beside the four quarters; and 3D offered again where it was switched off. */
 .axis-turn-to {
   display: flex;
   flex-wrap: wrap;
@@ -76,7 +76,6 @@ button.chip.axis-angle[aria-pressed="true"] {
   flex: 0 1 7rem;
 }
 
-.axis-bring[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+.axis-show {
+  justify-self: start;
 }

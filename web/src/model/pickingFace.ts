@@ -19,7 +19,7 @@ export interface PickView {
   lie: Rot | null;
   /** Set while a turn step is open: the lie is that turn's, worked out from the steps, and the view is of the material as it lies after it. */
   turn?: true;
-  /** Set on a side of a bar on the axis at a slant: no face is up, and the shapes are those of this angle (`shownBy`). `face` is then not to be read. */
+  /** Set on a side of a bar on the axis at a slant, and while a turn to one is open: no face is up, and the shapes are those of this angle (`shownBy`). `face` is then not to be read. */
   angle?: number;
 }
 
@@ -55,8 +55,11 @@ export function switchSides(sides: readonly StepSide[]): number[] {
  * is the one that lie has up, an edge included.
  */
 export function turnView(sides: readonly StepSide[], steps: readonly Step[], step: Step & { task: TurnStep }): PickView {
-  const lie = lieWouldBe(lieBefore(steps, step.id), step);
   const side = sides.find((one) => one.stepId === step.id)?.side ?? 1;
+  // At a slant of a bar on the axis there is no lie: the angle is said, as on a side at a slant.
+  const to = step.task.to;
+  if (to !== undefined && isSlantAngle(to)) return { side, face: "top", lie: null, turn: true, angle: coreAngle(to) };
+  const lie = lieWouldBe(lieBefore(steps, step.id), step);
   return { side, face: upOf(lie), lie: isFirstLie(lie) ? null : lie, turn: true };
 }
 

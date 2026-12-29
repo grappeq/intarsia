@@ -2,12 +2,13 @@
 // brings a face of a part up; and the facts. The machine
 // makes the turn inside a file, so there are no moves to a hand. A turn to where the bar lies already says so in the core's words.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { Step, TurnStep } from "../core/types";
 import { coreAngle, isSlantAngle, saidOfStep } from "../model/slant";
 import { turnTo } from "../state/axis";
-import { bringAsk, bringToAngle, useBringAsked, type Vec3 } from "../state/bringAsk";
+import { bringAsk, faceClicks } from "../state/bringAsk";
+import { turnSolidChoice, useTurnSolidShown, viewChoice } from "../state/solidView";
 import { QUARTER_ANGLES, barAngle, lieOfAngle } from "../state/axisTurn";
 import { axisFacts, sectionOf, sideOfTurn, SECTION, TURN_TO, TURN_TO_UNUSABLE, type SectionSizes } from "../state/axisTurnPanel";
 import { withSuppressed, withoutStep } from "../state/model";
@@ -89,8 +90,10 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
   const [unusable, setUnusable] = useState<number | null>(null);
   // The field is made anew after a typed angle, so that one the core keeps as another number (359.9999 is 0) shows as it is kept.
   const [typed, setTyped] = useState(0);
+  const clicks = useRef<ReturnType<typeof faceClicks> | null>(null);
   const turn = (angle: number): string | null => {
-    bringAsk.stop();
+    // An angle typed or chosen is newer than any face still being asked about.
+    clicks.current?.drop();
     setWarned(null);
     setUnusable(null);
     const no = edit((p) => turnTo(p, step.id, angle));
@@ -99,25 +102,36 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
   };
   // A face no turn brings up: the core's line, kept for as long as the angle it left stands.
   const [warned, setWarned] = useState<{ text: string; at: number } | null>(null);
-  const bringing = useBringAsked(step.id);
-  const pickFace = () => {
-    if (bringing) return bringAsk.stop();
-    setRefused(null);
-    setWarned(null);
-    bringAsk.ask(step.id, async (direction: Vec3) => {
-      const answer = await bringToAngle(project.steps, step.id, direction, (angle, way) => core.call("angleBringingUp", angle, way));
-      if ("warn" in answer) setWarned({ text: answer.warn, at: to });
-      else turn(answer.angle);
-    });
-  };
-  // Leaving the panel, or Escape, asks for no face any more.
-  useEffect(() => bringAsk.stop, []);
+  // While the panel is open every face clicked in 3D sets the angle, with nothing to press first. The project and the angle are read
+  // as they are at the click, not as they were when the panel opened.
+  const current = useRef({ steps: project.steps, to, turn });
+  current.current = { steps: project.steps, to, turn };
   useEffect(() => {
-    if (!bringing) return;
-    const away = (e: KeyboardEvent) => e.key === "Escape" && bringAsk.stop();
-    window.addEventListener("keydown", away);
-    return () => window.removeEventListener("keydown", away);
-  }, [bringing]);
+    const mine = faceClicks(
+      step.id,
+      () => current.current.steps,
+      (angle, way) => core.call("angleBringingUp", angle, way),
+      (answer) => {
+        setRefused(null);
+        setWarned(null);
+        if ("warn" in answer) setWarned({ text: answer.warn, at: current.current.to });
+        else current.current.turn(answer.angle);
+      },
+    );
+    clicks.current = mine;
+    bringAsk.ask(step.id, mine.take);
+    return () => {
+      mine.drop();
+      bringAsk.stop();
+    };
+  }, [step.id]);
+  const hasModels = (design?.models?.length ?? 0) > 0;
+  const shows3d = useTurnSolidShown(step.id, hasModels);
+  const showIn3d = () => {
+    turnSolidChoice.set(step.id, true);
+    // As the view's own switch does: 3D stays when the step is left.
+    viewChoice.set(project.id, { pick: true });
+  };
 
   const back = () => dispatch({ type: "setActiveStep", id: null });
   const remove = () => {
@@ -183,12 +197,16 @@ export function AxisTurnPanel({ step }: { step: Step & { task: TurnStep & { to: 
               </div>
             </div>
           </div>
-          {(design?.models?.length ?? 0) > 0 && (
+          {hasModels && (
             <div className="field">
               <span className="field-label">Bring a face up</span>
-              <button type="button" className="axis-bring" aria-pressed={bringing} onClick={pickFace}>
-                Pick a face of the part in 3D ◎
-              </button>
+              {shows3d ? (
+                <span className="derived">Click a face of the part in 3D.</span>
+              ) : (
+                <button type="button" className="link axis-show" onClick={showIn3d}>
+                  Show in 3D
+                </button>
+              )}
             </div>
           )}
           {unusable === to && (

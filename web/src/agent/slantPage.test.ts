@@ -4,7 +4,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Design, Project, Step, StepSide } from "../core/types";
 import { commitNumber, entryKind, NOT_TAKEN } from "../components/numberEntry";
-import { slantDrawn } from "../model/axisView";
 import { notComparedWords } from "../model/lookViews";
 import { coreAngle } from "../model/slant";
 import { unreachedMark, unreachedShort, unreachedTotal } from "../model/unreachedRows";
@@ -46,13 +45,6 @@ describe("the thickness a step's missing line is worked out with", () => {
 });
 
 describe("the short lines where there is no slant", () => {
-  it("says the parts' view draws the bar as it first lay only while a turn to a slant is open", () => {
-    expect(slantDrawn({ type: "turn", to: 30 })).toBe("Drawn as the bar first lay");
-    expect(slantDrawn({ type: "turn", to: 90 })).toBeNull();
-    expect(slantDrawn({ type: "drill" })).toBeNull();
-    expect(slantDrawn(undefined)).toBeNull();
-  });
-
   it("greys the compare tick in a view of an angle, and on the axis of a face", () => {
     const face = {} as never;
     const angle = { page: {} } as never;
