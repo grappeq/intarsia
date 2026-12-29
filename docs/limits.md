@@ -204,7 +204,7 @@ Looked at, and left for the reason given. None is waiting to be built.
   - How far a thin bar bends under the cut is not worked out. A stretch sticking out more
     than five times its thickness with a free end is said, but for a part alone on its neck.
   - Between two rings of a part's triangles a dome may be cut 0.005 mm small.
-- W? **Grooves.** The list of grooves may not be complete:
+- W231 **Grooves.** The list of grooves may not be complete:
   - Very wide or very shallow grooves that go a little slower round the bar than along it are not
     offered, and nothing says so.
   - A steep groove with upright walls may be offered in pieces.
