@@ -1,6 +1,7 @@
 // What the panels of a lathe profile and a parting off work out: the step a button adds, the ranges of their fields, the stretch
 // that is dragged or typed, the lines said of a made file, and where things stand in their pictures. Free of the window.
 
+import { cutChanged, noFacesWhy } from "./latheFaces";
 import type { TurnedOutline } from "../core/turnedOutline";
 import type { Built, LeftStanding, Project, Setup, Step, Tool } from "../core/types";
 import { fmt } from "../state/model";
@@ -32,13 +33,15 @@ export function partForButton(project: Pick<Project, "design">, selection: reado
 
 /**
  * The step a button adds: of the part a shape of which is picked, else of the first part, which the panel can change; with the
- * only flat end mill of the tool list chosen, as for an agent.
+ * only flat end mill of the tool list chosen, as for an agent. A lathe profile starts on picked faces, none picked yet, where the
+ * part has faces to pick; an agent's starts all round.
  */
 export function addedByButton(type: TurningType, project: Project, setup: Setup, selection: readonly number[], tools: readonly Tool[]): { step: Step } | { refused: string } {
   const made = newTurningStep(type, project, setup, partForButton(project, selection));
   if ("refused" in made) return made;
   const mills = tools.filter((t) => t.kind === "flat_end");
   const task = made.step.task;
+  if (task.type === "lathe" && !noFacesWhy(project.design?.models?.find((m) => m.id === task.model))) Object.assign(task, cutChanged(task, true));
   if (mills.length === 1) {
     if (task.type === "lathe") task.clearingToolIds = [mills[0].id];
     if (task.type === "part_off") task.toolId = mills[0].id;

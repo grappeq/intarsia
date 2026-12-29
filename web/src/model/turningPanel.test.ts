@@ -28,6 +28,18 @@ describe("the step a button adds", () => {
     expect("step" in picked && picked.step.task).toMatchObject({ type: "part_off", model: 2, toolId: "a" });
   });
 
+  it("is a lathe profile on picked faces, none picked, but all round of an STL part", () => {
+    const task = (one: ReturnType<typeof part>) => {
+      const made = addedByButton("lathe", project([one]), DEFAULT_SETUP, [], []);
+      if (!("step" in made)) throw new Error(made.refused);
+      return made.step.task;
+    };
+    expect(task(part(1))).toMatchObject({ faces: { moves: "along", picked: [] }, ridge: 0.005 });
+    const stl = task({ ...part(1), name: "Bracket.STL" });
+    expect(stl).not.toHaveProperty("faces");
+    expect(stl).toMatchObject({ ridge: 0.02 });
+  });
+
   it("chooses no mill where there are several, and is refused without a part or on the bed", () => {
     const made = addedByButton("part_off", project([part(1)]), DEFAULT_SETUP, [], [mill("a"), mill("b")]);
     expect("step" in made && made.step.task).toMatchObject({ toolId: null });

@@ -11,7 +11,7 @@ import { grooveLists } from "../model/live";
 import { grooveChoice } from "../state/grooveChoice";
 import { GrooveFields } from "./GrooveFields";
 import { insertNew } from "../model/newStepPlace";
-import { cutChanged } from "../model/latheFaces";
+import { cutChanged, noFacesWhy } from "../model/latheFaces";
 import { partWords } from "../model/partName";
 import type { TurningType } from "../model/turningNew";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
@@ -19,8 +19,10 @@ import { fmt, resolveTool, STEP_LABELS } from "../state/model";
 import { useApp, useDispatch, useStateNow } from "../state/store";
 import { formatMinutes } from "./fileStatus";
 import { StepIcon } from "./icons";
+import { LATHE_CUT_PICTURES } from "./LathePictures";
 import { NumberField } from "./NumberField";
 import { PickedFaceFields } from "./PickedFaceFields";
+import { PictureChoice } from "./PictureChoice";
 import { PartingPicture, ProfilePicture } from "./TurningPictures";
 import "./turningFields.css";
 
@@ -71,7 +73,8 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
 
   return (
     <>
-      <label className="field">
+      {/* With one part there is none to choose. */}
+      {(models.length > 1 || !model) && <label className="field">
         <span className="field-label">Part</span>
         {/* The stretch is the part's own: another part is turned from end to end. */}
         <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined, ...(task.faces ? { faces: { ...task.faces, picked: [] } } : {}) } : task.type === "grooves" ? { model: Number(e.target.value), picked: [] } : { model: Number(e.target.value) })}>
@@ -82,16 +85,16 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
             </option>
           ))}
         </select>
-      </label>
+      </label>}
       {outline?.error && <p className="hint warn">{outline.error}</p>}
-      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} outline={drawn} held={held} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
+      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} held={held} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
     </>
   );
 }
 
 type Outline = ReturnType<typeof useTurnedOutline>;
 
-function ProfileFields({ task, outline, held, built, onChange }: { task: LatheStep; outline: Outline; held: boolean; built: Built | undefined; onChange: (change: Partial<LatheStep>) => void }) {
+function ProfileFields({ task, noFaces, outline, held, built, onChange }: { task: LatheStep; noFaces: string | undefined; outline: Outline; held: boolean; built: Built | undefined; onChange: (change: Partial<LatheStep>) => void }) {
   const length = outline?.length;
   // What the step says, also where that is past the part: the core's refusal is of these numbers. An end left out is the part's.
   const [from, to] = [task.from ?? (length === undefined ? undefined : 0), task.to ?? length];
@@ -102,16 +105,17 @@ function ProfileFields({ task, outline, held, built, onChange }: { task: LatheSt
   };
   const line = unreachedLine(built?.leftStanding);
   const cut = (
-    <div className="field">
-      <span className="field-label">Cut</span>
-      <div className="turning-pair" role="group" aria-label="Cut">
-        <button type="button" aria-pressed={!task.faces} onClick={() => onChange(cutChanged(task, false))}>
-          All round
-        </button>
-        <button type="button" aria-pressed={!!task.faces} onClick={() => onChange(cutChanged(task, true))}>
-          Picked faces
-        </button>
-      </div>
+    <div className="lathe-choice">
+      <PictureChoice
+        label="Cut"
+        value={task.faces ? "faces" : "round"}
+        onChange={(way) => onChange(cutChanged(task, way === "faces"))}
+        options={[
+          { value: "faces", label: "Picked faces", picture: LATHE_CUT_PICTURES.faces, off: task.faces ? undefined : noFaces, tip: "The faces clicked on the part, the bar turned only as far as they need" },
+          { value: "round", label: "All round", picture: LATHE_CUT_PICTURES.round, tip: "The part's outline, the bar turned all the way round" },
+        ]}
+        hint={task.faces ? undefined : noFaces}
+      />
     </div>
   );
   if (task.faces)

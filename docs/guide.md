@@ -791,12 +791,12 @@ chosen. Under them is only what that one needs.
 - **None**: no tabs. What the cut frees comes loose on the last pass: hold it down with tape.
 - **Evenly**: the app works the tabs out. **Width** (4 mm), **Thickness** (1 mm) and
   **Spacing** (40 mm): an outline gets a tab about every spacing, and at least three, where
-  it is long enough. **Keep an edge free** turns a click on the drawing into that: click an
+  it is long enough. **Keep an edge free** brings the flat drawing and turns a click on it into that: click an
   outline to keep the edge there free of tabs, click it again to take that away. An edge
   runs from corner to corner, so a smooth curve is one edge. A tab that falls on a free edge
   moves to just past its end, or is left out where it cannot stand.
 - **By hand**: only the tabs you place, none worked out. **Width** and **Thickness** as
-  above. **Place a tab** turns a click on the drawing into that: click an outline to put a
+  above. **Place a tab** brings the flat drawing and turns a click on it into that: click an outline to put a
   tab there, click a tab to take it off. **Start from the even ones** puts a tab wherever
   Evenly would, in place of those placed, to move or take off from there. An outline with
   no tab placed has none, and the file says that nothing holds what it frees.
@@ -1132,7 +1132,9 @@ once, at the foot of the list.
 
 #### Picking what to cut
 
-Under **Pick shapes** the drawing opens in 3D while it holds a part. Point at a surface of
+A project that holds a part always opens in 3D, under **Pick shapes** and under **Edit**. A
+drawing tool taken up under **Edit** brings the flat drawing until you leave **Edit**, and a step of drawn shapes opens
+on it, since 3D does not show them; so do drawn shapes selected under **Edit**. Under **Pick shapes**, point at a surface of
 the part: it lights, and a line beside it says what a click takes.
 
 - A flat floor, or a wall or a rounding that rises from it: that **level** of the part.
@@ -1147,8 +1149,8 @@ the part: it lights, and a line beside it says what a click takes.
 
 Shift adds to what is picked, Ctrl takes away, and a click on nothing clears it; a drag
 only moves the view. A double click on the part, or on its line in **Layers**, takes it
-whole, with all its levels. The **3D** button switches to the flat drawing, and this
-browser keeps it so until you switch back. In the drawing the levels lie over the
+whole, with all its levels. The **3D** button switches to the flat drawing, which stays
+until you switch back or open another project. In the drawing the levels lie over the
 outline, each deeper one on top of the one round it: click one to pick it, or the outline's line for the whole
 part. Pointing at a row of a step's card lights its shape or level in both.
 
@@ -1797,8 +1799,8 @@ to the bar; switching it fits the view again.
 the size of the material as it lies, and the file's header says the edge too, but the file's name
 carries only the side. **Export** says it under the file ("side 2 · front edge up"). Only the
 part's shapes of that edge can be cut there, and they are kept on that edge's own page: with a step
-on them open, or with **Picking for** set to that side, the drawing area shows the edge's page
-instead of the drawing, and Draw and Edit are greyed, as drawn shapes cannot be cut with an edge up.
+on them open, or with **Picking for** set to that side, the drawing area shows the part
+in 3D as it stands, or with **3D** off the edge's page instead of the drawing, and Draw and Edit are greyed, as drawn shapes cannot be cut with an edge up.
 A step on drawn shapes there waits, and says so. Glue-ups, sawing off and inlays are refused with
 an edge up.
 
@@ -2128,7 +2130,7 @@ Three steps cut while the bar turns. They are offered only for a bar on the 4th 
 - **Grooves** cuts grooves that wind round the part: see [Grooves](#grooves).
 - **Part off** cuts the slot that takes the part off the bar, at its end by the chuck.
 
-**What you set.** In a lathe profile: the part, the stretch (**From**, **To**, counted from the
+**What you set.** In a lathe profile with **Cut** on **All round**: the part (where there are several), the stretch (**From**, **To**, counted from the
 part's end by the chuck, or all of it), **Left for the finish** (0.2 mm), **Ridge on slopes**
 (0.02 mm) and the tools, and where the bar's far end is held the neck there. The panel draws the outline, and what the tools cannot reach in
 orange. In a part off: the part, one tool and the neck. Speeds and depths come from each tool's
@@ -2212,13 +2214,13 @@ lines before a run.
 #### Picked faces
 
 For a few faces of a part, such as the flats of a hexagon, there is no need to turn the bar all
-round. In a lathe profile set **Cut** to **Picked faces**. The bar then turns only as far as those
-faces need.
+round. A new lathe profile added in the page starts with **Cut** on **Picked faces**, and the bar then turns only as far
+as those faces need; **All round** turns the whole outline, as above.
 
-- **Faces.** **Pick faces in 3D** and click them; a second click takes one out. **+ N alike**
+- **Faces.** Click them on the part in 3D, with nothing to press first; a second click takes one out. **+ N alike**
   adds those of the same kind, size and distance from the axis as the one picked last; it is
   there only where there are some to add. A face that looks along the bar cannot be
-  picked. A part from an STL file has no faces.
+  picked. A part from an STL file has no faces: its lathe profile starts on **All round**.
 - **Ridge on curves** starts at 0.005 mm. **Left for the finish** and the tools are as above.
   The stretch and the neck are not used.
 - **Bar turns** and the time are said once the file is made.

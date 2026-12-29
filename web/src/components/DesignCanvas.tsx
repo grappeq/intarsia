@@ -22,7 +22,7 @@ import { SideView } from "./SideView";
 import type { Member } from "../model/depths";
 import { levelMarks, markHalf, memberPicked } from "../model/sideView";
 import { useSideOpen, useSideSource } from "../state/sideView";
-import { drawnStepOpen, keptPickView, PICK_VIEW_KEY, pickIn3d, solidOffered, solidShown, turnSolidShown } from "../state/solidView";
+import { drawnStepOpen, editNeedsDrawing, pickedOnPart, solidOffered, solidShown, turnSolidShown, useViewChoice, viewChoice } from "../state/solidView";
 
 import type { KeptCamera } from "./Viewer3D";
 import { useOutlines } from "../model/useOutlines";
@@ -98,15 +98,6 @@ function regionPath(region: DesignRegion, design: Design): string {
 
 /** No members: one array, so that what hangs on it is not worked out anew at each render. */
 const NO_MEMBERS: readonly Member[] = [];
-
-/** Whether shapes are picked in 3D, as this browser keeps it. */
-function readPickView(): boolean {
-  try {
-    return pickIn3d(localStorage.getItem(PICK_VIEW_KEY));
-  } catch {
-    return true;
-  }
-}
 
 interface Props {
   design: Design;
@@ -293,52 +284,57 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const width = design.width * design.scale;
   const height = design.height * design.scale;
   const outlines = useOutlines(design.models);
-  // Whether the stock is looked at in 3D, with the parts in it, in place of the drawing: while editing when asked for; while
-  // picking shapes unless the drawing was chosen in this browser.
-  const [editSolid, setEditSolid] = useState(false);
-  const [pickSolid, setPickSolid] = useState(readPickView);
+  // Whether the stock is looked at in 3D, with the parts in it, in place of the drawing: with a part always, unless
+  // the drawing was chosen since the project was opened.
+  const choice = useViewChoice(project.id);
   useEffect(() => {
-    if (unreachedShown) setPickSolid(true);
-  }, [unreachedShown]);
+    if (unreachedShown) viewChoice.set(project.id, { pick: true });
+  }, [unreachedShown]); // eslint-disable-line react-hooks/exhaustive-deps
   const camera = useRef<KeptCamera>({});
+  // The drawing brought by what only it shows, while the drawing is edited: no choice of the user's, and gone when Edit is left.
+  const [brought, setBrought] = useState(false);
   // A mode that waits for a click in 3D, as for a face to sit on, brings the 3D view.
   const wants3d = modes.on?.now.wants3d ?? false;
   useEffect(() => {
-    if (wants3d) setEditSolid(true);
-  }, [wants3d]);
+    if (!wants3d) return;
+    setBrought(false);
+    viewChoice.set(project.id, { edit: true });
+  }, [wants3d]); // eslint-disable-line react-hooks/exhaustive-deps
+  // It stays when the tool is put away, so that what was drawn or brought in is seen.
+  useEffect(() => {
+    if (editNeedsDrawing({ arranging, drawTool: !!drawTool, selection, parts: selectedParts.length }, design)) setBrought(true);
+    else if (!arranging) setBrought(false);
+  }, [arranging, drawTool, selection]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasModels = (design.models ?? []).length > 0;
   const isBar = project.base.held === "axis";
   // A step of drawn shapes open shows the drawing, as long as it is open, unless 3D is asked for then: the choice kept stays.
   const drawnStep = drawnStepOpen(project.steps.find((j) => j.id === activeStepId), design);
   const [stepSolid, setStepSolid] = useState<{ id: string; on: boolean } | null>(null);
-  // A side with an edge up is picked on that edge's own flat page, in place of the drawing; its 3D view is asked for, each time the face changes.
+  // A side with an edge up is picked in 3D too; its flat page stands in place of the drawing where that was chosen.
   // While a turn is open the view is the 3D one where there are parts, edge up or not, so that the material is seen turning; 3D is the default.
   const [turnSolid, setTurnSolid] = useState<{ id: string; on: boolean } | null>(null);
   const edgePicked = !arranging && hasModels && (pickedAngle !== undefined || isEdgeFace(pickedView.face));
-  const [edgeSolid, setEdgeSolid] = useState(false);
-  // The 3D view does not show a slant yet: it would show the bar as it first lay, so it is not offered there.
-  useEffect(() => setEdgeSolid(false), [face, pickedSide]);
   // A turn that waits for a face to bring up is picked in 3D.
   const bringing = useBringAsked(activeStepId);
-  // So are the faces of a lathe profile, where its panel asks for them.
-  const askingFaces = usePickAsked(activeStepId);
-  const solid = askingFaces ? true : turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked ? edgeSolid && pickedAngle === undefined : solidShown({ arranging, hasModels, isBar, editSolid, pickSolid, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined });
+  // So are the faces of a lathe profile and grooves, while their panel is open.
+  const askingFaces = usePickAsked(activeStepId) && !arranging;
+  // The 3D view does not show a slant yet: it would show the bar as it first lay, so it is not offered there.
+  const solid = askingFaces ? true : turnOpen ? bringing || turnSolidShown(hasModels, turnSolid?.id === activeStepId ? turnSolid.on : undefined) : edgePicked && pickedAngle !== undefined ? false : solidShown({ arranging, hasModels, isBar, choice: brought ? { ...choice, edit: false } : choice, drawnStep, stepSolid: stepSolid?.id === activeStepId ? stepSolid.on : undefined, placing: placing !== null });
   const onEdgePage = edgePicked && !solid;
   const solid3d = solid && solidOffered({ arranging, hasModels, isBar });
   const reach = useReach(!solid3d && !onEdgePage);
   const setSolid = (on: boolean) => {
-    if (!on) pickAsk.stop();
+    // The panel of a step picked on the part offers 3D while it is off.
+    if (!arranging && !on) pickAsk.stop();
+    if (!arranging && on && activeStepId !== null && pickedOnPart(active?.task)) pickAsk.ask(activeStepId);
+    setBrought(false);
     MODES.forEach((mode) => mode.viewed?.(on));
     if (turnOpen && activeStepId !== null) return setTurnSolid({ id: activeStepId, on });
-    if (edgePicked) return setEdgeSolid(on);
-    if (arranging) return setEditSolid(on);
+    // 3D asked for while tabs are placed on the drawing: no more are.
+    if (on && placing) dispatch({ type: "setTabMode", mode: null });
+    if (arranging) return viewChoice.set(project.id, { edit: on });
     if (drawnStep && activeStepId !== null) return setStepSolid({ id: activeStepId, on });
-    setPickSolid(on);
-    try {
-      localStorage.setItem(PICK_VIEW_KEY, keptPickView(on));
-    } catch {
-      // Not kept: picking opens in 3D next time.
-    }
+    viewChoice.set(project.id, { pick: on });
   };
   // The flat drawing of a side after a turn can be shown as the material lies: one transform of what is drawn, `laid`, null as drawn.
   // Not while the drawing is edited, so that moving, resizing and drawing are of the drawing as drawn.
@@ -377,11 +373,6 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const gripping = arranging && !drawTool;
   // The parts selected that are in the drawing: only while it is edited.
   const chosenParts = useMemo(() => new Set(arranging ? partsIn(design, selectedParts).map((model) => model.id) : []), [arranging, design, selectedParts]);
-  // Without parts a board has nothing to look at in 3D, and it is not come back to unasked when one is brought again. A bar on the
-  // axis shows how it is held.
-  useEffect(() => {
-    if (!hasModels && !isBar) setEditSolid(false);
-  }, [hasModels, isBar]);
   const viewNow = useRef(view);
   viewNow.current = view;
 

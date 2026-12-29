@@ -44,6 +44,7 @@ import {
   useDispatch,
   type Stage,
 } from "./state/store";
+import { viewChoice } from "./state/solidView";
 import { core } from "./core/client";
 import * as db from "./storage/home";
 import { duplicateProject } from "./state/model";
@@ -138,6 +139,8 @@ function DesignView() {
   const dispatch = useDispatch();
   // Selecting shapes lets go of the grooves picked with no step open: here, as they are selected with the 3D view shut too.
   useEffect(() => shapesSelected(selection.length + selectedParts.length), [selection, selectedParts]);
+  // Here, as a project with nothing in it yet has no drawing to be told by.
+  useEffect(() => viewChoice.opened(project.id), [project.id]);
   // The files of the step shown being made: what is on the stage of it is the last made.
   // Only when they are made again, and not for the first moments: quick work does not flicker.
   const remaking = useTask(generateKey(activeStepId ?? ""));
