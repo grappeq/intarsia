@@ -9,7 +9,7 @@ const open = { id: "p1", name: "p1", design: { sourceName: "", width: 200, heigh
 const file = { name: "bracket.step", bytes: new Uint8Array([97]) };
 
 /** An app for the test, whose reading and finding of shapes are the test's to run. */
-function world(steps: { read?: (task: () => Task, cancel: () => void) => void; features?: (tell: (part: number) => void, task: () => Task, cancel: () => void) => void }) {
+function world(steps: { checks?: () => void; read?: (task: () => Task, cancel: () => void) => void; features?: (tell: (part: number) => void, task: () => Task, cancel: () => void) => void }) {
   const list = createTasks({ now: () => 0, later: () => () => {} });
   const task = () => list.get()[0];
   const cancel = () => list.cancel(task().id);
@@ -25,7 +25,10 @@ function world(steps: { read?: (task: () => Task, cancel: () => void) => void; f
     keep: async () => {},
     project: () => now,
     change: async (update) => (now = update(now)),
-    checks: async () => [],
+    checks: async () => {
+      steps.checks?.();
+      return [];
+    },
     features: async (_part, _placed, watch) => {
       steps.features?.((part) => watch?.onProgress?.(part), task, cancel);
       return [];
@@ -54,6 +57,13 @@ describe("a part brought in with its bar", () => {
     expect(found.part).toBe(0.6);
     expect(pieces(found)).toEqual(["done", "now"]);
     expect(list.get()).toEqual([]);
+  });
+
+  it("has no bar left to cancel once the part is placed, while it is held against the stock", async () => {
+    let left = -1;
+    const world_ = world({ checks: () => (left = world_.list.get().length) });
+    expect((await loadPart(file, world_.to, "user", world_.list)).how).toBe("placed");
+    expect(left).toBe(0);
   });
 
   it.each(["read", "features"] as const)("that is cancelled during %s adds nothing, and its task ends", async (during) => {

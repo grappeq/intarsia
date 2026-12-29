@@ -76,6 +76,8 @@ export interface BringWatch {
   onRead?: (progress: ReadProgress) => void;
   /** The finding of its shapes: null when it begins, then how far it is, 0 to 1, where that is known. */
   onShapes?: (part: number | null) => void;
+  /** The part is being placed: from here it cannot be called off. */
+  onPlacing?: () => void;
 }
 
 /** What came of bringing a model, and what is to be said of it. */
@@ -147,6 +149,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
     unfound = error instanceof Error ? error.message : String(error);
   }
   stopped();
+  watch?.onPlacing?.();
   const after = await to.change((project) => {
     if (project.id !== into) return project;
     const { design, placed } = placeNew(model, drawing(project));

@@ -32,6 +32,8 @@ export async function loadPart(file: { name: string; bytes: Uint8Array }, to: Br
         far = 0;
         task.update({ done: 1, stage: "Finding its shapes", part: null });
       },
+      // The bar goes with its Cancel, which could do nothing more: the part is there to see while it is held against the stock.
+      onPlacing: () => task.end(),
     });
   } finally {
     task.end();

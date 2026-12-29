@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mesh, OcctKernel, ShapeHandle } from "occt-wasm";
 import pkg from "../../package.json";
-import { facesOfBody, FREE_FORM, groupsOf, looksAgainst, readStep } from "./readStep";
+import { facesOfBody, groupsOf, looksAgainst, readStep } from "./readStep";
 
 const h = (n: number) => n as ShapeHandle;
 
@@ -167,35 +167,19 @@ function filed(bodies: number, faces: number, bad: number[] = []) {
 describe("how far a file's reading is", () => {
   const options = { deflection: 0.01, angle: 0.1 };
 
-  it("is said face by face, of the faces of all the bodies, each body after its faces", () => {
+  it("is said body by body, and no face is meshed by itself", () => {
     const { k, meshed } = filed(2, 2);
     const told: [number, number][] = [];
     readStep(k, new ArrayBuffer(0), options, (done, total) => told.push([done, total]));
-    expect(told).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]]);
-    // A single body is the shape itself, and two are its solids.
-    expect(meshed).toEqual([100, 101, 1, 200, 201, 2]);
-  });
-
-  it("passes over a face that cannot be meshed by itself, and counts it", () => {
-    const { k } = filed(2, 2, [101]);
-    const told: number[] = [];
-    const part = readStep(k, new ArrayBuffer(0), options, (done) => told.push(done));
-    expect(told).toEqual([1, 2, 3, 4]);
-    expect(part.triangles.length).toBe(18);
-  });
-
-  it("counts a free-form face for many plain ones", () => {
-    const { k } = filed(1, 2);
-    const plain = k.surfaceType.bind(k);
-    k.surfaceType = (face) => (face === h(101) ? "bspline" : plain(face));
-    const told: [number, number][] = [];
-    readStep(k, new ArrayBuffer(0), options, (done, total) => told.push([done, total]));
-    expect(told).toEqual([[1, 1 + FREE_FORM], [1 + FREE_FORM, 1 + FREE_FORM]]);
-  });
-
-  it("meshes no face by itself when nobody is to be told", () => {
-    const { k, meshed } = filed(2, 2);
-    readStep(k, new ArrayBuffer(0), options);
+    expect(told).toEqual([[1, 2], [2, 2]]);
     expect(meshed).toEqual([1, 2]);
+  });
+
+  it("is not said of a single body, of which nothing is known until it is done", () => {
+    const { k, meshed } = filed(1, 3);
+    const told: number[] = [];
+    readStep(k, new ArrayBuffer(0), options, (done) => told.push(done));
+    expect(told).toEqual([]);
+    expect(meshed).toHaveLength(1);
   });
 });

@@ -75,7 +75,7 @@ export interface ReadRequest {
 
 export type ReadReply = { id: number; part: ReadPart } | { id: number; error: string } | { id: number; progress: ReadProgress };
 
-/** How far a read is: the faces meshed, of all there are to be meshed. */
+/** How far a read is, of a file with several bodies: those meshed, of all there are. */
 export interface ReadProgress {
   done: number;
   total: number;

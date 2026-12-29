@@ -137,19 +137,13 @@ export function facesOfBody(k: OcctKernel, solid: ShapeHandle, mesh: Mesh, first
 }
 
 /**
- * What a face of no plain kind counts for in how far the reading is, a flat or a round one counting for 1: free-form faces take
- * nearly all the time of a part that has them, and counted alike the bar would stand near its end for most of the reading.
- */
-export const FREE_FORM = 50;
-
-/**
  * Reads a STEP file's bytes into a part: its triangles in the file's own axes, body by body for a file with several, how large it
  * is, how many faces of each kind it has, and its faces. Fails for a file the reader cannot read, or that has no body with a
  * surface. Leaves the reader's shapes to whoever gave it the reader, to let go of.
  *
- * `onProgress` is told, face by face, how much of the meshing is done, a free-form face counted as `FREE_FORM` others. Each face is then meshed by itself before its
- * body is: the body's meshing takes the faces' triangles as they are, so the part is the same, and nearly all the time is spent
- * where it can be told.
+ * `onProgress` is told, of a file with several bodies, how many of them are meshed; of a single body nothing can be told. Its
+ * faces are never meshed one by one to have more to tell: a curved face meshed by itself divides its edges in another way than
+ * its body does, and the part then has cracks where its faces meet.
  */
 export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions, onProgress?: (done: number, total: number) => void): ReadPart {
   const shape = k.importStep(bytes);
@@ -163,22 +157,12 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
   // body is then left out.
   const solids = bodies > 1 ? k.getSubShapes(shape, "solid") : [shape];
   const fineness = { linearDeflection: options.deflection, angularDeflection: options.angle };
-  const toMesh = onProgress ? solids.map((solid) => k.getSubShapes(solid, "face")) : [];
-  const weight = (face: ShapeHandle) => (KINDS.includes(k.surfaceType(face) as FaceKind) ? 1 : FREE_FORM);
-  const total = toMesh.flat().reduce((sum, face) => sum + weight(face), 0);
-  let done = 0;
   // A body the reader makes no triangle of is none that can be placed: it is left out, and not counted.
   const meshed = solids
     .map((solid, i) => {
-      for (const face of toMesh[i] ?? []) {
-        try {
-          k.meshShape(face, fineness);
-        } catch {
-          // Passed over: the call for the body decides what comes of the face.
-        }
-        onProgress!((done += weight(face)), total);
-      }
-      return { solid, mesh: k.meshShape(solid, fineness) };
+      const mesh = k.meshShape(solid, fineness);
+      if (solids.length > 1) onProgress?.(i + 1, solids.length);
+      return { solid, mesh };
     })
     .filter(({ mesh }) => mesh.indices.length >= 3);
   // Nine numbers a triangle, and the box round them all.
