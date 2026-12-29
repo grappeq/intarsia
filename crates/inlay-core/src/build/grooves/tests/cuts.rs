@@ -155,23 +155,30 @@ fn flats_of_a_twisted_hexagon() {
     holds(&scene, &moved(&part, LOW), None);
 }
 
-/// So are slivers of a steep wall, here only of a part near the chuck.
+/// So are slivers of a steep wall, here only of a part near the chuck. Which there are hangs on the
+/// last digit of the part's points, and so on the machine: some ways the part lies have none.
 #[test]
 fn slivers_of_a_wall() {
     let low = 5.0;
-    let part = bar(LONG, &[(0.0, TAU, 360)], |x| -x * TAU / 5.0, |_, a| cut(Section::Flat(3.0), 1.0, R, from_nearest(1, a) * R / slant(5.0, R)));
-    let mut scene = in_a(BarShape::Round, Far::Tailstock, 12.0, &part, low, &["flat 1"]);
-    let whole = OnTheAxis::about(&scene.p, &scene.parts.of(&scene.p.design.as_ref().unwrap().models[0]).unwrap().as_given());
-    let slivers: Vec<_> = grooves_of(&whole).unwrap().grooves.into_iter().filter(|groove| groove.width < 1.0).collect();
-    assert!(!slivers.is_empty());
-    for sliver in slivers {
-        let [x, y, z] = middle_of(&whole, &sliver);
-        scene.p.steps = vec![grooves("x", vec![[x - low, y, z]], &["flat 1"])];
-        match file_of(&scene) {
-            Ok(_) => drop(holds(&scene, &moved(&part, low), None)),
-            Err(why) => assert_eq!(why, ["\"flat 1\" is too wide for these grooves and cuts nothing: take a narrower one."]),
+    let mut tried = 0;
+    for start in 0..12 {
+        let part = bar(LONG, &[(0.0, TAU, 360)], |x| f64::from(start) - x * TAU / 5.0, |_, a| cut(Section::Flat(3.0), 1.0, R, from_nearest(1, a) * R / slant(5.0, R)));
+        let mut scene = in_a(BarShape::Round, Far::Tailstock, 12.0, &part, low, &["flat 1"]);
+        let whole = OnTheAxis::about(&scene.p, &scene.parts.of(&scene.p.design.as_ref().unwrap().models[0]).unwrap().as_given());
+        for sliver in grooves_of(&whole).unwrap().grooves.into_iter().filter(|groove| groove.width < 1.0) {
+            let [x, y, z] = middle_of(&whole, &sliver);
+            scene.p.steps = vec![grooves("x", vec![[x - low, y, z]], &["flat 1"])];
+            match file_of(&scene) {
+                Ok(_) => drop(holds(&scene, &moved(&part, low), None)),
+                Err(why) => assert_eq!(why, ["\"flat 1\" is too wide for these grooves and cuts nothing: take a narrower one."]),
+            }
+            tried += 1;
+        }
+        if tried >= 3 {
+            return;
         }
     }
+    assert!(tried > 0);
 }
 
 #[test]
