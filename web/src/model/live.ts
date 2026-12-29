@@ -42,9 +42,9 @@ const MOST_KEPT = 64 * 1024 ** 2;
 
 /**
  * How the app makes a part of what the reader gives and holds it: raised when that changes, so that parts kept before are read
- * anew. 3: a part has its faces.
+ * anew. 3: a part has its faces. 4: a body with too many triangles is read coarser.
  */
-export const PART_MADE = 3;
+export const PART_MADE = 4;
 
 /**
  * What a part is kept under beside its model: the model and the part's scale (`partName`), the reader and its version, how finely

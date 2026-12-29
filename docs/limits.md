@@ -226,3 +226,9 @@ Looked at, and left for the reason given. None is waiting to be built.
   material that a step left out would have cut away, and nothing says so: the step was
   checked as if the steps above it had been cut. Only below a step that turns the bar is
   it said.
+- W237 **A part with very many triangles.** A step takes at most 1,000,000. A body with more is
+  read again with a coarser angle, as near its true surface as before; one still over at the
+  coarsest, 0.2 rad, is refused. So are several bodies that fit alone and not together.
+  So is a body that would fit lying on another side, its upright triangles not counted there:
+  it is left as it is, for a project that has it so. One that fits only tilted off the file's
+  axes is read coarser all the same: how it is placed is not known when it is read.

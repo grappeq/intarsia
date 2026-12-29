@@ -928,10 +928,11 @@ what follows is of the part so scaled, which is as fine as one drawn at that siz
 
 | Field | Meaning |
 |---|---|
-| `triangles` | The model's surface as triangles, nine numbers each: the x, y and z of three corners, mm, in the axes of the file. As 32-bit numbers. Which way a triangle is wound says nothing. No further off the true surface than 0.01 mm. |
+| `triangles` | The model's surface as triangles, nine numbers each: the x, y and z of three corners, mm, in the axes of the file. As 32-bit numbers. Which way a triangle is wound says nothing. No further off the true surface than 0.01 mm. From one to the next the surface turns at most 0.1 rad, but for a body in `coarser`. |
 | `size` | The size of the box round the triangles along the file's x, y and z, mm. |
 | `bodies` | How many bodies the file holds that have a surface: those that can be placed. |
 | `starts` | For a file with more than one such body: at which triangle each body begins, the first at 0, each later than the one before. The triangles are then body by body, in the file's order, and what of the file is in no body is left out. Missing for a file with one body or none, which is read whole. |
+| `coarser` | The bodies that had more than 1,000,000 triangles, the most a step takes, not counting those upright with one of the axes of the file up, and fit when read again with the surface let turn further from one triangle to the next, 0.2 rad at the most: `body`, counted as a placed model's is, and the `angle`, radians. The 0.01 mm holds for them too. A body that does not fit even so is read as the others are, and is not listed. Missing where none was. |
 | `kinds` | How many faces of each kind the file has: `plane`, `cylinder` and so on, as the reader names them. |
 | `faces` | The faces the triangles are of, in the order of the triangles: see below. Missing for a part made before the reader gave faces, and for one whose faces were set aside. |
 | `facesSetAside` | True for a part whose faces were made and are not what is written below, as when the reader's face groups are not as it takes them: the part is used without them, its holes told from its triangles, and its card says so. Missing for false. |
@@ -976,8 +977,8 @@ A browser keeps the part beside the model, so that the model need not be read ag
 the reader fetched, each time a project that uses it is opened. It is kept under the
 model's fingerprint and the part's scale, where it has one, with the reader's name and version, the 0.01 mm and the angle it was
 asked to keep to, and a number for how the app makes and holds a part, so that a part
-made otherwise is never taken for it: 3 since the part has its faces, so that a part kept
-before is read once more. One part is kept to a model. It goes with its model, and may be thrown away
+made otherwise is never taken for it: 4 since a body with too many triangles is read coarser,
+so that a part kept before is read once more. One part is kept to a model. It goes with its model, and may be thrown away
 at any time. A part whose triangles are more than 64 MB is not kept.
 
 The core holds the parts it was given, their triangles and their faces, by their models'

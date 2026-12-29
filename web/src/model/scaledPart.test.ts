@@ -33,6 +33,7 @@ const whole: Required<ReadPart> = {
   size: [80, 60, 12],
   bodies: 2,
   starts: [0, 4],
+  coarser: [{ body: 1, angle: 0.15 }],
   kinds: { plane: 1, cylinder: 1 },
   faces: KINDS.map((kind, i) => face(kind, i * 2)),
   facesSetAside: true,

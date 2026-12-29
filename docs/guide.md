@@ -1132,7 +1132,9 @@ which hides or shows it. The chevron before it opens the row on its size, where 
 one line, its marks and what the stock came to for it; a part selected alone has its row
 opened, and several rows may be open. Closed, the row of a part with something to mend has a
 dot of the warning colour, and so has **Layers** folded away. The state of the stock is said
-once, at the foot of the list.
+once, at the foot of the list. A part more detailed than the app can work with says "Curves
+slightly simplified" in its row, in grey and as no warning: its curves were simplified a
+little, and are still within 0.01 mm of your file.
 
 #### Picking what to cut
 

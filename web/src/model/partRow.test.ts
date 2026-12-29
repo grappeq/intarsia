@@ -17,6 +17,7 @@ import {
   partWarnings,
   scrollWithin,
   shapeMarks,
+  simplifiedMarks,
   stockSaid,
   toggled,
   unlayeredParts,
@@ -258,7 +259,7 @@ describe("the parts as the list says them", () => {
   const model = (id: number) => ({ id, name: `part${id}`, fingerprint: "f", up: "+z", at: [id, 0], size: [10, 10, 3] }) as PlacedModel;
   const placed = (models: PlacedModel[]) => ({ ...design(), models }) as Design;
   const project = (d: Design) => ({ id: "p", name: "P", design: d, steps: [{ id: "a", name: "Pocket" }] }) as unknown as Project;
-  const looks = (change: Partial<PartLooks> = {}): PartLooks => ({ noted: () => undefined, sits: () => [], unread: () => "", writing: () => false, ...change });
+  const looks = (change: Partial<PartLooks> = {}): PartLooks => ({ noted: () => undefined, sits: () => [], unread: () => "", writing: () => false, read: () => undefined, ...change });
 
   it("give the stock's state once, the same for every part, whatever part is first", () => {
     const one = model(1);
@@ -307,6 +308,38 @@ describe("the parts as the list says them", () => {
     expect(said.said.get(1)).toMatchObject({ unread: "STEP file missing", checks: 1, writing: false, warnings: 2 });
     expect(said.said.get(2)).toMatchObject({ unread: "", checks: 0, writing: true, warnings: 1 });
     expect(said.fold).toEqual({ count: 3, words: "3 warnings on 2 parts" });
+  });
+
+  it("say quietly, and as no warning, that a part's curves were simplified, of the body that was read coarser alone", () => {
+    const d = placed([{ ...model(1), body: 1 }, { ...model(2), body: 0 }]);
+    const read = () => ({ coarser: [{ body: 1, angle: 0.15 }] });
+    const said = partsSaid(null, project(d), d, false, looks({ read }));
+    expect(said.said.get(1)!.marks).toEqual([
+      {
+        text: "Curves slightly simplified",
+        title: "This part is more detailed than the app can work with, so its curves were simplified a little. They are still within 0.01 mm of your file.",
+        quiet: true,
+      },
+    ]);
+    expect(said.said.get(2)!.marks).toEqual([]);
+    expect(said.said.get(1)!.warnings).toBe(0);
+    expect(said.fold).toEqual({ count: 0, words: "" });
+  });
+
+  it("say it of a part placed as the whole file where any body of it was read coarser, after its other marks", () => {
+    const tall = { ...model(1), size: [10, 10, 15] } as PlacedModel;
+    const d = placed([tall]);
+    const turned = { ...project(d), base: { thickness: 12 }, steps: [{ id: "t", name: "Turn", task: { type: "turn", about: "y", angle: 180 } }] } as unknown as Project;
+    const before = partsSaid(null, turned, d, false, looks()).said.get(1)!;
+    const fine = partsSaid(null, turned, d, false, looks({ read: () => ({}) })).said.get(1)!;
+    const coarse = partsSaid(null, turned, d, false, looks({ read: () => ({ coarser: [{ body: 2, angle: 0.15 }] }) })).said.get(1)!;
+    expect(fine).toEqual(before);
+    expect(coarse.marks.map((m) => m.text)).toEqual(["Cannot be laid over", "Curves slightly simplified"]);
+    expect(coarse.warnings).toBe(before.warnings);
+  });
+
+  it("say nothing of simplified curves while a part's file is not read", () => {
+    expect(simplifiedMarks(model(1), undefined)).toEqual([]);
   });
 
   it("say nothing of the stock where there are no parts", () => {
