@@ -2,11 +2,11 @@
 
 Plan of 2026-12-29 · 4 of 5 done
 
-- [x] W? The page's sums for a bar at any angle · 2026-12-29 · bdddd6b9
-- [x] W? The part, the bar and its holding drawn at the angle · 2026-12-29 · bdddd6b9
-- [x] W? Faces picked in 3D at the angle, and 3D offered there · 2026-12-29 · 8cbf50d8
-- [x] W? An open turn shows the bar at its angle, and a face clicked sets the angle, with no button first · 2026-12-29 · a763ecc6
-- [ ] W? "Turn to this face" from a right click, on the 4th axis · later
+- [x] W232 The page's sums for a bar at any angle · 2026-12-29 · bdddd6b9
+- [x] W233 The part, the bar and its holding drawn at the angle · 2026-12-29 · bdddd6b9
+- [x] W234 Faces picked in 3D at the angle, and 3D offered there · 2026-12-29 · 8cbf50d8
+- [x] W235 An open turn shows the bar at its angle, and a face clicked sets the angle, with no button first · 2026-12-29 · a763ecc6
+- [ ] W236 "Turn to this face" from a right click, on the 4th axis · later
 
 Asked for by the owner on 2026-12-29, with a hexagonal part: four of its six flats come up at
 60, 120, 240 and 300 degrees, and there the 3D button is greyed out. Line numbers are of
