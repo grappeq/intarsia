@@ -229,3 +229,5 @@ Looked at, and left for the reason given. None is waiting to be built.
 - W? **A part with very many triangles.** A step takes at most 1,000,000. A body with more is
   read again with a coarser angle, as near its true surface as before; one still over at the
   coarsest, 0.2 rad, is refused. So are several bodies that fit alone and not together.
+  So is a body that would fit lying on another side, its upright triangles not counted there:
+  it is left as it is, for a project that has it so.

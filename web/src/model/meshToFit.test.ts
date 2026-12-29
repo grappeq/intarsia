@@ -17,9 +17,10 @@ const h = (n: number) => n as ShapeHandle;
 
 /**
  * A file of bodies 1, 2 and on, each of so many triangles at an angle, `counts`. As the real reader, a shape meshed once gives the
- * same mesh whatever it is asked for next, and a copy has none. `flat` of each mesh's triangles have no size.
+ * same mesh whatever it is asked for next, and a copy has none. `flat` of each mesh's triangles have no size, and the
+ * others lie at `corners`, sloped to every axis.
  */
-function reader(counts: ((angle: number) => number)[], flat = 0) {
+function reader(counts: ((angle: number) => number)[], flat = 0, corners = [0, 0, 0, 1, 0, 1, 0, 1, 1]) {
   const asked: [number, number, number][] = [];
   const released: number[] = [];
   const faced: number[] = [];
@@ -48,7 +49,7 @@ function reader(counts: ((angle: number) => number)[], flat = 0) {
       if (!kept.has(shape)) kept.set(shape, angularDeflection);
       const n = counts[bodyOf(shape || 1) - 1](kept.get(shape)!);
       const indices = Uint32Array.from({ length: n * 3 }, (_, i) => (i < flat * 3 ? 0 : i % 3));
-      return { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), normals: new Float32Array(9), indices, faceGroups: new Int32Array([0, n * 3, 7]), faceCount: 1 };
+      return { positions: new Float32Array(corners), normals: new Float32Array(9), indices, faceGroups: new Int32Array([0, n * 3, 7]), faceCount: 1 };
     },
   } as unknown as OcctKernel;
   return { k, asked, released, faced };
@@ -116,6 +117,13 @@ describe("a body with more triangles than may be kept", () => {
 
   it("is counted without the triangles of no size, which the core leaves out", () => {
     const { k, asked } = reader([() => 1005], 5);
+    expect(read(k, 1000).coarser).toBeUndefined();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("is left as it was where the core counts it within the most on one of its sides, its upright walls left out", () => {
+    // They look across x: with x up they stand upright.
+    const { k, asked } = reader([() => 1100], 0, [0, 0, 0, 1, 0, 0, 0, 1, 1]);
     expect(read(k, 1000).coarser).toBeUndefined();
     expect(asked).toHaveLength(1);
   });
