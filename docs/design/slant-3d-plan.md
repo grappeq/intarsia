@@ -1,11 +1,11 @@
 # The drawing's 3D view at any angle of the 4th axis
 
-Plan of 2026-12-29 · 3 of 5 done
+Plan of 2026-12-29 · 4 of 5 done
 
 - [x] W? The page's sums for a bar at any angle · 2026-12-29 · bdddd6b9
 - [x] W? The part, the bar and its holding drawn at the angle · 2026-12-29 · bdddd6b9
 - [x] W? Faces picked in 3D at the angle, and 3D offered there · 2026-12-29 · 8cbf50d8
-- [ ] W? An open turn shows the bar at its angle, and a face clicked sets the angle, with no button first · to build, after the picking
+- [x] W? An open turn shows the bar at its angle, and a face clicked sets the angle, with no button first · 2026-12-29 · a763ecc6
 - [ ] W? "Turn to this face" from a right click, on the 4th axis · later
 
 Asked for by the owner on 2026-12-29, with a hexagonal part: four of its six flats come up at
