@@ -6,7 +6,7 @@
 
 import type { DesignRegion, EdgeAlong, FlatArea, Feature, Ring } from "../core/types";
 import { FIRST_LIE, isLie, lieKey, mirrorsPlan, pageLaid, pointLying, sameLie, type Rot } from "./lie";
-import { faceOfShape, type KeyFace } from "./shapeFaces";
+import { faceOfShape, ofShown, shownAngle, type KeyFace, type ShownFace } from "./shapeFaces";
 
 export { pointLying };
 import type { Shown } from "./shown";
@@ -92,6 +92,8 @@ export function regionLying<R extends Pick<DesignRegion, "outer" | "holes"> & { 
   return out;
 }
 
+const isAngle = (shown: ShownFace): shown is `a${number}` => shownAngle(shown) !== null;
+
 /**
  * What the shapes of `face` are laid by where the material lies as `lie`, `size` as it first lay: the lie and the size of the page they
  * are kept on, so that a point of the page is laid with it as a point of the plan. Null where nothing is to be done to them: the first
@@ -108,9 +110,11 @@ export function shapesFrame(face: KeyFace, lie: Rot | null, size: Size): { frame
 /**
  * The shapes of the drawing as a view of the face `face`, up as the material lies as `lie`, takes them: a part's shapes of that face
  * only, laid as the material lies; drawn shapes as they are. The same list where nothing is of another face and the lie is the first,
- * so that a project with no turn is drawn from what it always was.
+ * so that a project with no turn is drawn from what it always was. At a slant (`face` an angle) the shapes of that angle, which are
+ * kept in its page's frame and so are not turned, and no others.
  */
-export function regionsLying<R extends DesignRegion>(regions: readonly R[], face: KeyFace, lie: Rot | null, size: Size): R[] {
+export function regionsLying<R extends DesignRegion>(regions: readonly R[], face: ShownFace, lie: Rot | null, size: Size): R[] {
+  if (isAngle(face)) return regions.every((region) => ofShown(region.feature, face)) ? (regions as R[]) : regions.filter((region) => ofShown(region.feature, face));
   const { frame, none } = shapesFrame(face, lie, size);
   if (!frame && !none && regions.every((region) => faceOfShape(region.feature) === face)) return regions as R[];
   return regions.flatMap((region) => {
@@ -121,7 +125,9 @@ export function regionsLying<R extends DesignRegion>(regions: readonly R[], face
 }
 
 /** A number tag as the material lies, its shape being of `face`: its place in the plan laid; its height is the shape's own. */
-export function tagLying(tag: ShapeTag, face: KeyFace, lie: Rot | null, size: Size): ShapeTag {
+export function tagLying(tag: ShapeTag, face: ShownFace, lie: Rot | null, size: Size): ShapeTag {
+  // At a slant the tag is on the angle's page already.
+  if (isAngle(face)) return tag;
   const { frame } = shapesFrame(face, lie, size);
   if (!frame) return tag;
   const [x, y] = planLying(frame.lie, frame.size, tag.x, tag.y);

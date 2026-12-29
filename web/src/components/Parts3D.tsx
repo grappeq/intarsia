@@ -24,9 +24,15 @@ import { useJawsOnBar } from "../state/useJawsOnBar";
 import { addAxisLabels } from "./axisLabels";
 import { buildBarScene, followChucks, holdingColours } from "./barScene";
 import { ClearancesBar, useClearances } from "./Clearances";
-import { barOutline } from "./barOutline";
+import { barOutline, stockBlock } from "./barOutline";
 import { buildRoundStock } from "./roundStock";
 import { usePickView } from "../state/pickingNow";
+import { shownBy } from "../model/pickingFace";
+import { sidesNow } from "../model/sidesNow";
+import { slantRotation } from "../model/slant";
+import { angleKey, partsAtAngle, pointAtAngle } from "../model/slantLying";
+import { slantSizeOfSide } from "../model/slantThickness";
+import { useSidesOf } from "../state/useStepSides";
 import { liveSwing, NO_SWING_POSE, poseIsReset, poseWhenSwingEnds, subscribeSwing, liveSwingPose, type LiveSwing, type SwingPose } from "../state/turnSwingLive";
 import { cameraPlan, copyCamera, directionOf, fittedToBox, keepAt, shiftedCamera, stockCentre, swingCentreOffset, turnFitDistance, type CameraKept } from "../model/turnCamera";
 import { partName } from "../model/scaledPart";
@@ -144,23 +150,32 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const chosenParts = partsIn(design, selectedParts).map((model) => model.id);
   // The side the view shows: the part, its shapes and their tags as the material lies when that side is up. Not while the drawing is edited.
   const pick = usePickView(true);
+  // At a slant of a bar on the axis there is no lie: the bar stands at this angle (`slantLying.ts`).
+  const angle = arranging ? undefined : pick.angle;
   const lay = arranging ? null : pick.lie;
   const turnOpen = !arranging && pick.turn === true;
-  const face = arranging ? "top" : pick.face;
-  const lie = lieKey(lay);
+  const face = arranging ? "top" : shownBy(pick);
+  const lie = angle === undefined ? lieKey(lay) : angleKey(angle);
   // The stock as it lies is the first lie's size turned with the material: a quarter spin swaps its width and depth. `stock` is as it first lay.
+  // At a slant the size is the one the core says for the side, and nothing is drawn until it has.
   const [first0, first1, first2] = stock;
-  const [width, depth, thickness] = sizeLying(lay ?? FIRST_LIE, stock);
+  const sides = useSidesOf(project);
+  const slantSize = angle === undefined ? null : slantSizeOfSide(sidesNow(sides, project.steps), pick.side);
+  const waiting = angle !== undefined && !slantSize;
+  const [width, depth, thickness] = slantSize ?? sizeLying(lay ?? FIRST_LIE, stock);
   const marked = useUnreachedMark(project.id);
   // A bar on the 4th axis: the chucks and the tailstock, as the view of the stock draws them; the same sizes give the same object.
   const held = useMaterialHeldOf(project);
   const jaws = useJawsOnBar(project)?.now;
-  const axisKey = JSON.stringify(barHolding(held, project, { lie, depth, thickness, turnOpen }, jaws));
+  const axisKey = JSON.stringify(waiting ? null : barHolding(held, project, { lie, depth, thickness, turnOpen }, jaws));
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof barHolding>, [axisKey]);
   const round = project.base.bar === "round";
   const unsaid = axis !== null && !!project.base.lengthNotSaid;
   const clearances = useClearances(project, axis, lie);
-  const parts = useMemo(() => shownLying(laid, lay, stock), [laid, lie, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
+  const parts = useMemo(
+    () => (angle === undefined ? shownLying(laid, lay, stock) : waiting ? [] : partsAtAngle(laid, angle, stock, [width, depth, thickness])),
+    [laid, lie, first0, first1, first2, width, depth, thickness, waiting], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const key = `${laidKey}|${lie}|${turnOpen}`;
   // The parts as the scene is made of them, read when it is made.
   const shown = useRef(parts);
@@ -170,9 +185,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const tagsShown = useMemo(() => {
     const own = tags.map((tag) => tagLying(tag, face, lay, stock));
     if (!marked || arranging) return own;
-    const [x, y, z] = lay ? pointLying(lay, stock, [marked.at[0], marked.at[1], marked.height]) : [marked.at[0], marked.at[1], marked.height];
+    const place: Vec3 = [marked.at[0], marked.at[1], marked.height];
+    const [x, y, z] = angle !== undefined ? pointAtAngle(angle, stock, [width, depth, thickness], place) : lay ? pointLying(lay, stock, place) : place;
     return [...own, { id: -1, label: "▲", x, y, z, room: 0 }];
-  }, [tags, face, lie, marked, arranging, first0, first1, first2]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tags, face, lie, marked, arranging, first0, first1, first2, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
   const picking = usePartPicking(project, active, models, arranging);
   const tip = useRef<HTMLDivElement>(null);
   const view = useRef<Scene | null>(null);
@@ -184,6 +200,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   // Whether a swing is going on: a change of it makes this drawn again, so that the pose is put back after React has committed.
   const swingLive = useSyncExternalStore(subscribeSwing, () => liveSwing() !== null, () => false);
   const live = useRef<Live>(null as unknown as Live);
+  // How the view has the bar turned from how it first lay: what a face's direction in the view is undone by.
+  const turnedBy = angle === undefined ? lay : slantRotation(angle);
   live.current = {
     editing: arranging,
     levels: !arranging && (!active || active.task.type === "pocket"),
@@ -222,10 +240,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     dispatch,
     model: (id) => models.find((one) => one.id === id),
     marked: marked && !arranging ? { model: marked.model, face: marked.face } : null,
-    askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(lay, normal) }),
+    askFace: (x, y, normal) => bringsUp(project) && setFaceMenu({ x, y, direction: firstDirection(turnedBy, normal) }),
     // While the open turn asks for a face to bring up: the face clicked goes to it, as a direction of the material as it first lay.
     bringing: () => turnOpen && activeStepId !== null && bringAsk.stepId() === activeStepId,
-    bringFace: (normal) => bringAsk.take(firstDirection(lay, normal)),
+    bringFace: (normal) => bringAsk.take(firstDirection(turnedBy, normal)),
     picking,
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of what a mode works on, is
@@ -235,7 +253,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
   useEffect(() => {
     const el = host.current;
-    if (!el) return;
+    // At a slant with no size from the core yet there is nothing to draw: never the bar as it first lay.
+    if (!el || waiting) return;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -471,8 +490,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     // The stock, seen through, with its edges drawn. Last, so that the parts show through it. A round bar is drawn round, and one
     // whose length nobody has said is its outline only, dashed: no bar is said to be measured.
     const see = { transparent: true, opacity: 0.3, depthWrite: false };
-    const block = new THREE.BoxGeometry(Math.max(width, 1e-3), Math.max(depth, 1e-3), Math.max(thickness, 1e-3));
-    block.translate(width / 2, depth / 2, thickness / 2);
+    const block = stockBlock([width, depth, thickness], angle === undefined || round ? undefined : { angle, first: [first0, first1, first2] });
     if (!unsaid) {
       if (axis && round) {
         const bar = buildRoundStock(plainRoundBar(axis.length, thickness), axis, "", color, null);
@@ -977,7 +995,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
     // `key` stands for the parts: their triangles and where they lie.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, width, depth, thickness, color, keepCamera, turnOpen, axis, round, unsaid]);
+  }, [key, width, depth, thickness, color, keepCamera, turnOpen, axis, round, unsaid, waiting]);
 
   // The scene's effect is above, so this runs after it: the pose of a swing is put back once no swing is live and no turn is open. With
   // a turn open it waits for the scene of the new lie, which starts with none; shown unturned here, the old lie would flash.
@@ -985,7 +1003,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     if (poseIsReset(swingLive, turnOpen)) view.current?.resetPose();
   });
 
-  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
+  const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : shownNote(models.length, showable, reading) || (turnOpen ? slantDrawn(active?.task) : null) || (axis ? axisCaption(axis) : null);
   return (
     <>
       <div className="parts-3d" ref={host} role="img" aria-label={models.length > 0 ? "The stock in 3D, with the parts in it" : "The bar in 3D, as it is held"}>
