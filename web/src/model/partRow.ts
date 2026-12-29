@@ -7,6 +7,7 @@ import type { Design, ModelCheck, PlacedModel, Project, StockTimeline } from "..
 import { allShapesOf, isSlope, partLayer, shapesOf } from "./features";
 import { holesBehind, noteMarks, notesTurnedWhole, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
 import { cardOf, type Card } from "./partCard";
+import type { ReadPart } from "./reader";
 import { sidesOf } from "./undersideWaits";
 import { otherFaceComesUp } from "./shapeFaces";
 import { cannotLayOver, unlaidWords } from "./unlaid";
@@ -54,6 +55,22 @@ function slopesMark(mark: NoteMark, design: Design, modelId: number, never: bool
   const any = shapesOf(design, modelId).some((region) => isSlope(region.feature));
   if (ids.length === 0) return never || any ? { ...rest, quiet: true } : { ...SLOPES_BEHIND };
   return { ...rest, text: `Slopes: ${ids.length}`, go: { to: "shapes", ids }, quiet: true };
+}
+
+/** What the row says of a part whose curves were read coarser than the file has them, to fit the core (`meshToFit`). */
+export const SIMPLIFIED = {
+  text: "Curves slightly simplified",
+  title: "This part is more detailed than the app can work with, so its curves were simplified a little. They are still within 0.01 mm of your file.",
+  quiet: true,
+} as const;
+
+/**
+ * `SIMPLIFIED` for a placed model whose own body was read coarser, or, placed as the whole file, any body of it. None while its file
+ * is not read. A fact of the part as read, so it is said in every state of the project.
+ */
+export function simplifiedMarks(model: Pick<PlacedModel, "body">, part: Pick<ReadPart, "coarser"> | undefined): NoteMark[] {
+  const listed = part?.coarser?.some(({ body }) => model.body === undefined || body === model.body);
+  return listed ? [{ ...SIMPLIFIED }] : [];
 }
 
 /** What an opened row says of a part beside its size and place: each is a mark or a line of its own. */
@@ -141,6 +158,8 @@ export interface PartLooks {
   /** That its file is missing or not read (`unreadMark`), or "". */
   unread(model: PlacedModel): string;
   writing(model: PlacedModel): boolean;
+  /** What the reader made of its file, undefined while it is not read. */
+  read(model: PlacedModel): Pick<ReadPart, "coarser"> | undefined;
 }
 
 /**
@@ -163,7 +182,10 @@ export function partsSaid(
     // Of a part turned all over its length, the underside is cut and no face is out of reach for lying underneath.
     const round = wholeTurned(timeline, project, model);
     const noted = look.noted(model);
-    const marks = shapeMarks(design, model, noted && round ? { ...noted, notes: notesTurnedWhole(noted.notes) } : noted, otherFaceComesUp(sidesOf(project)), unlaid);
+    const marks = [
+      ...shapeMarks(design, model, noted && round ? { ...noted, notes: notesTurnedWhole(noted.notes) } : noted, otherFaceComesUp(sidesOf(project)), unlaid),
+      ...simplifiedMarks(model, look.read(model)),
+    ];
     const sits = look.sits(model).filter((check) => !(round && check.kind === "lifted"));
     // A part that could not be checked says why on its own: its file not read is that.
     const unread = card.state === "unchecked" ? "" : look.unread(model);

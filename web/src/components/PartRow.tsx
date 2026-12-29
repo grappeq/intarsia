@@ -61,10 +61,11 @@ export function usePartsSaid(design: Design) {
         sits: (model) => checks.get(model.id) ?? [],
         unread: (model) => unread[(design.models ?? []).indexOf(model)] ?? "",
         writing: (model) => written.includes(writingKey(project.id, model.id)),
+        read: (model) => parts.get(partName(model)),
       }),
     // `unread` is read through its words; `noted` tells that the notes have changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [timeline, project, design, calledOff, checks, unreadKey, noted, written],
+    [timeline, project, design, calledOff, checks, unreadKey, noted, written, parts],
   );
   return { ...said, busy, workOut };
 }

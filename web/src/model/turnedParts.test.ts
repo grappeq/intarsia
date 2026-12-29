@@ -168,6 +168,7 @@ describe("the underside of a part turned all over", () => {
     sits: () => [{ model: 1, kind: "lifted", refused: false, text: "Lifted 1 mm." }],
     unread: () => "",
     writing: () => false,
+    read: () => undefined,
   };
   const worked = (of: Project) => ({ project: of, result: result(of, part()) });
   const said = (of: Project, timeline: Parameters<typeof partsSaid>[0] = worked(of)) => partsSaid(timeline, of, of.design!, false, look).said.get(1)!;
