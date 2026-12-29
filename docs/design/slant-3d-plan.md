@@ -99,7 +99,8 @@ flat page and in 3D, giving the same shape; the same with the part tilted in the
   works. Of two quick clicks the last one counts, whichever the core answers first.
 - A face clicked while the bar stands at a slant: the direction is undone by the whole
   rotation, not by one of the 24.
-- One click is one step of undo. A turn by hand on the bed is as it was.
+- Undo covers changes of the drawing only, so a turn's angle, clicked or typed, is not taken back
+  by it, as before. A turn by hand on the bed is as it was.
 
 ## Not part of it
 
