@@ -236,7 +236,7 @@ pub fn model_features_noted(
     placed_json: &str,
     faces_json: Option<String>,
 ) -> Result<String, JsError> {
-    model_features_of(triangles, placed_json, faces_json.as_deref().unwrap_or(""))
+    watched(|| model_features_of(triangles, placed_json, faces_json.as_deref().unwrap_or("")))
         .map(|(shapes, notes, unreached)| {
             to_json(&serde_json::json!({ "shapes": shapes, "notes": notes, "unreached": unreached }))
         })
@@ -1006,8 +1006,8 @@ thread_local! {
 /// Sets who is told how far long work is, or with nothing, nobody. The
 /// listener is called with the stage's name, how many of its parts are done
 /// and how many there are (both 0 for a stage that is not counted), while a
-/// call that builds a file, cuts a board or takes the stock through the list
-/// is going on. What a call gives does not depend on it.
+/// call that builds a file, cuts a board, takes the stock through the list or
+/// finds a part's shapes is going on. What a call gives does not depend on it.
 #[wasm_bindgen(js_name = setProgress)]
 pub fn set_progress(listener: Option<js_sys::Function>) {
     PROGRESS.with(|p| *p.borrow_mut() = listener);

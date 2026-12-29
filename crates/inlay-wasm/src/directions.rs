@@ -53,7 +53,7 @@ pub fn model_features_of_angle(
     project_json: &str,
     angle: f64,
 ) -> Result<String, JsError> {
-    features_of_angle(triangles, placed_json, faces_json.as_deref().unwrap_or(""), project_json, angle).map_err(|e| JsError::new(&e))
+    crate::watched(|| features_of_angle(triangles, placed_json, faces_json.as_deref().unwrap_or(""), project_json, angle)).map_err(|e| JsError::new(&e))
 }
 
 /// [`model_features_of_angle`], its error in words.

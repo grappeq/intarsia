@@ -89,6 +89,7 @@ use crate::geom::offset::total_area;
 use crate::geom::{distance, Point, Region, Ring};
 use crate::holes::{cross, dot, norm, unit, z_range, FaceKind, Reading, UPRIGHT};
 use crate::model::Triangle;
+use crate::progress::{self, Stage};
 use crate::project::{EdgeShape, Side};
 use crate::toolpath::P3;
 
@@ -764,6 +765,14 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
     }
     // Something of them is seen from above, however small.
     let mut seen = false;
+    // How far it is, for whoever watches: each triangle counts twice, held
+    // against what stands over it and put in its region.
+    let total = 2 * sloped.iter().map(|&i| up[i].len()).sum::<usize>();
+    let pace = progress::every(total);
+    let mut at = 0;
+    if total > 0 {
+        progress::report(Stage::Shapes, 0, total);
+    }
     let over = over::Over::new(over);
     let mut out = Vec::new();
     for members in hanging_together(reading, sloped) {
@@ -771,6 +780,8 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
         let mut pieces: Vec<(Region, usize, f64, f64)> = Vec::new();
         for &k in &members {
             for t in &up[sloped[k]] {
+                progress::turn(Stage::Shapes, at, total, pace);
+                at += 1;
                 let n = winding(t);
                 // On its plane, and never past its own corners, which
                 // rounding at the pieces' corners may ask for.
@@ -783,6 +794,9 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
                 }
             }
         }
+        let held: usize = members.iter().map(|&k| up[sloped[k]].len()).sum();
+        let from = at;
+        at += held;
         if pieces.is_empty() {
             continue;
         }
@@ -793,7 +807,12 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
             .collect();
         let boxes: Vec<[f64; 4]> = regions.iter().map(box_of).collect();
         let mut found: Vec<(f64, f64, Vec<usize>)> = vec![(f64::NEG_INFINITY, f64::INFINITY, Vec::new()); regions.len()];
-        for (piece, k, low, high) in &pieces {
+        let each = progress::every(pieces.len());
+        for (i, (piece, k, low, high)) in pieces.iter().enumerate() {
+            if i % each == 0 {
+                // The share of the group's triangles that its pieces so far are.
+                progress::report(Stage::Shapes, from + (held as f64 * i as f64 / pieces.len() as f64) as usize, total);
+            }
             // The region it lies in: the one it shares the most with where
             // more than one is near.
             let b = box_of(piece);

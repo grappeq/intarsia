@@ -452,3 +452,38 @@ fn dense_twisted_bars_are_read_in_a_moment() {
     assert!(surfaces_of(&found.shapes).len() >= 10, "{:?}", found.notes);
     assert!(took.as_secs_f64() < 10.0, "took {took:.1?}");
 }
+
+/// What is said of how far the finding of shapes is never goes back nor past
+/// its end, over parts of one group of faces and of several, and changes
+/// nothing of what is found.
+#[test]
+fn the_finding_of_shapes_says_how_far_it_is() {
+    use crate::progress::{watch, Report, Stage, MOST_REPORTS};
+    for bars in [1, 3] {
+        let bar = twisted_bars(bars, 60, 24, 17.0);
+        let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+        let alone = bar.found(&placed);
+        let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Report>::new()));
+        let into = said.clone();
+        let watched = watch(move |r| into.borrow_mut().push(r), || bar.found(&placed));
+        assert_eq!(watched, alone);
+        let said = said.borrow();
+        assert!(said.iter().all(|r| r.stage == Stage::Shapes && r.total == said[0].total && r.total > 0));
+        assert_eq!(said[0].done, 0);
+        assert!(said.windows(2).all(|w| w[0].done <= w[1].done), "{bars} bars: goes back");
+        assert!(said.last().unwrap().done as f64 > 0.9 * said[0].total as f64, "{bars} bars: stops short");
+        assert!(said.len() <= (bars + 1) * (MOST_REPORTS + 2), "{bars} bars: {} words", said.len());
+    }
+}
+
+/// A part with nothing sloped has nothing to count, and says nothing.
+#[test]
+fn a_part_with_no_sloped_face_says_nothing_of_its_shapes() {
+    let said = std::rc::Rc::new(std::cell::RefCell::new(0));
+    let into = said.clone();
+    let plate = crate::model::fixtures::plate_with_pocket();
+    let faces = plane_faces(&plate);
+    let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+    crate::progress::watch(move |_| *into.borrow_mut() += 1, || features_with(&plate, Some(&faces), &placed).unwrap());
+    assert_eq!(*said.borrow(), 0);
+}
