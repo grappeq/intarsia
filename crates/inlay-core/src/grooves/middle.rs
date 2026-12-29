@@ -8,9 +8,10 @@
 use std::collections::HashMap;
 
 use super::{skin::RimPoint, No};
+use crate::geom::boolean::union;
 use crate::geom::medial::medial_axis;
 use crate::geom::simplify::simplify_ring;
-use crate::geom::{distance, Point, Region, Ring};
+use crate::geom::{distance, ring_area, Point, Region, Ring};
 use crate::import::join::thin;
 
 /// How far the points left out of the rim, and of the middle, may lie off it.
@@ -34,7 +35,12 @@ pub(super) fn middle(rim: &[RimPoint], radius: f64) -> Result<Middle, No> {
     let mut rim: Vec<(Point, bool)> = rim.iter().map(|([x, angle, _], open)| ([*x, angle * radius], *open)).collect();
     let ends = [run_on(&mut rim, 1.0), run_on(&mut rim, -1.0)];
     let ring: Ring = rim.iter().map(|(p, _)| *p).collect();
-    let Ok(edges) = medial_axis(&Region::new(simplify_ring(&ring, OFF))) else { return Err(No::Tangled) };
+    if !ring.iter().flatten().all(|v| v.is_finite()) {
+        return Err(No::Tangled);
+    }
+    // At an upright wall the rim may cross itself by a hair: what it goes round there is left out.
+    let whole = union(&[Region::new(simplify_ring(&ring, OFF))]).into_iter().map(|region| region.outer).max_by(|a, b| ring_area(a).abs().total_cmp(&ring_area(b).abs()));
+    let Ok(edges) = medial_axis(&Region::new(whole.unwrap_or_default())) else { return Err(No::Tangled) };
 
     let mut nodes: Vec<(Point, f64)> = Vec::new();
     let mut known = HashMap::new();

@@ -406,3 +406,17 @@ fn a_part_wound_to_look_in_has_the_same_grooves() {
     let inside_out: Vec<Triangle> = part.iter().map(|[a, b, c]| [*a, *c, *b]).collect();
     assert_eq!(grooves_of(&inside_out).unwrap(), grooves_of(&part).unwrap());
 }
+
+/// A groove from a CAD program that ends at an upright wall: by that wall its rim goes back over
+/// itself for a third of a millimetre, a hair to the side.
+#[test]
+fn a_rim_that_goes_back_over_itself_at_an_upright_wall_has_its_middle() {
+    let one_way = [[8.8, 6.6], [8.3, 7.1], [7.858, 7.6], [8.078, 7.366], [7.1, 8.2], [28.4, 29.5]];
+    let back = [[30.1, 27.9]];
+    for fold in [true, false] {
+        let rim: Vec<skin::RimPoint> = one_way.iter().chain(&back).filter(|p| fold || !(7.5..8.2).contains(&p[0])).map(|[x, y]| ([*x, y / R, R], false)).collect();
+        let Ok(middle) = middle(&rim, R) else { panic!("fold {fold}") };
+        assert!(near(middle.width, 2.3, 0.1), "fold {fold}: {}", middle.width);
+        assert!(middle.line[0][0] < 10.0 && middle.line[middle.line.len() - 1][0] > 27.0, "fold {fold}: {:?}", middle.line);
+    }
+}
