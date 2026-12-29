@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Cancelled } from "../core/calls";
 import type { Design, FoundShape, ModelCheck, PlacedModel, Project } from "../core/types";
 import { bringModel, bytesFault, inOrder, isDrawingName, isModelName, MOST_MODEL_BYTES, sizeFault, type Bringing } from "./bring";
 import type { ReadPart } from "./reader";
@@ -237,5 +238,61 @@ describe("files brought in together", () => {
     expect(names(drawings)).toEqual(["logo.svg", "frame.dxf"]);
     expect(names(models)).toEqual(["part.step", "lid.STP"]);
     expect(inOrder([])).toEqual({ others: [], drawings: [], models: [] });
+  });
+});
+
+describe("a part's bringing that is called off", () => {
+  const before = () => project("p1", design());
+
+  /** Brings a file in with the work called off at `when`, and says what became of the project. */
+  async function calledOff(when: "duringRead" | "duringKeep" | "duringFeatures", throwing = false) {
+    const stop = new AbortController();
+    const open = before();
+    const { to, state } = app(open, {
+      [when]: () => {
+        stop.abort();
+        if (throwing) throw new Cancelled();
+      },
+    });
+    await expect(bringModel(file(), to, { signal: stop.signal })).rejects.toBeInstanceOf(Cancelled);
+    expect(state.open).toBe(open);
+    expect(state.did).not.toContain("place");
+    return state;
+  }
+
+  it("while the file is read leaves the project as it was, and keeps nothing", async () => {
+    expect((await calledOff("duringRead")).did).toEqual(["read"]);
+    expect((await calledOff("duringRead", true)).did).toEqual(["read"]);
+  });
+
+  it("between reading and placing places nothing", async () => {
+    await calledOff("duringKeep");
+  });
+
+  it("while its shapes are found places nothing, and not a part without shapes", async () => {
+    await calledOff("duringFeatures");
+    await calledOff("duringFeatures", true);
+  });
+
+  it("hands the reading and the finding of the shapes what they are watched by", async () => {
+    const stop = new AbortController();
+    const seen: unknown[] = [];
+    const told: (number | null)[] = [];
+    const { to } = app(before());
+    const read = to.read;
+    to.read = (of, bytes, watch) => {
+      seen.push(watch?.signal);
+      watch?.onProgress?.({ done: 1, total: 2 });
+      return read(of, bytes);
+    };
+    to.features = async (_part, _placed, watch) => {
+      seen.push(watch?.signal);
+      watch?.onProgress?.(0.5);
+      return [];
+    };
+    const brought = await bringModel(file(), to, { signal: stop.signal, onRead: ({ done }) => told.push(done), onShapes: (part) => told.push(part) });
+    expect(brought.how).toBe("placed");
+    expect(seen).toEqual([stop.signal, stop.signal]);
+    expect(told).toEqual([1, null, 0.5]);
   });
 });

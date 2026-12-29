@@ -30,7 +30,7 @@ pub fn model_features_of_face(
     project_json: &str,
     face: &str,
 ) -> Result<String, JsError> {
-    features_of_face(triangles, placed_json, faces_json.as_deref().unwrap_or(""), project_json, face).map_err(|e| JsError::new(&e))
+    crate::watched(|| features_of_face(triangles, placed_json, faces_json.as_deref().unwrap_or(""), project_json, face)).map_err(|e| JsError::new(&e))
 }
 
 /// [`model_features_of_face`], its error in words.

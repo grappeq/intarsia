@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mesh, OcctKernel, ShapeHandle } from "occt-wasm";
 import pkg from "../../package.json";
-import { facesOfBody, groupsOf, looksAgainst } from "./readStep";
+import { facesOfBody, groupsOf, looksAgainst, readStep } from "./readStep";
 
 const h = (n: number) => n as ShapeHandle;
 
@@ -138,5 +138,48 @@ describe("which way a face looks, told from the mesh's normals", () => {
     expect(looksAgainst({ kind: "torus", axis: [0, 0, 1], at: [0, 0, 0], radius: 6, minor: 2 }, inside, 0, 1, true)).toBe(false);
     expect(looksAgainst({ kind: "other" }, floor, 0, 1, true)).toBe(true);
     expect(looksAgainst({ kind: "plane", normal: [0, 0, 1] }, mesh(ring, [0, 0, 0]), 0, 1, true)).toBe(true);
+  });
+});
+
+/** A file of so many bodies of so many faces each, for a reader that keeps what it is asked to mesh. A face in `bad` cannot be meshed by itself. */
+function filed(bodies: number, faces: number, bad: number[] = []) {
+  const meshed: number[] = [];
+  const facesOf = (solid: number) => Array.from({ length: faces }, (_, i) => h(solid * 100 + i));
+  const solids = Array.from({ length: bodies }, (_, i) => h(i + 1));
+  const k = {
+    importStep: () => h(0),
+    subShapeCount: () => bodies,
+    getSubShapes: (shape: ShapeHandle, kind: string) => {
+      if (kind === "solid") return solids;
+      if (shape === 0) return solids.flatMap(facesOf);
+      return facesOf(shape === 0 ? 1 : shape);
+    },
+    surfaceType: () => "plane",
+    meshShape: (shape: ShapeHandle) => {
+      meshed.push(shape);
+      if (bad.includes(shape)) throw new Error("no triangles of this one");
+      return { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), normals: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) };
+    },
+  } as unknown as OcctKernel;
+  return { k, meshed };
+}
+
+describe("how far a file's reading is", () => {
+  const options = { deflection: 0.01, angle: 0.1 };
+
+  it("is said body by body, and no face is meshed by itself", () => {
+    const { k, meshed } = filed(2, 2);
+    const told: [number, number][] = [];
+    readStep(k, new ArrayBuffer(0), options, (done, total) => told.push([done, total]));
+    expect(told).toEqual([[1, 2], [2, 2]]);
+    expect(meshed).toEqual([1, 2]);
+  });
+
+  it("is not said of a single body, of which nothing is known until it is done", () => {
+    const { k, meshed } = filed(1, 3);
+    const told: number[] = [];
+    readStep(k, new ArrayBuffer(0), options, (done) => told.push(done));
+    expect(told).toEqual([]);
+    expect(meshed).toHaveLength(1);
   });
 });

@@ -129,7 +129,7 @@ import { fileChecks } from "../components/fileStatus";
 import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
-import { bringModel } from "../model/bring";
+import { loadPart } from "../state/loadPart";
 import { bodyCount } from "../model/bodies";
 import { alongOf, stretchLength } from "../model/stretch";
 import { bitAngle, countedShapes, isPlainEdge, MOST_MARGIN, shapeCountOf, shapesLost, shapesOf as partShapes, turningSteps } from "../model/features";
@@ -2127,11 +2127,13 @@ export const COMMANDS: Command[] = withFinishing([
       }
       let brought;
       try {
-        brought = await bringModel(
+        brought = await loadPart(
           { name: input.file.name, bytes },
           bringingTo(host),
+          "agent",
         );
       } catch (e) {
+        if (isCancelled(e)) throw new CommandError("failed", CALLED_OFF);
         throw new CommandError("invalid_input", message(e));
       }
       if (brought.how === "awaited") lookAgain(brought.fingerprint);

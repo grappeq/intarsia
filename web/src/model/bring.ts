@@ -2,13 +2,15 @@
 // placed. Free of the window, the reader, the store and the core, which it
 // is given, so that it can be tested.
 
+import { Cancelled, isCancelled } from "../core/calls";
 import type { FoundShape, ModelCheck, PlacedModel, Project } from "../core/types";
 import { normaliseDesign } from "../state/model";
 import { modelsOf, MOST_MODEL_BYTES } from "../storage/modelFile";
 import { bodyCount } from "./bodies";
 import { movedFound, withFeatures } from "./features";
 import { placeNew } from "./place";
-import type { ReadPart } from "./reader";
+import type { ReadPart, ReadProgress, ReadWatch } from "./reader";
+import type { ShapesWatch } from "./shapesRun";
 import type { PartOf } from "./scaledPart";
 
 /** The least and the most a part may measure along any axis, mm: what the core takes in a project, `PlacedModel::validate`. */
@@ -52,7 +54,7 @@ export interface Bringing {
   /** The core's fingerprint of a file's bytes. */
   fingerprintOf(bytes: Uint8Array): Promise<string>;
   /** The part of a STEP file, read from its bytes. */
-  read(of: PartOf, bytes: Uint8Array): Promise<ReadPart>;
+  read(of: PartOf, bytes: Uint8Array, watch?: ReadWatch): Promise<ReadPart>;
   /** Whether the store keeps a model. */
   has(fingerprint: string): Promise<boolean>;
   /** Keeps a model in the store. */
@@ -64,7 +66,18 @@ export interface Bringing {
   /** What the core says of how a project's parts sit in its stock. */
   checks(project: Project): Promise<ModelCheck[]>;
   /** The core's shapes of a part read, placed as `placed` says, with the margin of the user's tool list. */
-  features(part: ReadPart, placed: PlacedModel): Promise<FoundShape[]>;
+  features(part: ReadPart, placed: PlacedModel, watch?: ShapesWatch): Promise<FoundShape[]>;
+}
+
+/** Who watches a model being brought: told how far it is, and able to call it off. */
+export interface BringWatch {
+  signal?: AbortSignal;
+  /** How far the file's reading is. */
+  onRead?: (progress: ReadProgress) => void;
+  /** The finding of its shapes: null when it begins, then how far it is, 0 to 1, where that is known. */
+  onShapes?: (part: number | null) => void;
+  /** The part is being placed: from here it cannot be called off. */
+  onPlacing?: () => void;
 }
 
 /** What came of bringing a model, and what is to be said of it. */
@@ -81,9 +94,13 @@ const mm = (size: readonly number[]) => size.map((n) => +n.toFixed(2)).join(" by
 /**
  * Brings a STEP file into the open project: it is read, kept beside the projects under the fingerprint of its bytes, and its part
  * placed in the stock, stood on its thinnest side in the middle of the page. A project without a drawing gets its page from the
- * part. Fails for a file that cannot be read, and for a part that is no part to place.
+ * part. Fails for a file that cannot be read, and for a part that is no part to place. Called off by `watch.signal` before the
+ * part is placed, it fails as `Cancelled` and the project is as it was.
  */
-export async function bringModel(file: { name: string; bytes: Uint8Array }, to: Bringing): Promise<Brought> {
+export async function bringModel(file: { name: string; bytes: Uint8Array }, to: Bringing, watch?: BringWatch): Promise<Brought> {
+  const stopped = () => {
+    if (watch?.signal?.aborted) throw new Cancelled();
+  };
   // Before it is read or kept: a larger one could not be kept on a server.
   const tooLarge = bytesFault(file.bytes.length);
   if (tooLarge) throw new Error(`${file.name} cannot be brought in: ${tooLarge}.`);
@@ -91,12 +108,14 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   const fingerprint = await to.fingerprintOf(file.bytes);
   let part: ReadPart;
   try {
-    part = await to.read({ fingerprint }, file.bytes);
+    part = await to.read({ fingerprint }, file.bytes, watch && { signal: watch.signal, onProgress: watch.onRead });
   } catch (error) {
+    if (isCancelled(error)) throw error;
     // Without the name of the reader's own function, which says nothing to who brought the file.
     const why = (error instanceof Error ? error.message : String(error)).replace(/^importStep:\s*/, "");
     throw new Error(`${file.name} could not be read as a STEP file: ${why}`);
   }
+  stopped();
   const fault = sizeFault(part.size);
   if (fault) throw new Error(`${file.name} cannot be placed: ${fault}.`);
 
@@ -122,10 +141,15 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   let found: FoundShape[] = [];
   let unfound: string | null = null;
   try {
-    found = await to.features(part, asked);
+    stopped();
+    watch?.onShapes?.(null);
+    found = await to.features(part, asked, watch && { signal: watch.signal, onProgress: watch.onShapes });
   } catch (error) {
+    if (isCancelled(error)) throw error;
     unfound = error instanceof Error ? error.message : String(error);
   }
+  stopped();
+  watch?.onPlacing?.();
   const after = await to.change((project) => {
     if (project.id !== into) return project;
     const { design, placed } = placeNew(model, drawing(project));

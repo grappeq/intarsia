@@ -39,6 +39,11 @@ pub enum Stage {
     Cut,
     /// A plug is fitted into its pocket. Not counted.
     Fit,
+    /// A part's shapes are found. Counted in its triangles that look up, of
+    /// sloped or curved faces: once as each is held against what stands over
+    /// it, and once more as what is seen of them is put in its shapes. A part
+    /// with none of them says nothing.
+    Shapes,
 }
 
 impl Stage {
@@ -54,6 +59,7 @@ impl Stage {
             Stage::Write => "write",
             Stage::Cut => "cut",
             Stage::Fit => "fit",
+            Stage::Shapes => "shapes",
         }
     }
 
@@ -302,6 +308,7 @@ mod tests {
                 && Stage::Step.counted()
                 && Stage::Plug.counted()
                 && Stage::Build.counted()
+                && Stage::Shapes.counted()
         );
         assert!(!Stage::Paths.counted() && !Stage::Write.counted() && !Stage::Fit.counted());
     }

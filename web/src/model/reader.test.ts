@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFLECTION, createReader, type ReadPart, type ReadReply, type ReadRequest, type ReaderWorker } from "./reader";
+import { Cancelled } from "../core/calls";
+import { DEFLECTION, createReader, everyPercent, type ReadPart, type ReadReply, type ReadRequest, type ReaderWorker } from "./reader";
 
 /** A worker that is made up: it keeps what it is sent, and says what the test has it say. */
 class FakeWorker implements ReaderWorker {
@@ -103,5 +104,89 @@ describe("reading a STEP file", () => {
       throw new Error("workers are not allowed here");
     });
     await expect(reader.read(bytes(1))).rejects.toThrow("not allowed");
+  });
+});
+
+describe("a read that is watched", () => {
+  it("is told how far it is, and a word of progress is no answer", async () => {
+    const { reader, made } = setup();
+    const told: number[] = [];
+    let answered = false;
+    const reading = reader.read(bytes(1), DEFLECTION, { onProgress: ({ done }) => told.push(done) });
+    void reading.then(() => (answered = true));
+    made[0].say({ id: 1, progress: { done: 1, total: 3 } });
+    made[0].say({ id: 1, progress: { done: 2, total: 3 } });
+    await Promise.resolve();
+    expect(answered).toBe(false);
+    made[0].say({ id: 1, part: part(1) });
+    expect(await reading).toEqual(part(1));
+    expect(told).toEqual([1, 2]);
+  });
+
+  it("that is called off ends the worker, fails as cancelled, and every other read is sent to a new one", async () => {
+    const { reader, made } = setup();
+    const stop = new AbortController();
+    const first = reader.read(bytes(1));
+    const off = reader.read(bytes(2), DEFLECTION, { signal: stop.signal });
+    const last = reader.read(bytes(3));
+    stop.abort();
+    await expect(off).rejects.toBeInstanceOf(Cancelled);
+    expect(made.length).toBe(2);
+    expect(made[0].ended).toBe(true);
+    expect(made[0].onmessage).toBeNull();
+    expect(made[1].sent.map((request) => request.id)).toEqual([1, 3]);
+    made[1].say({ id: 3, part: part(3) });
+    made[1].say({ id: 1, part: part(1) });
+    expect([(await first).bodies, (await last).bodies]).toEqual([1, 3]);
+  });
+
+  it("starts no worker for nothing when the only read is called off, and the next one reads", async () => {
+    const { reader, made } = setup();
+    const stop = new AbortController();
+    const off = reader.read(bytes(1), DEFLECTION, { signal: stop.signal });
+    stop.abort();
+    await expect(off).rejects.toBeInstanceOf(Cancelled);
+    expect(made.length).toBe(1);
+    const again = reader.read(bytes(1));
+    expect(made.length).toBe(2);
+    made[1].say({ id: 2, part: part(1) });
+    expect((await again).bodies).toBe(1);
+  });
+
+  it("is not begun when it was called off before, and a calling off after the answer does nothing", async () => {
+    const { reader, made } = setup();
+    const gone = new AbortController();
+    gone.abort();
+    await expect(reader.read(bytes(1), DEFLECTION, { signal: gone.signal })).rejects.toBeInstanceOf(Cancelled);
+    expect(made.length).toBe(0);
+    const late = new AbortController();
+    const reading = reader.read(bytes(2), DEFLECTION, { signal: late.signal });
+    made[0].say({ id: 1, part: part(1) });
+    await reading;
+    late.abort();
+    expect(made[0].ended).toBe(false);
+  });
+
+  it("goes on when whoever watches it fails", async () => {
+    const { reader, made } = setup();
+    const reading = reader.read(bytes(1), DEFLECTION, {
+      onProgress: () => {
+        throw new Error("a watcher that fails");
+      },
+    });
+    made[0].say({ id: 1, progress: { done: 1, total: 2 } });
+    made[0].say({ id: 1, part: part(1) });
+    expect((await reading).bodies).toBe(1);
+  });
+});
+
+describe("the words the worker says of how far a read is", () => {
+  it("are one for each hundredth done, and the last", () => {
+    const said: number[] = [];
+    const say = everyPercent(({ done }) => said.push(done));
+    for (let done = 1; done <= 1000; done++) say(done, 1000);
+    expect(said.length).toBe(101);
+    expect(said[0]).toBe(1);
+    expect(said.at(-1)).toBe(1000);
   });
 });

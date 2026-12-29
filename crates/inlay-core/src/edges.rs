@@ -89,10 +89,12 @@ use crate::geom::offset::total_area;
 use crate::geom::{distance, Point, Region, Ring};
 use crate::holes::{cross, dot, norm, unit, z_range, FaceKind, Reading, UPRIGHT};
 use crate::model::Triangle;
+use crate::progress::{self, Stage};
 use crate::project::{EdgeShape, Side};
 use crate::toolpath::P3;
 
 mod lean;
+mod over;
 pub use lean::leaning_note;
 
 /// A level edge, as it lies in the stock.
@@ -644,7 +646,7 @@ const CORNER: f64 = 0.002;
 /// axis, whatever the order of the triangles. Faces that touch at one
 /// corner alone hang together too. In the order of each group's first face.
 fn hanging_together(reading: &Reading, sloped: &[usize]) -> Vec<Vec<usize>> {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     let mut parent: Vec<usize> = (0..sloped.len()).collect();
     fn root(parent: &mut [usize], mut k: usize) -> usize {
         while parent[k] != k {
@@ -658,9 +660,11 @@ fn hanging_together(reading: &Reading, sloped: &[usize]) -> Vec<Vec<usize>> {
     // side, and each is held against every corner in those 27.
     let mut cells: HashMap<[i64; 3], Vec<(P3, usize)>> = HashMap::new();
     for (k, &face) in sloped.iter().enumerate() {
+        // A corner is of half a dozen triangles of its face: once is enough.
+        let mut had: HashSet<[u64; 3]> = HashSet::new();
         for t in reading.of(&reading.faces[face]) {
             for p in t {
-                if !p.iter().all(|v| v.is_finite()) {
+                if !p.iter().all(|v| v.is_finite()) || !had.insert(p.map(f64::to_bits)) {
                     continue;
                 }
                 let cell = p.map(|v| (v / CORNER).floor() as i64);
@@ -696,7 +700,7 @@ fn hanging_together(reading: &Reading, sloped: &[usize]) -> Vec<Vec<usize>> {
 /// stands above it where the two shadows meet. Two triangles of a solid
 /// cross nowhere, so where their shadows meet one is wholly above the
 /// other: asked at the middle of what they share, which is convex.
-fn seen_of(t: &Triangle, over: &[(Triangle, [f64; 4], f64)]) -> Vec<Region> {
+fn seen_of(t: &Triangle, over: &[over::Standing]) -> Vec<Region> {
     let ring: Ring = t.iter().map(|p| [p[0], p[1]]).collect();
     if crate::geom::ring_area(&ring).abs() <= 1e-9 {
         return Vec::new();
@@ -708,10 +712,11 @@ fn seen_of(t: &Triangle, over: &[(Triangle, [f64; 4], f64)]) -> Vec<Region> {
     };
     let (low, high) = bounds_of(t);
     let mut hiding: Vec<Region> = Vec::new();
-    for (d, b, top) in over {
-        if *top <= low[2] + 1e-9 || b[0] >= high[0] || b[2] <= low[0] || b[1] >= high[1] || b[3] <= low[1] {
+    for one in over {
+        if !over::near(one, low, high) {
             continue;
         }
+        let d = &one.0;
         let ring: Ring = d.iter().map(|p| [p[0], p[1]]).collect();
         if crate::geom::ring_area(&ring).abs() <= 1e-9 {
             continue;
@@ -762,25 +767,28 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
     }
     // Something of them is seen from above, however small.
     let mut seen = false;
-    // What may stand over a triangle, with its shadow's box and its top.
-    let over: Vec<(Triangle, [f64; 4], f64)> = over
-        .iter()
-        .map(|d| {
-            let (low, high) = bounds_of(d);
-            (*d, [low[0], low[1], high[0], high[1]], high[2])
-        })
-        .collect();
+    // How far it is, for whoever watches: each triangle counts twice, held
+    // against what stands over it and put in its region.
+    let total = 2 * sloped.iter().map(|&i| up[i].len()).sum::<usize>();
+    let pace = progress::every(total);
+    let mut at = 0;
+    if total > 0 {
+        progress::report(Stage::Shapes, 0, total);
+    }
+    let over = over::Over::new(over);
     let mut out = Vec::new();
     for members in hanging_together(reading, sloped) {
         // Each piece seen, with the face it is of and its lowest and highest.
         let mut pieces: Vec<(Region, usize, f64, f64)> = Vec::new();
         for &k in &members {
             for t in &up[sloped[k]] {
+                progress::turn(Stage::Shapes, at, total, pace);
+                at += 1;
                 let n = winding(t);
                 // On its plane, and never past its own corners, which
                 // rounding at the pieces' corners may ask for.
                 let (lowest, highest) = bounds_of(t);
-                for piece in seen_of(t, &over) {
+                for piece in seen_of(t, &over.near(t)) {
                     let z = |q: &Point| (t[0][2] - (n[0] * (q[0] - t[0][0]) + n[1] * (q[1] - t[0][1])) / n[2]).clamp(lowest[2], highest[2]);
                     let corners = piece.outer.iter().chain(piece.holes.iter().flatten());
                     let (low, high) = corners.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| (l.min(z(q)), h.max(z(q))));
@@ -788,6 +796,9 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
                 }
             }
         }
+        let held: usize = members.iter().map(|&k| up[sloped[k]].len()).sum();
+        let from = at;
+        at += held;
         if pieces.is_empty() {
             continue;
         }
@@ -798,7 +809,12 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
             .collect();
         let boxes: Vec<[f64; 4]> = regions.iter().map(box_of).collect();
         let mut found: Vec<(f64, f64, Vec<usize>)> = vec![(f64::NEG_INFINITY, f64::INFINITY, Vec::new()); regions.len()];
-        for (piece, k, low, high) in &pieces {
+        let each = progress::every(pieces.len());
+        for (i, (piece, k, low, high)) in pieces.iter().enumerate() {
+            if i % each == 0 {
+                // The share of the group's triangles that its pieces so far are.
+                progress::report(Stage::Shapes, from + (held as f64 * i as f64 / pieces.len() as f64) as usize, total);
+            }
             // The region it lies in: the one it shares the most with where
             // more than one is near.
             let b = box_of(piece);
@@ -808,13 +824,7 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
             let at = match near.as_slice() {
                 [] => continue,
                 [one] => *one,
-                many => *many
-                    .iter()
-                    .max_by(|&&a, &&c| {
-                        let shared = |r: usize| total_area(&intersection(piece, std::slice::from_ref(&regions[r])));
-                        shared(a).total_cmp(&shared(c))
-                    })
-                    .expect("not empty"),
+                many => held_by(piece, many, &regions).unwrap_or_else(|| shares_most(piece, many, &regions)),
             };
             let f = &mut found[at];
             f.0 = f.0.max(*high);
@@ -831,6 +841,72 @@ fn surfaces_of(reading: &Reading, sloped: &[usize], up: &[Vec<Triangle>], over: 
         }
     }
     (out, seen)
+}
+
+/// Of the regions `near` a piece, the one it shares the most with, the last
+/// of those it shares as much with.
+fn shares_most(piece: &Region, near: &[usize], regions: &[Region]) -> usize {
+    let b = box_of(piece);
+    let shared = |r: usize| {
+        // Of nothing shared, the area is the same nothing either way: a sum
+        // of none is -0.0, which is put before 0.0.
+        let both = if clear_of(b, &regions[r]) { Vec::new() } else { intersection(piece, std::slice::from_ref(&regions[r])) };
+        total_area(&both)
+    };
+    let shares = near.iter().map(|&r| (r, shared(r)));
+    shares.max_by(|a, c| a.1.total_cmp(&c.1)).expect("not empty").0
+}
+
+/// Whether a region lies well clear of the box `b`: no side of it comes near
+/// the box, nor does it hold the box whole.
+fn clear_of(b: [f64; 4], region: &Region) -> bool {
+    let b = [b[0] - WELL_IN, b[1] - WELL_IN, b[2] + WELL_IN, b[3] + WELL_IN];
+    let beside = region.rings().all(|ring| {
+        (0..ring.len()).all(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+            p[0].max(q[0]) < b[0] || p[0].min(q[0]) > b[2] || p[1].max(q[1]) < b[1] || p[1].min(q[1]) > b[3]
+        })
+    });
+    beside && !region.contains([b[0], b[1]])
+}
+
+/// How far from every side of a piece, and from the line each side is on,
+/// its middle must lie for the middle to say which region holds it, and how
+/// far a region's sides from a piece's box to be clear of it, mm: hundreds of
+/// times what a union or an intersection rounds by.
+const WELL_IN: f64 = 1e-3;
+
+/// What [`shares_most`] gives, told at the piece's middle alone, for a piece
+/// that is one of those `regions` are the union of. None where the middle
+/// does not settle it.
+///
+/// All of a piece is seen from a disc of [`WELL_IN`] round such a middle, so
+/// it is nowhere narrow but at its corners' tips: moved by what a union
+/// rounds by, a few millionths, it still hangs together, and all of it but a
+/// hundredth is in one region, the middle too. A piece with a neck, which a
+/// union may part in two, has no such middle, nor has one so small or thin
+/// that an intersection drops it as rounding and it shares nothing.
+fn held_by(piece: &Region, near: &[usize], regions: &[Region]) -> Option<usize> {
+    if !piece.holes.is_empty() {
+        return None;
+    }
+    let ring = &piece.outer;
+    let n = ring.len() as f64;
+    let m = ring.iter().fold([0.0, 0.0], |m, q| [m[0] + q[0] / n, m[1] + q[1] / n]);
+    let way = crate::geom::ring_area(ring).signum();
+    let well_in = (0..ring.len()).all(|i| {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let off = (b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0]);
+        off * way >= WELL_IN * distance(a, b)
+    });
+    if !well_in {
+        return None;
+    }
+    let mut holding = near.iter().filter(|&&r| regions[r].contains(m));
+    match (holding.next(), holding.next()) {
+        (Some(&r), None) => Some(r),
+        _ => None,
+    }
 }
 
 /// The box a region lies in, seen from above: least x, least y, most x,
@@ -1884,6 +1960,7 @@ pub(crate) mod tests {
     use crate::project::{FeatureKind, PlacedModel, Up};
 
     mod leaning;
+    mod over;
     mod slopes;
 
     fn placing(up: Up, turn: f64, at: [f64; 2], lift: f64) -> PlacedModel {

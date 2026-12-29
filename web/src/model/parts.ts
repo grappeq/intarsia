@@ -4,9 +4,10 @@
 // window, the reader and the store, which it is given, so that it can be
 // tested.
 
+import { Cancelled } from "../core/calls";
 import { areStarts } from "./bodies";
 import { areFaces } from "./faces";
-import type { ReadPart } from "./reader";
+import type { ReadPart, ReadProgress, ReadWatch } from "./reader";
 import { partName, scaleOf, type PartName, type PartOf } from "./scaledPart";
 
 /** Said of a model that a project uses and that is not kept where the page keeps models: `where` ends the sentence. */
@@ -71,9 +72,55 @@ export const MOST_SCALED = 6;
  * The parts of models, each read once at each size it is wanted. `read` reads a STEP file's bytes into the part so many times its
  * size (`readScaled`), `kept` gives the bytes kept under a fingerprint, or undefined. With `cache`, a part read on an earlier visit is taken from there, and one read now is put there; a cache that fails
  * is as one that has nothing. `where` says where models are kept, for what is said of one that is not.
+ *
+ * A read may be watched (`ReadWatch`): told how far it is, and called off. It is one read for all who ask for the part while it
+ * goes on, so it ends only when every one of them has called it off; one who asked without a signal never does.
  */
-export function createParts(readFile: (bytes: Uint8Array, scale: number) => Promise<ReadPart>, kept: (fingerprint: string) => Promise<Uint8Array | undefined>, cache?: PartCache, where?: () => string) {
+export function createParts(readFile: (bytes: Uint8Array, scale: number, watch?: ReadWatch) => Promise<ReadPart>, kept: (fingerprint: string) => Promise<Uint8Array | undefined>, cache?: PartCache, where?: () => string) {
   const parts = new Map<PartName, Promise<ReadPart>>();
+  /** A read that goes on: who waits for it, and how to end it. */
+  interface Reading {
+    part?: Promise<ReadPart>;
+    stop: AbortController;
+    waiting: number;
+    watchers: Set<(progress: ReadProgress) => void>;
+    last?: ReadProgress;
+  }
+  const readings = new Map<PartName, Reading>();
+
+  /** What one who asks for `part` is given: the part, or `Cancelled` as soon as they call it off. */
+  function watched(name: PartName, part: Promise<ReadPart>, watch?: ReadWatch): Promise<ReadPart> {
+    const reading = readings.get(name);
+    if (!reading || reading.part !== part) return part;
+    reading.waiting++;
+    const signal = watch?.signal;
+    const told = watch?.onProgress;
+    if (told) {
+      reading.watchers.add(told);
+      if (reading.last) told(reading.last);
+    }
+    if (!signal) return part;
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        signal.removeEventListener("abort", off);
+        if (told) reading.watchers.delete(told);
+      };
+      const off = () => {
+        done();
+        reject(new Cancelled());
+        if (--reading.waiting > 0) return;
+        // Forgotten at once: the same file brought again is read again.
+        readings.delete(name);
+        if (parts.get(name) === part) parts.delete(name);
+        reading.stop.abort();
+      };
+      signal.addEventListener("abort", off);
+      part.then(
+        (made) => (done(), resolve(made)),
+        (error: unknown) => (done(), reject(error)),
+      );
+    });
+  }
 
   /** Puts a scaled part last, as the one asked for last, and lets go of those past the most. */
   function hold(of: PartOf, part: Promise<ReadPart>): void {
@@ -87,19 +134,34 @@ export function createParts(readFile: (bytes: Uint8Array, scale: number) => Prom
   function fresh(of: PartOf, bytes?: Uint8Array): Promise<ReadPart> {
     const { fingerprint } = of;
     const name = partName(of);
+    const reading: Reading = { stop: new AbortController(), waiting: 0, watchers: new Set() };
+    readings.set(name, reading);
+    const watch: ReadWatch = {
+      signal: reading.stop.signal,
+      onProgress: (progress) => {
+        reading.last = progress;
+        for (const told of reading.watchers) told(progress);
+      },
+    };
     const part = (async () => {
       // Without a cache nothing is waited for: the store is asked at once.
       const before = cache ? usablePart(await cache.get(of).catch(() => undefined)) : undefined;
       if (before) return before;
       const file = bytes ?? (await kept(fingerprint));
       if (!file) throw new MissingModel(fingerprint, where?.());
+      if (reading.stop.signal.aborted) throw new Cancelled();
       // Faces the reader made that are not what a part's faces are: left out, and the part used without them.
-      const read = await readFile(file, scaleOf(of));
+      const read = await readFile(file, scaleOf(of), watch);
       const made = usablePart(read) ?? read;
       // Not waited for: the part is there whether it is kept or not.
       void cache?.put(of, made).catch(() => undefined);
       return made;
     })();
+    reading.part = part;
+    const over = () => {
+      if (readings.get(name) === reading) readings.delete(name);
+    };
+    part.then(over, over);
     hold(of, part);
     // A reading that fails is not kept, so that it is tried again when it is next asked for.
     part.catch(() => {
@@ -112,18 +174,20 @@ export function createParts(readFile: (bytes: Uint8Array, scale: number) => Prom
    * The part of the model with this fingerprint, of this size, as a placed model names both. With `bytes`, the STEP file as it was brought in, it is read from them; without,
    * from the store of models, and it fails as a `MissingModel` when the store does not have it.
    */
-  return function partOf(of: PartOf, bytes?: Uint8Array): Promise<ReadPart> {
+  return function partOf(of: PartOf, bytes?: Uint8Array, watch?: ReadWatch): Promise<ReadPart> {
+    if (watch?.signal?.aborted) return Promise.reject(new Cancelled());
     const name = partName(of);
     const going = parts.get(name);
-    if (!going) return fresh(of, bytes);
+    if (!going) return watched(name, fresh(of, bytes), watch);
     hold(of, going);
-    if (!bytes) return going;
+    const joined = watched(name, going, watch);
+    if (!bytes) return joined;
     // It was asked for a moment ago without its file, and the store may turn out to have none: with the file in hand it is read
     // from that.
-    return going.catch((error: unknown) => {
+    return joined.catch((error: unknown) => {
       if (!(error instanceof MissingModel)) throw error;
       const since = parts.get(name);
-      return since && since !== going ? since : fresh(of, bytes);
+      return watched(name, since && since !== going ? since : fresh(of, bytes), watch);
     });
   };
 }

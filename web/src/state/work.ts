@@ -139,6 +139,9 @@ export function fileProgress() {
         return inList || p.total <= 0 ? null : { stage: "Cutting with it", part: p.done / p.total };
       case "fit":
         return inList ? null : { stage: "Holding the two together", part: null };
+      // Of a part being brought in: no file is made with it.
+      case "shapes":
+        return null;
     }
   };
 }

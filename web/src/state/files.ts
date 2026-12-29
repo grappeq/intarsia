@@ -7,21 +7,22 @@ import * as db from "../storage/home";
 import { unpacked, unpackedText } from "../storage/modelFile";
 import type { ImportReport } from "../core/types";
 import { host } from "../agent/host";
-import { bringModel, inOrder, isDrawingName, isModelName } from "../model/bring";
+import { inOrder, isDrawingName, isModelName } from "../model/bring";
 import { bringingTo, lookAgain } from "../model/live";
 import { replaceWords, shapeCountOf } from "../model/features";
 import { addStarter, mergeLists, mergeTools, newId } from "./model";
 import { lengthAsked } from "./axis";
 import { TYPE_AGAIN } from "./barWords";
 import { message, useApp, useDispatch } from "./store";
+import { IMPORT, loadPart, loadSaidCancelled } from "./loadPart";
+import { isCancelled } from "../core/calls";
 import type { InFile } from "../util/files";
 import { tasks } from "./tasks";
 
 /** A file as it is brought in: text, and bytes for a DXF or a Makera library. */
 export type TextFile = InFile;
 
-/** The key of the task that reads drawings. */
-export const IMPORT = "import";
+export { IMPORT };
 
 export function useFileActions() {
   const { project, tools, lists } = useApp();
@@ -169,17 +170,19 @@ export function useFileActions() {
    * takes a while, and not the one this was drawn with.
    */
   async function importModel(file: TextFile) {
-    const task = tasks.start({ key: IMPORT, label: `Reading ${file.name}`, total: null, place: "notice", view: "design" });
+    const app = host();
+    if (!file.bytes || !app) throw new Error(`${file.name} could not be read as a file of bytes.`);
+    let brought;
     try {
-      const app = host();
-      if (!file.bytes || !app) throw new Error(`${file.name} could not be read as a file of bytes.`);
-      const brought = await bringModel({ name: file.name, bytes: file.bytes }, bringingTo(app));
-      if (brought.how === "awaited") lookAgain(brought.fingerprint);
-      if (brought.how !== "kept") dispatch({ type: "setView", view: "design" });
-      info(brought.text);
-    } finally {
-      task.end();
+      brought = await loadPart({ name: file.name, bytes: file.bytes }, bringingTo(app));
+    } catch (e) {
+      // Called off is no error.
+      if (isCancelled(e)) return info(loadSaidCancelled(file.name));
+      throw e;
     }
+    if (brought.how === "awaited") lookAgain(brought.fingerprint);
+    if (brought.how !== "kept") dispatch({ type: "setView", view: "design" });
+    info(brought.text);
   }
 
   /** Brings in whatever was dropped or picked: drawings together, the rest one by one. */
