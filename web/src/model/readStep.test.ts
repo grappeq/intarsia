@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mesh, OcctKernel, ShapeHandle } from "occt-wasm";
 import pkg from "../../package.json";
-import { facesOfBody, groupsOf, looksAgainst, readStep } from "./readStep";
+import { facesOfBody, FREE_FORM, groupsOf, looksAgainst, readStep } from "./readStep";
 
 const h = (n: number) => n as ShapeHandle;
 
@@ -182,6 +182,15 @@ describe("how far a file's reading is", () => {
     const part = readStep(k, new ArrayBuffer(0), options, (done) => told.push(done));
     expect(told).toEqual([1, 2, 3, 4]);
     expect(part.triangles.length).toBe(18);
+  });
+
+  it("counts a free-form face for many plain ones", () => {
+    const { k } = filed(1, 2);
+    const plain = k.surfaceType.bind(k);
+    k.surfaceType = (face) => (face === h(101) ? "bspline" : plain(face));
+    const told: [number, number][] = [];
+    readStep(k, new ArrayBuffer(0), options, (done, total) => told.push([done, total]));
+    expect(told).toEqual([[1, 1 + FREE_FORM], [1 + FREE_FORM, 1 + FREE_FORM]]);
   });
 
   it("meshes no face by itself when nobody is to be told", () => {

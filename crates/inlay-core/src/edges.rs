@@ -646,7 +646,7 @@ const CORNER: f64 = 0.002;
 /// axis, whatever the order of the triangles. Faces that touch at one
 /// corner alone hang together too. In the order of each group's first face.
 fn hanging_together(reading: &Reading, sloped: &[usize]) -> Vec<Vec<usize>> {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     let mut parent: Vec<usize> = (0..sloped.len()).collect();
     fn root(parent: &mut [usize], mut k: usize) -> usize {
         while parent[k] != k {
@@ -660,9 +660,11 @@ fn hanging_together(reading: &Reading, sloped: &[usize]) -> Vec<Vec<usize>> {
     // side, and each is held against every corner in those 27.
     let mut cells: HashMap<[i64; 3], Vec<(P3, usize)>> = HashMap::new();
     for (k, &face) in sloped.iter().enumerate() {
+        // A corner is of half a dozen triangles of its face: once is enough.
+        let mut had: HashSet<[u64; 3]> = HashSet::new();
         for t in reading.of(&reading.faces[face]) {
             for p in t {
-                if !p.iter().all(|v| v.is_finite()) {
+                if !p.iter().all(|v| v.is_finite()) || !had.insert(p.map(f64::to_bits)) {
                     continue;
                 }
                 let cell = p.map(|v| (v / CORNER).floor() as i64);

@@ -137,11 +137,17 @@ export function facesOfBody(k: OcctKernel, solid: ShapeHandle, mesh: Mesh, first
 }
 
 /**
+ * What a face of no plain kind counts for in how far the reading is, a flat or a round one counting for 1: free-form faces take
+ * nearly all the time of a part that has them, and counted alike the bar would stand near its end for most of the reading.
+ */
+export const FREE_FORM = 50;
+
+/**
  * Reads a STEP file's bytes into a part: its triangles in the file's own axes, body by body for a file with several, how large it
  * is, how many faces of each kind it has, and its faces. Fails for a file the reader cannot read, or that has no body with a
  * surface. Leaves the reader's shapes to whoever gave it the reader, to let go of.
  *
- * `onProgress` is told, face by face, how many of the faces to be meshed are done. Each face is then meshed by itself before its
+ * `onProgress` is told, face by face, how much of the meshing is done, a free-form face counted as `FREE_FORM` others. Each face is then meshed by itself before its
  * body is: the body's meshing takes the faces' triangles as they are, so the part is the same, and nearly all the time is spent
  * where it can be told.
  */
@@ -158,7 +164,8 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
   const solids = bodies > 1 ? k.getSubShapes(shape, "solid") : [shape];
   const fineness = { linearDeflection: options.deflection, angularDeflection: options.angle };
   const toMesh = onProgress ? solids.map((solid) => k.getSubShapes(solid, "face")) : [];
-  const total = toMesh.reduce((sum, faces) => sum + faces.length, 0);
+  const weight = (face: ShapeHandle) => (KINDS.includes(k.surfaceType(face) as FaceKind) ? 1 : FREE_FORM);
+  const total = toMesh.flat().reduce((sum, face) => sum + weight(face), 0);
   let done = 0;
   // A body the reader makes no triangle of is none that can be placed: it is left out, and not counted.
   const meshed = solids
@@ -169,7 +176,7 @@ export function readStep(k: OcctKernel, bytes: ArrayBuffer, options: ReadOptions
         } catch {
           // Passed over: the call for the body decides what comes of the face.
         }
-        onProgress!(++done, total);
+        onProgress!((done += weight(face)), total);
       }
       return { solid, mesh: k.meshShape(solid, fineness) };
     })
