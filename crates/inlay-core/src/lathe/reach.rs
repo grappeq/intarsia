@@ -106,6 +106,20 @@ impl FlatMill {
         Heights { points }
     }
 
+    /// How high the bar `left` stands under the mill at each place of its middle between two,
+    /// counted from the axis, with a `strip` along the bar left out at both its sides. Never too
+    /// low, and too high by no more than [`FlatMill::lowest_along`].
+    pub fn stands_along(&self, left: &Outline, from: f64, to: f64, strip: f64) -> Heights {
+        if to <= from {
+            return Heights::level(from, from, self.height_over(left, from, from, strip));
+        }
+        let within = self.radius - strip;
+        let ends = left.steps().map(|s| s.0).chain(corners(left.points()).into_iter().map(|c| c.x));
+        let places = in_order(ends.flat_map(|x| [x - within, x + within]), from, to);
+        let runs = never_under(&places, self.radius / 4.0, |a, b| Some(self.height_over(left, a, b, strip)));
+        Heights { points: runs.into_iter().next().unwrap_or_default() }
+    }
+
     /// A height that is low enough for no middle between two places, and that one
     /// of them needs or nearly.
     fn lowest_over(&self, outline: &Outline, from: f64, to: f64) -> f64 {

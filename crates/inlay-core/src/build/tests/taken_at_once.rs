@@ -141,6 +141,11 @@ pub(super) fn straight_down(scene: &Scene, file: &Built, along: [f64; 2], within
 /// The most over `enough` that the file takes at once, up from the mill's underside, of what is
 /// wider than each of `within`, to the side of the way the mill goes and along that; and how often.
 pub(super) fn taken(scene: &Scene, file: &Built, along: [f64; 2], within: &[f64], enough: f64) -> Vec<(Most, usize)> {
+    taken_by(scene, file, None, along, within, enough)
+}
+
+/// The same of the cuts of one mill alone, by its number, on what the others leave it.
+pub(super) fn taken_by(scene: &Scene, file: &Built, mill: Option<u32>, along: [f64; 2], within: &[f64], enough: f64) -> Vec<(Most, usize)> {
     let mut lines = Lines::of(scene, along);
     let mut out = vec![(Most::default(), 0); within.len()];
     // How far on through more than enough the mill has gone.
@@ -159,7 +164,7 @@ pub(super) fn taken(scene: &Scene, file: &Built, along: [f64; 2], within: &[f64]
             let mut most = vec![0.0; within.len()];
             lines.cut(at, angle, radius(m), goes, within, &mut most);
             for (((by, out), went), within) in most.into_iter().zip(&mut out).zip(&mut went).zip(within) {
-                if by <= enough {
+                if by <= enough || mill.is_some_and(|mill| mill != m.tool) {
                     *went = 0.0;
                     continue;
                 }

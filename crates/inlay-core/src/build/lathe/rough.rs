@@ -15,6 +15,7 @@
 
 use super::super::turned_path::{thousandth_up, TurnedPath};
 use super::along::{Along, ONE};
+use super::at_once::Bar;
 use super::limits::Limits;
 use crate::lathe::{FlatMill, Heights, Outline};
 use crate::tools::CuttingSettings;
@@ -55,10 +56,10 @@ impl Rough<'_> {
         self.mill.lowest_along(left, self.middles[0], self.middles[1])
     }
 
-    /// Cuts down to the skin what is `left` of the bar. Gives what then is.
-    pub(super) fn cut(&self, out: &mut TurnedPath, mut left: Outline) -> Outline {
+    /// Cuts what stands of the `bar` down to the skin. Gives how that then is.
+    pub(super) fn cut(&self, out: &mut TurnedPath, mut bar: Bar) -> Bar {
         let lowest = self.lowest();
-        let mut stands = self.stands(&left);
+        let mut stands = self.stands(&bar.left);
         let top = stands.over(&lowest, SKIN).iter().map(|[a, b]| stands.highest(*a, *b)).fold(0.0, f64::max);
         for depth in 1.. {
             let height = thousandth_up(top - f64::from(depth) * self.cutting.stepdown);
@@ -66,21 +67,19 @@ impl Rough<'_> {
                 break;
             }
             let passes = self.at_a_depth(&lowest, &stands, height);
-            let before = left.clone();
+            let before = bar.left.clone();
             for &[from, to] in passes.iter().rev() {
                 let way = Heights::level(from, to, height);
-                self.pass(out, &way, &stands, &before, self.cutting.stepdown / 4.0);
-                left = self.mill.left_along(&way, &left);
+                self.pass(out, &way, &stands, &before, self.cutting.stepdown / 4.0, &mut bar);
             }
             stands = stands.lowered(&passes, height);
         }
-        let before = left.clone();
+        let before = bar.left.clone();
         for [from, to] in joined(stands.over(&lowest, SKIN), self.middles).into_iter().rev() {
             let way = lowest.between(from, to);
-            self.pass(out, &way, &stands, &before, self.ridge);
-            left = self.mill.left_along(&way, &left);
+            self.pass(out, &way, &stands, &before, self.ridge, &mut bar);
         }
-        left
+        bar
     }
 
     /// The stretches cut at one height, in order along the bar.
@@ -100,12 +99,15 @@ impl Rough<'_> {
         found
     }
 
-    /// One pass along `way`. The tip would rest on `stands`, and the bar is as `left`.
-    pub(super) fn pass(&self, out: &mut TurnedPath, way: &Heights, stands: &Heights, left: &Outline, ridge: f64) {
+    /// One pass along `way`. The tip would rest on `stands`, and the bar is as `left`,
+    /// and `bar` is then as this leaves it.
+    pub(super) fn pass(&self, out: &mut TurnedPath, way: &Heights, stands: &Heights, left: &Outline, ridge: f64, bar: &mut Bar) {
         let ridges = ridge.max(self.ridge).max(self.cutting.stepdown / 4.0);
         let highest = way.points().last().and_then(|last| stands.at(last[0])).unwrap_or(0.0);
         let along = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long };
-        along.pass(out, way, highest + ridges + BEFORE, left, &[], &|from, to| self.turns(from, to, ridge));
+        let turns = |from, to| self.turns(from, to, ridge);
+        along.pass(out, way, highest + ridges + BEFORE, left, &[], &turns);
+        bar.gone(self.mill, way, &[], &turns);
     }
 
     /// How many times the bar turns as the mill goes along from one place to

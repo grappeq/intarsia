@@ -105,16 +105,18 @@ fn hashes(name: &str, scene: &Scene) -> BTreeMap<String, [String; 2]> {
     all
 }
 
-/// The hashes of the moves of the turned files as the core of version 31 made them of the
-/// same bar said from the jaws' tips: nothing of it in the chuck, 86.6 long, its part and
-/// its shape 13.4 nearer its end. They are that core's own, and not what this one gives.
+/// The hashes of the moves of the turned files. Up to 2026-12-28 they were those the core of
+/// version 31 made of the same bar said from the jaws' tips: nothing of it in the chuck, 86.6
+/// long, its part and its shape 13.4 nearer its end. They were written again when the finish
+/// began to go down by its row's depth and the bar to turn once where a way bends upwards:
+/// every cut of before is still made, with a few turns more.
 const TURNED_FROM_THE_TIPS: [(&str, &str); 6] = [
-    ("two-chucks-parted-turn", "ac94772ed3600bd94bd23a3ca5ab6f9e4f2d6d5997892e40206fc5512cc69939"),
-    ("two-chucks-parted-file-1", "6a31d75e3a0cbff8098f2894ffea82970c7a256de08432690d81504a398a6e04"),
-    ("tailstock-parted-turn", "ac94772ed3600bd94bd23a3ca5ab6f9e4f2d6d5997892e40206fc5512cc69939"),
-    ("tailstock-parted-file-1", "6a31d75e3a0cbff8098f2894ffea82970c7a256de08432690d81504a398a6e04"),
-    ("free-parted-turn", "308331a8a047d101763f4a1196405af71a902022f131eb7e3b493b5a7d868136"),
-    ("free-parted-file-1", "4007998a06fb6047401d83c04dc5a8dbeab0d0b969e690c491fa86b76e95924d"),
+    ("two-chucks-parted-turn", "c7954e1a231f617fb070b11cb4b65656942b396af65e96991b174a794d020150"),
+    ("two-chucks-parted-file-1", "33e5ef2d43a818f4a05dfa03088b0f9a02e750da5b4b18fdbe72dc765964df2d"),
+    ("tailstock-parted-turn", "c7954e1a231f617fb070b11cb4b65656942b396af65e96991b174a794d020150"),
+    ("tailstock-parted-file-1", "33e5ef2d43a818f4a05dfa03088b0f9a02e750da5b4b18fdbe72dc765964df2d"),
+    ("free-parted-turn", "cba8e082958ecc4a3269801c846a93a1593fc037657fb00bbd694db046eec1c8"),
+    ("free-parted-file-1", "8c940c14d485a9f419e2f8ae3dabbd1026d1194845b5f60f1f9036fecae5efbc"),
 ];
 
 fn kept_in() -> std::path::PathBuf {

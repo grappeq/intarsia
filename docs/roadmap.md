@@ -2,7 +2,7 @@
 
 What is open, and where each plan stands. An item that belongs to a plan is a line of that
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
-[done.md](done.md). Next id: W224.
+[done.md](done.md). Next id: W228.
 
 ## The plans
 
@@ -218,6 +218,10 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W183 A faint real thread of material past the part's end.
 - W222 A step on picked faces can take long to build in the page: one flat 3 s, 12 faces of a rounded hexagon 27 s, one flat at the foot of a step 62 s.
 - W223 Round the bar with two mills, what the sweeps do not come to on a curved face goes to the last mill alone: beside a wall the larger one can cut nothing. With 6 and 3 mm one such face took 6.9 min, with the 6 alone 2.9. The step's note says so.
+- W224 At a low feed a lathe profile over the whole bar goes faster through the material than its row says: the turn onto the axis by up to 8%, short moves on slopes by up to 76%, and short turns with the mill standing by up to 37%, where the build reckons that nothing is cut. Measured at 60 and 120 mm/min and not at 300 or 1000; between 120 and 300 nothing was measured. By the code, handing `turn_to` the real time of the two motions together, as `sweep` does, would mend the first and very likely the second. It would not mend the third.
+- W225 With more left for the finish than its row's depth, the finish of a lathe profile over the whole bar can still take more than that at once beside a step of the part of 0.1 mm or less, and the build warns of it. Measured in the file with 1.5 to 2 mm left: 0.50 to 0.80 mm at a row of 0.3, 0.63 at 0.2, 0.21 at 0.1. The cause is not found.
+- W226 A lathe profile over the whole bar still takes a little more at once than its row says on two shapes, with the default allowance and no warning. A cone from 12 mm thick to a point over 10 mm, with a mill of 6 at a row of 0.3: 0.36, and 0.39 to 0.44 with a ridge on slopes of 0.1 to 0.2, where a pass now stops earlier than it did and a later one takes what it left. A neck 1.2 to 2 mm thick with a mill of 10: up to 0.38 at a row of 0.3, 0.59 at 0.5, 0.18 at 0.1; at least part of it is the roughing, whose depths do not count its own ridges.
+- W227 The check of how deep the finish over the whole bar goes reckons what stands too high at some places, and steps down where the row would have held: 10 of 39 parts got 0.6 to 2.8 minutes more. And a high wall with more left on it than a tenth of the mill is stepped down with about 6 turns a depth where one might do: a wall of 6.2 mm with a mill of 1 at a row of 0.1 takes 66 minutes of them.
 - W? Very wide or very shallow grooves that go a little slower round the bar than along it are not offered, and nothing says so: left by the owner, 2026-12-28.
 - W? A steep groove with upright walls may be offered in pieces: left by the owner, 2026-12-28.
 - W? A part 0.05 mm or more off the axis may have its grooves broken up, or none offered.

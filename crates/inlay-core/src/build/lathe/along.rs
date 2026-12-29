@@ -3,10 +3,16 @@
 //! made of.
 //!
 //! **The bar turns once wherever the mill stood**: where it went down, before it
-//! goes up a wall, and where the pass ends. So no strip is left on part of the
-//! way round.
+//! goes up a wall, and where the pass ends.
+//!
+//! **And where the way bends upwards so much** that a strip would be left on part of the
+//! way round, higher than [`NO_MORE`]: a foot of a slope, and a slope that goes level or
+//! less steep on its way down ([`Along::bends`]). What is reckoned to be left is cut all the way
+//! round, so what stands over that is taken by the next pass on top of its own depth.
+//! A strip no wider than the finish may take as high as it stands ([`STRIP`]) is left.
 
 use super::super::turned_path::TurnedPath;
+use super::at_once::{NO_MORE, STRIP};
 use crate::lathe::{FlatMill, Heights, Outline};
 use crate::tools::CuttingSettings;
 
@@ -14,7 +20,7 @@ use crate::tools::CuttingSettings;
 pub(super) const ONE: f64 = 1e-6;
 /// How low a tip goes with the mill's middle over the axis, mm. At the axis itself
 /// it would go no way at all as the bar turns, and a file has no speed for that.
-const LEAST: f64 = 0.001;
+pub(super) const LEAST: f64 = 0.001;
 
 /// A mill over the bar.
 pub(super) struct Along<'a> {
@@ -28,9 +34,9 @@ pub(super) struct Along<'a> {
 /// after it.
 pub(super) struct Stop<'a> {
     pub(super) x: f64,
-    /// Where the mill goes onto the axis there and back: how low its tip may be
-    /// then, and the bar as the pass leaves it.
-    pub(super) slide: Option<(f64, &'a Outline)>,
+    /// Where the mill goes onto the axis there and back: the heights of its tip then, one
+    /// after the other and none under where it stands, and the bar as the pass leaves it.
+    pub(super) slide: Option<(&'a [f64], &'a Outline)>,
 }
 
 impl Along<'_> {
@@ -56,10 +62,16 @@ impl Along<'_> {
             whole = true;
         }
         self.stop(out, &points[0], left, &mut whole);
-        for w in points.windows(2) {
+        // How often the bar turns on each piece of the way, and where it turns once besides.
+        let turned: Vec<f64> = points.windows(2).map(|w| if w[0].0[0] - w[1].0[0] >= ONE { turns(w[0].0, w[1].0) } else { 0.0 }).collect();
+        let bends = self.bends(&points, &turned);
+        for (i, w) in points.windows(2).enumerate() {
             let [from, to] = [w[0].0, w[1].0];
             if from[0] - to[0] >= ONE {
-                out.turn(to[0], to[1], turns(from, to), self.furthest(left, from, to));
+                if bends[i] && !whole {
+                    out.turn(from[0], from[1], 1.0, self.furthest(left, from, from));
+                }
+                out.turn(to[0], to[1], turned[i], self.furthest(left, from, to));
                 whole = false;
             } else if to[1] < from[1] {
                 self.down(out, to, left);
@@ -81,6 +93,26 @@ impl Along<'_> {
         out.up();
     }
 
+    /// At which points of a way the bar is to turn once because the way bends upwards there.
+    /// `turned` is how often it turns on each piece.
+    ///
+    /// Where a way begins to climb, what the mill's front met in the turn before is cut on
+    /// the rest of the way round only from further up. A way that came down and goes level is
+    /// the same gone the other way, so it is asked of the way from its other end.
+    fn bends(&self, points: &[([f64; 2], Option<&Stop>)], turned: &[f64]) -> Vec<bool> {
+        let last = points.len() - 1;
+        // Where the bar turns once in any case, or the mill goes up or down a wall.
+        let stands = |i: usize| i == 0 || i == last || points[i].1.is_some() || turned[i - 1] == 0.0 || turned[i] == 0.0;
+        let mut pieces = Bends { at: points.iter().map(|(at, _)| *at).collect(), turned: turned.to_vec(), stands: (0..=last).map(stands).collect() };
+        let strip = 2.0 * STRIP * self.mill.radius;
+        let up = pieces.climbs(strip);
+        pieces.at.reverse();
+        pieces.turned.reverse();
+        pieces.stands.reverse();
+        let down = pieces.climbs(strip);
+        up.into_iter().zip(down.into_iter().rev()).map(|(up, down)| up || down).collect()
+    }
+
     /// What is done at a place of the way where it is to stop.
     fn stop(&self, out: &mut TurnedPath, (at, stop): &([f64; 2], Option<&Stop>), left: &Outline, whole: &mut bool) {
         let Some(stop) = stop else { return };
@@ -88,12 +120,12 @@ impl Along<'_> {
             out.turn(at[0], at[1], 1.0, self.furthest(left, *at, *at));
             *whole = true;
         }
-        if let Some((height, left)) = stop.slide {
-            // The rim may stand lower beside a slope than the middle.
-            let height = height.max(at[1]).max(LEAST);
-            out.straight(at[0], height);
+        if let Some((heights, left)) = stop.slide {
             let on = Along { mill: FlatMill { off: 0.0, ..self.mill }, ..*self };
-            out.slide(on.furthest(left, [at[0], height], [at[0], height]));
+            for height in heights.iter().map(|height| height.max(at[1])) {
+                out.straight(at[0], height);
+                out.slide(on.furthest(left, [at[0], height], [at[0], height]));
+            }
             out.straight(at[0], at[1]);
         }
     }
@@ -110,7 +142,7 @@ impl Along<'_> {
     }
 
     /// Whether the mill is past the bar's end all over.
-    fn past_the_end(&self, x: f64) -> bool {
+    pub(super) fn past_the_end(&self, x: f64) -> bool {
         x - self.mill.radius > self.long
     }
 
@@ -132,6 +164,66 @@ impl Along<'_> {
             }
         }
         most
+    }
+}
+
+/// The points of a way from one of its ends, how often the bar turns between them, and at which
+/// it turns once in any case.
+struct Bends {
+    at: Vec<[f64; 2]>,
+    turned: Vec<f64>,
+    stands: Vec<bool>,
+}
+
+impl Bends {
+    /// At which points the way begins to climb, or to climb more, so that more than
+    /// [`NO_MORE`] would stand there: how far it climbs in the turn after the point, beyond
+    /// what it climbed in the turn before it.
+    ///
+    /// What stands is no wider than the way along the bar since the bar last turned once. So on
+    /// a curve of many short pieces it turns again only where it has gone on by more than a
+    /// `strip` that may be cut as high as it stands. Beside a place where it turns in any case
+    /// that is no more than [`NO_MORE`].
+    fn climbs(&self, strip: f64) -> Vec<bool> {
+        let mut found = vec![false; self.at.len()];
+        // Where the bar last turned once, and as far on from there no other turn is made.
+        let mut last = (self.at[0][0], NO_MORE);
+        for i in 0..self.at.len() {
+            if self.stands[i] {
+                last = (self.at[i][0], NO_MORE);
+                continue;
+            }
+            let [before, at, after] = [self.at[i - 1], self.at[i], self.at[i + 1]];
+            let slope = |from: [f64; 2], to: [f64; 2]| (to[1] - from[1]).max(0.0) / (to[0] - from[0]).abs();
+            if (at[0] - last.0).abs() <= last.1 || slope(at, after) <= slope(before, at) + ONE {
+                continue;
+            }
+            // The highest it comes to in the turn after, and where it was a turn before.
+            let highest = self.within_a_turn(i, true).fold(at[1], f64::max);
+            let was = self.within_a_turn(i, false).last().unwrap_or(at[1]);
+            if highest - at[1] - (at[1] - was).max(0.0) > NO_MORE {
+                found[i] = true;
+                last = (at[0], strip);
+            }
+        }
+        found
+    }
+
+    /// The heights of the way within one turn of the bar on from a point, or back from it, and
+    /// no further than where the bar turns once in any case.
+    fn within_a_turn(&self, from: usize, on: bool) -> impl Iterator<Item = f64> + '_ {
+        let mut i = from;
+        let mut left = 1.0;
+        std::iter::from_fn(move || {
+            if left <= 0.0 || i != from && self.stands[i] {
+                return None;
+            }
+            let (next, turned) = if on { (i + 1, self.turned[i]) } else { (i - 1, self.turned[i - 1]) };
+            let [here, there] = [self.at[i][1], self.at[next][1]];
+            let part = (left / turned).min(1.0);
+            (i, left) = (next, left - turned);
+            Some(here + (there - here) * part)
+        })
     }
 }
 

@@ -5,6 +5,7 @@
 
 mod above;
 mod along;
+mod at_once;
 mod faces;
 mod finish;
 mod limits;
@@ -15,6 +16,7 @@ mod standing;
 
 pub use self::standing::LeftStanding;
 pub(super) use self::above::{far_necks, left_by, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
+pub(super) use self::at_once::{may_take_more, Bar};
 pub(super) use self::faces::{gaps_said, within};
 pub(super) use self::limits::{others_within, told_apart};
 pub(super) use self::standing::{said as standing_said, sticks_out};
@@ -106,6 +108,10 @@ pub(super) fn checked(project: &Project, task: &Lathe, placed: &PlacedModel, par
 thread_local! {
     /// Whether the tests of the roughing build it without the finish.
     pub(super) static ROUGH_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the finish takes at once whatever stands, as it did before [`at_once`].
+    pub(super) static ALL_AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the finish counts no ridges in what stands, as it did before [`Bar`].
+    pub(super) static NO_RIDGES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether a stretch that ends at `to` goes to the part's far `end`.
@@ -159,10 +165,11 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
 
     // The bar as it was: what a step above took of it is cut again, in air. That
     // it was made is not known here.
-    let mut left = limits.bar.clone();
+    let mut bar = Bar::of(limits.bar.clone());
     let mut path = turned.path(limits.free.unwrap_or(f64::INFINITY))?;
     let mut used: Vec<ProgramTool> = Vec::new();
     let mut waste_takes = 0.0;
+    let mut finishing: Vec<(&str, f64)> = Vec::new();
     for ((tool, cutting), middles) in mills.iter().zip(&limits.middles) {
         let number = project.machine.first_tool + used.len() as u32;
         let mill = FlatMill { radius: tool.diameter / 2.0, off: thousandth_up(tool.diameter / 2.0) };
@@ -170,8 +177,8 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
         let rough = Rough { mill, cutting, limits: &limits, middles: *middles, ridge };
         let finish = Finish { mill, cutting, limits: &limits, middles: *middles, ridge: task.ridge, rough: ridge, first: used.is_empty(), advances: Default::default() };
         // Roughing and finish one after the other, so that no mill is put in twice.
-        let roughs = rough.finds_any(&left);
-        if !roughs && finish.planned(&left).is_none() {
+        let roughs = rough.finds_any(&bar.left);
+        if !roughs && finish.planned(&bar.left).is_none() {
             notes.push(format!("\"{}\" finds nothing left to cut.", tool.name));
             continue;
         }
@@ -179,21 +186,23 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
         used.push(ProgramTool { number, tool: (*tool).clone() });
         if roughs {
             let before = path.past();
-            left = rough.cut(&mut path, left);
+            bar = rough.cut(&mut path, bar);
             waste_takes += path.past() - before;
         }
         #[cfg(test)]
         if ROUGH_ALONE.get() {
             continue;
         }
-        if let Some(planned) = finish.planned(&left) {
-            finish.cut(&mut path, &planned, &left);
-            left = planned.left;
+        if let Some(planned) = finish.planned(&bar.left) {
+            bar = finish.cut(&mut path, &planned, bar);
+            finishing.push((&tool.name, cutting.stepdown));
         }
     }
+    let left = bar.left;
     if used.is_empty() {
         return Err(vec!["There is nothing to turn: the bar is no thicker than the part over the stretch.".to_string()]);
     }
+    warnings.extend(may_take_more(task.allowance, finishing.into_iter()));
     // Past the part's own end at a free one, not that of the box round its box.
     let means = Means { to_the_axis: limits.free.map(|end| [end, f64::INFINITY]), through: None, neck: limits.neck };
     let (moves, slowest) = path.finish();

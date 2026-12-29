@@ -100,6 +100,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Cut free", says: CUT_FREE, glyph: G.loose },
   // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.
   { title: "Cut into the part", says: /^Cuts into the part ".*": up to [\d.]+ mm deep/, glyph: G.into },
+  // A lathe profile over the whole bar with more left for its finish than a mill's row goes down at a time.
+  { title: "The finish may cut deeper than its row", says: /is left for the finish, more than the/, glyph: G.depth },
 ];
 /** A check the table does not know: its line is the core's sentence itself. */
 export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };
@@ -167,12 +169,13 @@ export function splitBeforeAxis(texts: string[], names: string[] = [], roundBar 
  * A joined file says each thing after the name of the step it is for:
  * `"Pocket 1: Put a spoilboard…"`. With the steps' names that is taken off
  * whatever the sentence begins with; without them, only before a capital,
- * as a sentence of its own may hold a colon early on.
+ * as a sentence of its own may hold a colon early on. What is left for a
+ * finish is said with a mill's name early on, which may hold one too.
  */
 export function bare(text: string, names: string[] = []): string {
   const name = names.filter((n) => n && text.startsWith(`${n}: `)).sort((a, b) => b.length - a.length)[0];
   if (name !== undefined) return text.slice(name.length + 2);
-  return text.replace(/^[^:]{1,60}: (?=[A-Z])/, "");
+  return text.replace(/^(?![\d.]+ mm is left for the finish)[^:]{1,60}: (?=[A-Z])/, "");
 }
 
 /** The kind a sentence is of, or `other`. */
