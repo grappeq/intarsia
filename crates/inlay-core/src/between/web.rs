@@ -237,16 +237,39 @@ pub(super) fn depths(segments: &[Segment], tools: &HashMap<u32, Tool>, window: W
         let (j0, j1) = (first(from[1].min(to[1]) - r, start[1], y0), end(from[1].max(to[1]) + r, start[1], y0 + h));
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let a = dx * dx + dy * dy;
+        // What the move takes no cell below: the lower end of the tip's way,
+        // for the underside is nowhere under the tip (but of a point that
+        // slopes down, which no tool has). Lower by more than the sums along
+        // the move round off, and only then to single precision, as a depth
+        // is, so that a cell no higher than this stays as it is.
+        let low = if tool.slope >= 0.0 { from[2].min(to[2]) - 1e-12 * (from[2].abs() + to[2].abs()) } else { f64::NEG_INFINITY };
+        let low = low as f32;
         for j in j0..j1 {
             for i in i0..i1 {
                 let (cx, cy) = (middle(start[0], cell, i), middle(start[1], cell, j));
                 let (ex, ey) = (from[0] - cx, from[1] - cy);
+                let at = &mut out[(j - y0) * w + i - x0];
+                if *at <= low || passes_by([ex, ey], [dx, dy], r) {
+                    continue;
+                }
                 if let Some(z) = tool.lowest_over(a, 2.0 * (ex * dx + ey * dy), ex * ex + ey * ey, from[2], dz) {
-                    let at = &mut out[(j - y0) * w + i - x0];
                     *at = at.min(z as f32);
                 }
             }
         }
     }
     out
+}
+
+/// Whether a tool of radius `r` that goes `way` from `off`, both from a
+/// cell's middle, never comes over it: `ToolProfile::lowest_over` finds
+/// nothing there then. It counts what is a billionth of a mm beside the tool as
+/// under it, and its distances are off by what squares of `off` and `way` round
+/// to: both are left room for, and a cell within that is worked out in full.
+fn passes_by([ex, ey]: [f64; 2], [dx, dy]: [f64; 2], r: f64) -> bool {
+    let (a, c) = (dx * dx + dy * dy, ex * ex + ey * ey);
+    let t = if a > 0.0 { (-(ex * dx + ey * dy) / a).clamp(0.0, 1.0) } else { 0.0 };
+    let (x, y) = (ex + t * dx, ey + t * dy);
+    let reach = r + 1e-6;
+    x * x + y * y > reach * reach + 1e-12 * (a + c)
 }
