@@ -39,7 +39,7 @@ fn coned() -> Vec<[f64; 2]> {
     vec![[0.0, 5.0], [LONG - 4.7, 5.0], [LONG, 0.3]]
 }
 
-fn far_off(id: &str, model: u32, neck: f64) -> Step {
+pub(super) fn far_off(id: &str, model: u32, neck: f64) -> Step {
     part_off(id, |task| (task.model, task.neck, task.end) = (model, neck, End::Far))
 }
 
@@ -105,6 +105,29 @@ fn right_through_and_past_the_axis() {
             assert!(file.left_standing.is_empty(), "{:?}", file.left_standing);
             let [from, to] = file.means.to_the_axis.unwrap();
             assert!((from - near).abs() < 0.012 && (to - (HIGH + WIDE - R)).abs() < 0.012, "{from} {to}");
+        }
+    }
+}
+
+/// Where the mill's edge touches the blunt point of a cone to the thousandth, as one of 2 or 3
+/// does on a part at a whole number, the bar is through all the same: no pin as thick as the
+/// point stays.
+#[test]
+fn right_through_beside_a_blunt_point_leaves_no_pin() {
+    for (tool, low) in [("narrow", LOW), ("three", LOW + 0.3), ("t-endmill", LOW + 0.0005), ("t-endmill", LOW)] {
+        for end in [End::Chuck, End::Far] {
+            let part = about_the_axis(&turned(&[[0.0, 0.3], [4.7, 5.0], [LONG - 4.7, 5.0], [LONG, 0.3]], 90), 7.0);
+            let step = part_off("x", |task| (task.neck, task.end, task.tool_id) = (0.0, end, Some(tool.into())));
+            let mut scene = Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&part, low, [0.0; 2]).steps(vec![step]);
+            scene.p.tools.extend([mill_of("narrow", 2.0), mill_of("three", 3.0)]);
+            let file = whole(&scene, "x");
+            let (stock, problems) = cut_as_built(&scene, &file, CELL);
+            assert_eq!(problems, [], "{tool} {end:?}");
+            let bar = round_bar(CELL);
+            let placed: Vec<Triangle> = part.iter().map(|t| t.map(|[x, y, z]| [x + low, y, z])).collect();
+            assert_eq!(cut_into(&lines_of(&placed, &bar), &bar.map().z, &stock, 0.01).map(|cut| cut.most), None);
+            let [from, to] = if end == End::Chuck { [low - 1.2, low - CELL] } else { [low + LONG + CELL, low + LONG + 1.2] };
+            assert!(stands(&stock, from, to)[0] < 0.0011, "{tool} {end:?} {low}: {:?}", stands(&stock, from, to));
         }
     }
 }
@@ -278,8 +301,8 @@ fn what_else_refuses_it_names_the_far_end() {
         let says = "\"part2.step\" is in the way: the slot at the far end of \"part1.step\" would cut it. Move one of them along the bar.";
         assert_eq!(scene.why("x"), if refused { vec![says.to_string()] } else { Vec::new() }, "{at}");
     }
-    let after = |suppressed: bool| two(Far::Tailstock, vec![Step { suppressed, ..lathe("turned", |task| task.neck = 3.0) }, far_off("x", 1, 4.0)]).why("x");
-    assert_eq!(after(false), ["A neck of 4 mm cannot be left: \"turned\" above turns the bar down to 3 mm beside the part's far end. Leave a neck of 3 mm or less."]);
+    let after = |suppressed: bool| two(Far::Tailstock, vec![Step { suppressed, ..lathe("turned", |_| ()) }, far_off("x", 1, 6.0)]).why("x");
+    assert_eq!(after(false), ["A neck of 6 mm cannot be left: \"turned\" above turns the bar down to 5 mm beside the part's far end. Leave a neck of 5 mm or less."]);
     assert_eq!(after(true), NOTHING);
     // A cup, open at its far end.
     let cup = {
@@ -314,7 +337,7 @@ fn the_far_end_is_parted_first() {
         assert_eq!(why(vec![near_off("near", 1, near), far_off("x", 1, 2.0)]), [after]);
     }
     assert_eq!(why(vec![far_off("far", 1, 2.0), far_off("x", 1, 0.0)]), ["\"part1.step\" is parted off at its far end already, by \"far\" above."]);
-    // Its own profile's neck there is this step's to cut.
+    // Its own profile's stem there is this step's to cut.
     assert_eq!(why(vec![lathe("turned", |_| ()), far_off("x", 1, 1.0)]), NOTHING);
 }
 
@@ -347,8 +370,17 @@ fn the_steps_after_a_far_end() {
     assert_eq!(necks(hole_of(13.0), [37.0, 7.0]), [cuts("into", "far", "2")]);
     assert_eq!(necks(hole_of(5.0), [37.0, 7.0]), [""; 0]);
     assert_eq!(necks(near_off("x", 2, 2.0), [50.0, 7.0]), [cuts("past", "far", "2")]);
-    // A profile of the part whose own neck is thinner.
-    assert_eq!(of_necks(&two(Far::Tailstock, vec![far_off("far", 1, 5.0), lathe("x", |_| ())])), [cuts("into", "far", "5")]);
+    // A profile of the part goes no nearer the axis than its stem, and no further along than
+    // the slot with the same mill; into a neck thicker than what it leaves, and past the slot
+    // with a wider one.
+    let profile = |neck: f64, tool: &str| {
+        let mut scene = two(Far::Tailstock, vec![far_off("far", 1, neck), lathe("x", |task| task.clearing_tool_ids = vec![tool.into()])]);
+        scene.p.tools.push(mill_of("wide", 6.0));
+        of_necks(&scene)
+    };
+    assert_eq!(profile(5.0, "t-endmill"), [""; 0]);
+    assert_eq!(profile(9.8, "t-endmill"), [cuts("into", "far", "9.8")]);
+    assert_eq!(profile(5.0, "wide"), [cuts("past", "far", "5")]);
 }
 
 /// Suppressed, with no mill, or with one too short to be held, which only its moves tell.
@@ -418,19 +450,19 @@ fn a_bar_cut_through_sticks_out() {
     assert_eq!(of_two, [says("43.97", "2")]);
 }
 
-/// A far parting off below clears what the neck of a profile covers of its part there.
+/// A far parting off below clears what the stem of a profile covers of its part there.
 #[test]
-fn the_neck_of_a_profile_covers_nothing_once_it_is_parted_off() {
-    let part = turned(&[[0.0, 5.0], [10.0, 5.0], [20.0, 3.0]], 90);
-    let covers = |steps: Vec<Step>, id: &str| {
+fn the_stem_of_a_profile_covers_nothing_once_it_is_parted_off() {
+    let covers = |slope: f64, steps: Vec<Step>| {
+        let part = turned(&[[0.0, 5.0], [10.0, 5.0], [20.0, slope]], 90);
         let scene = Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&part, LOW, [0.0; 2]).steps(steps);
-        whole(&scene, id).warnings.into_iter().filter(|line| line.starts_with("The neck of ")).collect::<Vec<_>>()
+        whole(&scene, "x").warnings.into_iter().filter(|line| line.contains(" covers the part from ")).collect::<Vec<_>>()
     };
-    let wide = || lathe("x", |task| task.neck = 8.0);
-    assert_eq!(covers(vec![wide()], "x").len(), 1);
-    assert_eq!(covers(vec![wide(), far_off("far", 1, 2.0)], "x"), [""; 0]);
-    assert_eq!(covers(vec![wide(), near_off("near", 1, 2.0)], "x").len(), 1);
-    let own = covers(vec![far_off("x", 1, 8.0)], "x");
+    let profile = || lathe("x", |_| ());
+    assert_eq!(covers(0.0, vec![profile()]).len(), 1);
+    assert_eq!(covers(0.0, vec![profile(), far_off("far", 1, 2.0)]), [""; 0]);
+    assert_eq!(covers(0.0, vec![profile(), near_off("near", 1, 2.0)]).len(), 1);
+    let own = covers(3.0, vec![far_off("x", 1, 8.0)]);
     assert_eq!(own, ["The neck of 8 mm covers the part from 15.25 to 20 mm: up to 1 mm stays on it. Leave a thinner neck."]);
 }
 
@@ -475,16 +507,18 @@ fn a_list_with_the_far_end_cut_through() {
     one_list(-0.3);
 }
 
-/// Another mill than the profile's: the rounding is finished as far as that one's neck.
+/// Another mill than the profile's: the rounding is finished as far as that one's stem reached.
 #[test]
-fn it_finishes_as_far_as_the_neck_of_the_profile() {
+fn it_finishes_as_far_as_the_stem_of_the_profile() {
     let part = turned(&domed(), 60);
-    let nearest = |neck: f64| {
-        let steps = vec![lathe("p", |task| task.neck = neck), part_off("x", |task| (task.tool_id, task.end) = (Some("narrow".into()), End::Far))];
+    let nearest = |tool: &str| {
+        let steps = vec![lathe("p", |task| task.clearing_tool_ids = vec![tool.into()]), part_off("x", |task| (task.tool_id, task.end) = (Some("narrow".into()), End::Far))];
         let mut scene = Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&part, LOW, [0.0; 2]).steps(steps);
-        scene.p.tools.push(mill_of("narrow", 2.0));
+        scene.p.tools.extend([mill_of("narrow", 2.0), mill_of("wide", 6.0)]);
         HIGH - whole(&scene, "x").interpreted.segments.iter().filter(|s| !s.rapid).map(|s| s.to[0]).fold(f64::INFINITY, f64::min)
     };
     let meets = |r: f64| 5.0 - (25.0 - r * r).sqrt();
-    assert!((nearest(6.8) - meets(3.4)).abs() < 0.01, "{}", nearest(6.8));
+    // Half of what the part reaches within the mill's width of its end.
+    assert!((nearest("wide") - meets(2.5)).abs() < 0.02, "{}", nearest("wide"));
+    assert!((nearest("t-endmill") - meets(4.655 / 2.0)).abs() < 0.02, "{}", nearest("t-endmill"));
 }

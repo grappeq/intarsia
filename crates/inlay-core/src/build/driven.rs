@@ -9,14 +9,10 @@
 //! - **Past the slot of one at a part's far end** that cut the bar right through the step is
 //!   refused: that piece is loose. So it is of the thin pin on it that the slot leaves next to
 //!   the axis ([`Slot::loose`]). The rest of the slot is air, and the part itself is cut on.
-//! - **Past the neck a lathe profile or a parting off leaves** at a held far end, and into it, it is said
-//!   how thick that is, and no more: it may have been set thick for this. Of the necks
-//!   that several profiles of one part leave the thinnest is said. A profile of the same
-//!   part cuts its own there and is told nothing, up to where the slot of that neck ends:
-//!   one that goes further turns bar that only the neck drives. So does the part's parting off
-//!   there. Into the neck of that one a profile below it is told that it cuts.
-//! - **Into the stem a lathe profile leaves** at its part's low end it is said the same way
-//!   ([`stems`]).
+//! - **Past the neck a parting off leaves** at a held far end, and into it, it is said how thick
+//!   that is, and no more: it may have been set thick for this.
+//! - **Into a stem a lathe profile leaves** at its part's low end or at a held far one it is said
+//!   the same way ([`stems`]).
 //! - **A step that does not count as cut left none of these** ([`super::counts`]): asked
 //!   only where something would be said for it, or a step refused.
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
@@ -116,69 +112,25 @@ fn said_of<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u3
     said
 }
 
-/// What is said of the `cuts` of step `index` into and past the necks that the profiles
-/// and the partings off above it leave at a held far end.
+/// What is said of the `cuts` of step `index` into and past the necks that the partings off
+/// above it leave at a held far end. A part is parted off there once: a profile of it below that
+/// is told of the neck as any other step is.
 fn past_necks<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
-    let project = counted.project;
-    let sweeps = sweeps(project);
-    // On picked faces a profile cuts no neck of its own.
-    let own = match &project.steps[index].task {
-        Task::PartOff(off) if off.end == End::Far => Some(off.model),
-        task => task.all_round().map(|lathe| lathe.model),
-    };
-    let mut necks: Vec<FarNeck> = far_necks(counted, index, at_hand);
-    let mut said = Vec::new();
-    while let Some(first) = necks.first() {
-        let model = first.model;
-        let (mut of_one, others): (Vec<FarNeck>, Vec<FarNeck>) = necks.into_iter().partition(|neck| neck.model == model);
-        necks = others;
-        of_one.sort_by(|a, b| a.neck.across.total_cmp(&b.neck.across).then(b.neck.to.total_cmp(&a.neck.to)));
-        said.extend(of_one_part(&At { cuts, sweeps, own: own == Some(model) }, of_one, &|neck| counted.may_have_cut(neck.at)));
-    }
-    said
-}
-
-/// The cuts that the necks of one part are asked of.
-struct At<'a, 'b> {
-    cuts: &'a Cuts<'b>,
-    /// How far the bar sweeps from its axis.
-    sweeps: f64,
-    /// Whether they are a profile's of that same part or its parting off, which cut a neck of
-    /// their own there.
-    own: bool,
-}
-
-/// What is said of the necks that profiles of one part leave, the thinnest first: of those
-/// that are there. Whether one `is_cut` is asked only where something would be said of one.
-fn of_one_part(at: &At, mut necks: Vec<FarNeck>, is_cut: &dyn Fn(&FarNeck) -> bool) -> Option<String> {
-    necks.iter().find_map(|neck| of_the_necks(at, std::slice::from_ref(neck)))?;
-    necks.retain(is_cut);
-    of_the_necks(at, &necks)
-}
-
-/// What is said of cuts that come into or past the necks that profiles of one part leave,
-/// the thinnest first.
-fn of_the_necks(&At { cuts, sweeps, own }: &At, necks: &[FarNeck]) -> Option<String> {
-    let (first, others) = necks.split_first()?;
-    let (name, thin) = (first.name, first.neck);
-    // Past the thinnest the bar stands as thick as a wider slot left it, then whole.
-    let mut end = thin.to;
-    let mut past = false;
-    for FarNeck { neck, .. } in others {
-        if neck.to > end {
-            past |= cuts.come_into([end, neck.to], neck.across / 2.0);
-            end = neck.to;
+    let sweeps = sweeps(counted.project);
+    let of = |FarNeck { name, neck, at }: FarNeck| {
+        let into = cuts.come_into([neck.from, neck.to], neck.across / 2.0);
+        // Whether one counts is asked only of those that something would be said of.
+        if !(into || cuts.come_into([neck.to, f64::INFINITY], sweeps)) || !counted.may_have_cut(at) {
+            return None;
         }
-    }
-    let (across, from) = (num(thin.across), hundredth(thin.from));
-    // A part is parted off there once: a profile below that leaves its neck as it is.
-    if (!own || first.parted) && cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
-        Some(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar past it. Move this step above it."))
-    } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
-        Some(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar there. Move this step above it."))
-    } else {
-        None
-    }
+        let (across, from) = (num(neck.across), hundredth(neck.from));
+        Some(if into {
+            format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar past it. Move this step above it.")
+        } else {
+            format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar there. Move this step above it.")
+        })
+    };
+    far_necks(counted, index, at_hand).into_iter().filter_map(of).collect()
 }
 
 /// The slot of a parting off along the bar.

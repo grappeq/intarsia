@@ -3,8 +3,8 @@
 
 use std::ops::Range;
 
-use super::driven::{cuts, hole_of, holed_at, of_necks};
-use super::driven_stems::{into, stems, THICK};
+use super::driven::{hole_of, holed_at, of_necks};
+use super::driven_stems::{into, into_far, stems, THICK};
 use super::lathe_roughed::{mill_of, whole};
 use super::turning_tasks::{lathe, part_off, to, Far, Scene, NOTHING};
 use super::*;
@@ -71,7 +71,9 @@ fn a_file_with_picked_faces_goes_round() {
     assert_eq!(of(2), None);
     let written = project_to_file_json(&project);
     assert_eq!(project_from_file_json(&written).unwrap(), project);
-    let (file, now): (serde_json::Value, serde_json::Value) = (serde_json::from_str(v33).unwrap(), serde_json::from_str(&written).unwrap());
+    let (mut file, now): (serde_json::Value, serde_json::Value) = (serde_json::from_str(v33).unwrap(), serde_json::from_str(&written).unwrap());
+    // But for the neck, which went with version 35.
+    file["project"]["steps"].as_array_mut().unwrap().iter_mut().for_each(|step| assert!(step["task"].as_object_mut().unwrap().remove("neck").is_some()));
     assert_eq!(file["project"], now["project"]);
     assert_eq!(file["project"]["steps"][0]["task"]["faces"]["moves"], "round");
     assert!(file["project"]["steps"][2]["task"].get("faces").is_none());
@@ -83,7 +85,7 @@ fn a_file_of_version_32_turns_all_round() {
     let mut scene = hexagon_with(&[[1, 0]], |_| ());
     scene.p.steps = vec![lathe("x", |_| ())];
     let now = project_to_file_json(&scene.p);
-    let before = now.replace("\"formatVersion\": 34", "\"formatVersion\": 32");
+    let before = now.replace("\"formatVersion\": 35", "\"formatVersion\": 32");
     assert_ne!(before, now);
     let read = project_from_file_json(&before).unwrap();
     assert_eq!(read, project_from_file_json(&now).unwrap());
@@ -103,13 +105,13 @@ fn what_is_left_out_is_the_default_and_a_wrong_number_is_refused() {
 }
 
 /// Flats, corners and the taper: nothing refuses them, along the bar or round it.
-/// The stretch and the neck are of no account.
+/// The stretch is of no account.
 #[test]
 fn faces_that_can_be_cut_give_a_file() {
     for picked in [&[[1, 0]][..], &[[1, 0], [1, 1], [1, 2]], &[[0, 1], [0, 2], [1, 7]]] {
         let plain = hexagon_with(picked, |_| ());
         assert_eq!(plain.why("x"), NOTHING);
-        let stretched = hexagon_with(picked, |task| (task.from, task.to, task.neck) = (Some(40.0), Some(900.0), 7.0));
+        let stretched = hexagon_with(picked, |task| (task.from, task.to) = (Some(40.0), Some(900.0)));
         assert_eq!(whole(&stretched, "x").gcode, whole(&plain, "x").gcode);
         let mut round = hexagon_with(picked, |_| ());
         faces_of(&mut round).moves = Moves::Round;
@@ -260,12 +262,12 @@ fn round_with(faces: bool, below: Step) -> Scene {
     scene
 }
 
-/// On the same part, a profile all round leaves a neck, a stem and the bar's end, and says so
+/// On the same part, a profile all round leaves a stem at both ends, and says so
 /// to the steps below; one on picked faces leaves none of them.
 #[test]
-fn it_leaves_no_neck_and_no_stem() {
+fn it_leaves_no_stem() {
     assert_eq!(round_with(true, hole_of(1.0)).why("turned"), NOTHING);
-    // Into the neck past the part's far end, at 60, and into the stem before its low one, at 30.
+    // Into the stem past the part's far end, at 60, and into the one before its low one, at 30.
     for at in [[62.0, 7.0], [28.4, 7.0]] {
         let said = |faces: bool| {
             let scene = holed_at(round_with(faces, hole_of(13.0)), at);
@@ -291,16 +293,16 @@ fn it_leaves_no_neck_and_no_stem() {
     assert_eq!(off(Some(true), 2.0).unwrap(), off(None, 2.0).unwrap());
 }
 
-/// Cutting picked faces past a neck, or into a stem, that a profile all round of the same part
+/// Cutting picked faces into a stem that a profile all round of the same part
 /// left is said, as of any other step: it cuts none of its own. Tried with the moves of a
 /// profile all round, as it has none yet.
 #[test]
-fn it_is_told_of_the_neck_and_the_stem_of_its_own_part() {
+fn it_is_told_of_the_stems_of_its_own_part() {
     let of = |radius: f64| {
         let part = turned(&[[0.0, radius], [15.0, radius]], 48);
-        Scene::bar_of(BarShape::Round, Far::Tailstock, [100.0, 14.0]).with(&part, 20.0, [0.0; 2]).steps(vec![lathe("turned", |_| ()), lathe("x", |task| task.neck = 1.0)])
+        Scene::bar_of(BarShape::Round, Far::Tailstock, [100.0, 14.0]).with(&part, 20.0, [0.0; 2]).steps(vec![lathe("turned", |_| ()), lathe("x", |_| ())])
     };
-    // The moves over a thinner part come down past the stem of this one.
+    // The moves over a thinner part come down past the stems of this one.
     let (mut scene, file) = (of(5.0), whole(&of(4.0), "x"));
     let said = |scene: &Scene| {
         let told = driven::checked(&scene.p, 1, Built { warnings: Vec::new(), ..file.clone() }, &scene.parts, &[]).unwrap();
@@ -309,7 +311,7 @@ fn it_is_told_of_the_neck_and_the_stem_of_its_own_part() {
     assert_eq!(said(&scene), [""; 0]);
     let Task::Lathe(task) = &mut scene.p.steps[1].task else { unreachable!() };
     task.faces = Some(Faces::default());
-    assert_eq!(said(&scene), [cuts("into", "turned", "2"), into("turned", THICK)]);
+    assert_eq!(said(&scene), [into("turned", THICK), into_far("turned", THICK)]);
 }
 
 /// It turns the bar as any profile does: a file that has a step below it and not it says so.

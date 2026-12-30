@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 34;
+pub const PROJECT_FORMAT_VERSION: u32 = 35;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -51,6 +51,7 @@ const MIGRATIONS: &[Migration] = &[
     crate::axis::between_the_jaws,
     picked_faces,
     grooves,
+    crate::build::lathe::without_neck,
 ];
 
 /// Version 33 to 34. A step may cut picked grooves of a part while the bar turns (`task.type`

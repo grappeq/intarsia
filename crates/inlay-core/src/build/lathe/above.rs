@@ -1,32 +1,33 @@
 //! The lathe profiles all round above a step that are not refused, and the bar as they leave it: how
-//! far it sticks out, its necks at held far ends, its stems at low ends; and the necks that
+//! far it sticks out, and its stems at low ends and at held far ones; and the necks that
 //! partings off leave at far ends. A step's own path
 //! counts from the bar as it was, and does not see them.
 //!
 //! [`standing`] gives those that are not refused before their moves are made. Whether one
 //! counts as cut is the one rule's to say ([`Counted`]), and every reader asks it of a
-//! profile for which it would say something. Only how far a parting off finishes the low end
+//! profile for which it would say something. Only how far a parting off finishes its end
 //! goes by all of them ([`super::parting::finishes_to`]): that is of its moves, and further
 //! than need be is no fault.
 //!
-//! **A profile on picked faces is none of them**: it cuts no neck and no stem and turns no end
+//! **A profile on picked faces is none of them**: it cuts no stem and turns no end
 //! of the bar away, so nothing below it may take one for made.
 //!
 //! Where a profile cut the bar to is told from its part's
 //! triangles: every step below one that turns the bar is given those parts
 //! ([`crate::parts::wanted_by`], [`AtHand`]). One that is not at hand all the same is taken
-//! as in order, and by the box round it: its neck then begins at the first place where
-//! the part may end, and the bar ends at the last one.
+//! as in order, and by the box round it: the bar then ends at the last place where the part
+//! may end. How thick its stems are is not known, and nothing is said of them.
+
+use std::rc::Rc;
 
 use super::super::counts::Counted;
-use super::super::driven::slot;
+use super::super::driven::{slot, Slot};
 use super::parting::LAST;
 use super::super::turning_file::Turned;
-use super::super::turning_tasks::{part_of, square, End, Lathe, OnTheAxis, SAME_PLACE};
+use super::super::turning_tasks::{part_of, square, End, Lathe, OnTheAxis, PartOff, SAME_PLACE};
 use super::super::Neck;
-use super::limits::{comes_to, in_the_way, stem, Limits, Reaches};
+use super::limits::{comes_to, in_the_way, stem, Limits, Reaches, STEM};
 use super::{at_the_end, checked, stretch};
-use crate::axis::far_end_held;
 use crate::lathe::{what_is_left, FlatMill, Outline, Pass};
 use crate::parts::Parts;
 use crate::project::{PlacedModel, Project, Task};
@@ -67,8 +68,6 @@ pub(in super::super) struct Profile<'a> {
     /// that may end.
     stretch: [f64; 2],
     reaches: Reaches,
-    /// Where along the bar a neck at a held far end begins.
-    neck_from: f64,
     /// Where the bar ends, where all past the part is turned away.
     bar_to: Option<f64>,
 }
@@ -103,12 +102,11 @@ fn of<'a, 'p>(counted: &Counted<'a>, at: usize, at_hand: &dyn Fn(u32) -> Option<
     let stretch = [from, if may_go_there { least } else { to }];
     let (mills, ..) = Turned::of(project, at).ok()?.mills(&task.clearing_tool_ids).ok()?;
     let mills: Vec<&Tool> = mills.into_iter().map(|(tool, _)| tool).collect();
-    let reaches = Reaches::of(project, task, ends, stretch, &mills).ok()?;
+    let reaches = Reaches::of(project, ends, stretch, &mills).ok()?;
     // By the box alone neither is known: whether a mill fits, and what is in its way.
     let refused = known && !(reaches.errors.is_empty() && in_the_way(project, placed, &reaches.middles, &mills, reaches.free).is_empty());
-    let neck_from = part.and_then(|part| comes_to(&part.outline, task.neck / 2.0, true)).unwrap_or(least);
     let bar_to = (reaches.free && to_the_end).then_some(most);
-    let profile = Profile { name: &step.name, task, at, placed, mills, stretch, reaches, neck_from, bar_to };
+    let profile = Profile { name: &step.name, task, at, placed, mills, stretch, reaches, bar_to };
     (!refused && !profile.past_a_parting_off(counted, at, at_hand)).then_some(profile)
 }
 
@@ -132,55 +130,84 @@ impl Profile<'_> {
         self.mills.iter().map(|mill| mill.diameter).fold(0.0, f64::max)
     }
 
+    /// Whether its stretch goes to an end of the part.
+    pub(super) fn goes_to_the(&self, end: End) -> bool {
+        match end {
+            End::Chuck => self.task.from.unwrap_or(0.0) < SAME_PLACE,
+            End::Far => self.reaches.at_the_end,
+        }
+    }
+
+    /// From where to where along the bar an edge of a mill comes, short of a free end past
+    /// which all is turned away.
+    fn edges(&self) -> [f64; 2] {
+        self.mills.iter().zip(&self.reaches.middles).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], (mill, [from, to])| {
+            let radius = mill.diameter / 2.0;
+            [low.min(from - radius), high.max(to + radius)]
+        })
+    }
+
     /// How far along the bar an edge of a mill comes.
     fn furthest(&self) -> f64 {
-        if self.bar_to.is_some() {
-            return f64::INFINITY;
-        }
-        self.mills.iter().zip(&self.reaches.middles).map(|(mill, [_, to])| to + mill.diameter / 2.0).fold(f64::NEG_INFINITY, f64::max)
+        if self.bar_to.is_some() { f64::INFINITY } else { self.edges()[1] }
     }
 
     /// Whether its step `at` is refused for what a parting off above it left to drive
     /// the bar, as [`super::super::driven`] reads it off the moves.
     fn past_a_parting_off<'p>(&self, counted: &Counted, at: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> bool {
+        let project = counted.project;
         let furthest = self.furthest();
-        counted.project.steps[..at].iter().enumerate().any(|(above, step)| {
+        // Worked out once, and only where an edge comes there.
+        let left = std::cell::OnceCell::new();
+        project.steps[..at].iter().enumerate().any(|(above, step)| {
             let Task::PartOff(off) = &step.task else { return false };
-            let past = slot(counted.project, off, at_hand).is_some_and(|slot| match off.end {
-                End::Chuck => furthest > slot.to + SAME_PLACE || (furthest > slot.from + SAME_PLACE && self.task.neck < off.neck - 2.0 * SAME_PLACE),
-                End::Far => off.goes_through() && (furthest > slot.to + SAME_PLACE || (furthest > slot.loose + SAME_PLACE && self.task.neck < 2.0 * (LAST - SAME_PLACE))),
+            let past = slot(project, off, at_hand).is_some_and(|slot| {
+                let near = if off.end == End::Chuck { slot.from } else { slot.loose };
+                let comes_there = (off.end == End::Chuck || off.goes_through()) && furthest > near + SAME_PLACE;
+                comes_there && match left.get_or_init(|| at_hand(self.placed.id).and_then(|part| left_of(project, self, part, sweeps_of(project)))) {
+                    Some(left) => cuts_past(left, off, &slot, sweeps_of(project)),
+                    None => furthest > slot.to + SAME_PLACE,
+                }
             });
             past && counted.may_have_cut(above)
         })
     }
-
-    /// The neck it leaves at a held far end, up to where the slot it is cut in ends;
-    /// None where it cuts none there.
-    pub(super) fn neck(&self, project: &Project) -> Option<Neck> {
-        let sweeps = crate::axis::InFile::of(project).ok()??.sweeps();
-        let cut = far_end_held(project) && self.reaches.at_the_end && self.reaches.beside && self.task.neck < 2.0 * sweeps;
-        cut.then_some(Neck { from: self.neck_from, to: self.reaches.slot, across: self.task.neck })
-    }
 }
 
-/// A neck at a held far end, of the part `model`, and the name of the step that leaves
-/// it.
+/// How far the bar sweeps from its axis.
+fn sweeps_of(project: &Project) -> f64 {
+    crate::axis::InFile::of(project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps())
+}
+
+/// Whether a profile that leaves the bar as it is `left` cut where a parting off above leaves
+/// nothing to drive it, or no more than its neck: past the `slot`, or nearer the axis in it than
+/// that neck or the pin on a loose piece. The bar sweeps `sweeps` from its axis.
+fn cuts_past(left: &Outline, off: &PartOff, slot: &Slot, sweeps: f64) -> bool {
+    let nearer = |from: f64, to: f64, radius: f64| to - from > 2.0 * SAME_PLACE && least(left, from + SAME_PLACE, to - SAME_PLACE) < radius - SAME_PLACE;
+    let [within, radius] = match off.end {
+        End::Chuck => [slot.from, off.neck / 2.0],
+        End::Far => [slot.loose, LAST],
+    };
+    nearer(slot.to, left.ends().map_or(slot.to, |(_, end)| end), sweeps) || nearer(within, slot.to, radius)
+}
+
+/// How near its axis a bar comes from one place along it to another.
+fn least(bar: &Outline, from: f64, to: f64) -> f64 {
+    let there = bar.points().iter().filter(|[x, _]| (from..=to).contains(x)).map(|[_, radius]| *radius);
+    there.fold(bar.at(from).min(bar.at(to)), f64::min)
+}
+
+/// A neck that a parting off leaves at a held far end, and the name of its step.
 pub(in super::super) struct FarNeck<'a> {
     pub(in super::super) name: &'a str,
-    pub(in super::super) model: u32,
     pub(in super::super) neck: Neck,
     /// The place of that step in the list.
     pub(in super::super) at: usize,
-    /// Whether that step is a parting off, and no profile.
-    pub(in super::super) parted: bool,
 }
 
-/// The necks that the profiles above step `index` leave at held far ends, in the order
-/// of the list, then those that partings off leave there. Whether one of these counts as cut,
-/// and so is not refused, is its reader's to ask.
+/// The necks that the partings off above step `index` leave at held far ends, in the order of
+/// the list. Whether one of these counts as cut, and so is not refused, is its reader's to ask.
 pub(in super::super) fn far_necks<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<FarNeck<'a>> {
-    let profiles = standing(counted, index, at_hand).into_iter();
-    let of_profiles = profiles.filter_map(|profile| Some(FarNeck { name: profile.name, model: profile.task.model, neck: profile.neck(counted.project)?, at: profile.at, parted: false }));
     let project = counted.project;
     let of_partings = (0..index).filter_map(|at| {
         let step = &project.steps[at];
@@ -190,58 +217,69 @@ pub(in super::super) fn far_necks<'a, 'p>(counted: &Counted<'a>, index: usize, a
         }
         let slot = slot(project, off, at_hand)?;
         let from = at_hand(off.model).and_then(|part| comes_to(&part.outline, off.neck / 2.0, true)).unwrap_or(slot.from);
-        Some(FarNeck { name: &step.name, model: off.model, neck: Neck { from, to: slot.to, across: off.neck }, at, parted: true })
+        Some(FarNeck { name: &step.name, neck: Neck { from, to: slot.to, across: off.neck }, at })
     });
-    of_profiles.chain(of_partings).collect()
+    of_partings.collect()
 }
 
-/// The stem that a profile leaves at the low end of the part `model`, and the name of its
-/// step.
-pub(in super::super) struct LowStem<'a> {
+/// The stem that a profile leaves at the low end or at the held far end of the part `model`,
+/// and the name of its step.
+pub(in super::super) struct Stem<'a> {
     pub(in super::super) name: &'a str,
     pub(in super::super) model: u32,
-    /// From where to where along the bar it goes, the part's low end last, mm.
-    pub(in super::super) from: f64,
-    pub(in super::super) to: f64,
-    /// How far the bar stands as thick as the profile keeps it at the least: into the part
-    /// where a dome or a cone's tip comes out of it, else to its low end.
-    pub(in super::super) held: f64,
+    /// At which of the part's ends, and where along the bar that is, mm.
+    pub(in super::super) end: End,
+    pub(in super::super) face: f64,
+    /// From where to where along the bar it goes past the part, mm.
+    pub(in super::super) bar: [f64; 2],
+    /// From where to where in the part the bar stands as thick as the profile keeps it at the
+    /// least: where a dome or a cone's tip comes out of it. Else both at the part's end.
+    pub(in super::super) under: [f64; 2],
     /// How thick the profile keeps it at the least, mm across.
     pub(in super::super) least: f64,
     /// How far the bar sweeps from its axis.
     pub(in super::super) sweeps: f64,
     /// The place of its step in the list.
     pub(in super::super) at: usize,
-    profile: Profile<'a>,
+    profile: Rc<Profile<'a>>,
 }
 
-impl LowStem<'_> {
+impl Stem<'_> {
     /// How thick it is where it is thinnest, mm across: the bar as the mills leave it. They
     /// stop beside the part's end, so beside a square one they do not come down to
-    /// [`LowStem::least`].
+    /// [`Stem::least`].
     pub(in super::super) fn across<'p>(&self, project: &Project, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<f64> {
         let left = left_of(project, &self.profile, at_hand(self.profile.placed.id)?, self.sweeps)?;
         // Up to the part's end face, which is the part's and none of the stem.
-        let beside = self.to - 1e-6;
-        let there = left.points().iter().filter(|[x, _]| (self.from..beside).contains(x)).map(|[_, radius]| *radius);
-        Some(2.0 * there.fold(left.at(beside), f64::min))
+        let [from, to] = self.bar;
+        Some(2.0 * match self.end {
+            End::Chuck => {
+                let beside = to - 1e-6;
+                let there = left.points().iter().filter(|[x, _]| (from..beside).contains(x)).map(|[_, radius]| *radius);
+                there.fold(left.at(beside), f64::min)
+            }
+            End::Far => least(&left, from + 1e-6, to),
+        })
     }
 }
 
-/// The stems that the profiles above step `index` leave at the low ends of their parts, in
-/// the order of the list. None of a part that is not at hand: how thick it is is not known.
-pub(in super::super) fn low_stems<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<LowStem<'a>> {
-    let sweeps = crate::axis::InFile::of(counted.project).ok().flatten().map_or(f64::INFINITY, |file| file.sweeps());
-    let of = |profile: Profile<'a>| {
+/// The stems that the profiles above step `index` leave at the ends of their parts, in the
+/// order of the list, the low one first. None of a part that is not at hand: how thick it is
+/// is not known. None at a free far end, which the bar past it is turned away from.
+pub(in super::super) fn stems<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<Stem<'a>> {
+    let sweeps = sweeps_of(counted.project);
+    let of = |profile: &Rc<Profile<'a>>, end: End| {
         let part = at_hand(profile.placed.id)?;
-        let to = part.ends[0];
-        let [held, radius] = stem(part, End::Chuck, profile.task.neck, profile.widest());
-        let edges = profile.mills.iter().zip(&profile.reaches.middles).map(|(mill, [low, _])| low - mill.diameter / 2.0);
-        let from = edges.fold(f64::INFINITY, f64::min);
-        let cut = profile.stretch[0] - to < SAME_PLACE && from < to - SAME_PLACE && radius < sweeps;
-        cut.then_some(LowStem { name: profile.name, model: profile.task.model, from, to, held, least: 2.0 * radius, sweeps, at: profile.at, profile })
+        let [held, radius] = stem(part, end, STEM, profile.widest());
+        let edges = profile.edges();
+        let (face, bar, under, there) = match end {
+            End::Chuck => (part.ends[0], [edges[0], part.ends[0]], [part.ends[0], held], profile.stretch[0] - part.ends[0] < SAME_PLACE),
+            End::Far => (part.ends[1], [part.ends[1], edges[1]], [held, part.ends[1]], profile.reaches.at_the_end && !profile.reaches.free),
+        };
+        let cut = there && bar[1] - bar[0] > SAME_PLACE && radius < sweeps;
+        cut.then(|| Stem { name: profile.name, model: profile.task.model, end, face, bar, under, least: 2.0 * radius, sweeps, at: profile.at, profile: profile.clone() })
     };
-    standing(counted, index, at_hand).into_iter().filter_map(of).collect()
+    standing(counted, index, at_hand).into_iter().map(Rc::new).flat_map(|profile| [End::Chuck, End::Far].map(|end| of(&profile, end))).flatten().collect()
 }
 
 /// What is `said` of a bar as some of the `profiles` leave it that ends where it does below

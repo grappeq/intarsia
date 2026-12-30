@@ -5,7 +5,9 @@
 use std::rc::Rc;
 
 use super::driven::{cuts, drawn, hole_of, holed_at, of, of_necks, out, sticks, INTO_A_NECK, ON_A_NECK};
+use super::driven_stems::{into_far, stems, THICK};
 use super::lathe_roughed::{whole, BAR};
+use super::part_off_far::far_off;
 use super::turning_tasks::{lathe, part_off, to, Far, Scene};
 use super::*;
 use crate::axis::BarShape;
@@ -57,26 +59,30 @@ fn two(turn: f64, far: Far, steps: Vec<Step>) -> Scene {
 }
 
 /// The box round the box of such a part goes 4.33 past both its ends: a hole into its
-/// neck and one past it are told what they are told of a part drawn straight.
+/// neck, one past it and one into its stem are told what they are told of a part drawn straight.
 #[test]
 fn the_neck_of_a_part_set_straight_is_where_the_part_ends() {
-    let first = |to: Option<f64>| lathe("turned", move |task| task.to = to);
-    let of_hole = |turn: f64, to: Option<f64>, at: [f64; 2], depth: f64| of_necks(&holed_at(two(turn, Far::Tailstock, vec![first(to), hole_of(depth)]), at));
-    let ends = two(-30.0, Far::Tailstock, vec![first(None)]).p.design.unwrap().models[0].bounds();
+    let first = || far_off("turned", 1, 2.0);
+    let of_hole = |turn: f64, at: [f64; 2], depth: f64| of_necks(&holed_at(two(turn, Far::Tailstock, vec![first(), hole_of(depth)]), at));
+    let of_stem = |turn: f64, to: Option<f64>, at: [f64; 2]| stems(&holed_at(two(turn, Far::Tailstock, vec![lathe("turned", move |task| task.to = to), hole_of(13.0)]), at));
+    let ends = two(-30.0, Far::Tailstock, vec![first()]).p.design.unwrap().models[0].bounds();
     assert!((ends[2] - 39.33).abs() < 0.01, "{ends:?}");
     for turn in [-30.0, 17.0, 211.0] {
+        assert_eq!(of_hole(turn, [37.0, 7.0], 13.0), [cuts("into", "turned", "2")], "{turn}");
+        assert_eq!(of_hole(turn, [41.0, 7.0], 4.5), [cuts("past", "turned", "2")], "{turn}");
+        assert_eq!(of_hole(turn, [37.0, 7.0], 5.0), [""; 0]);
+        assert_eq!(of_hole(turn, [33.4, 7.0], 13.0), [""; 0]);
         // To the part's end as it comes, and typed.
         for to in [None, Some(15.0)] {
-            assert_eq!(of_hole(turn, to, [37.0, 7.0], 13.0), [cuts("into", "turned", "2")], "{turn} {to:?}");
-            assert_eq!(of_hole(turn, to, [41.0, 7.0], 4.5), [cuts("past", "turned", "2")], "{turn} {to:?}");
-            assert_eq!(of_hole(turn, to, [37.0, 7.0], 5.0), [""; 0]);
-            assert_eq!(of_hole(turn, to, [33.4, 7.0], 13.0), [""; 0]);
+            assert_eq!(of_stem(turn, to, [37.0, 7.0]), [into_far("turned", THICK)], "{turn} {to:?}");
+            assert_eq!(of_stem(turn, to, [33.4, 7.0]), [""; 0]);
+            assert_eq!(of_stem(turn, to, [39.8, 7.0]), [""; 0]);
         }
         // A stretch that ends in the part leaves none.
-        assert_eq!(of_hole(turn, Some(12.0), [37.0, 7.0], 13.0), [""; 0]);
+        assert_eq!(of_stem(turn, Some(12.0), [37.0, 7.0]), [""; 0]);
     }
     // From underneath, and faced all along at a slant.
-    let from = |degrees: f64, step: Step| of_necks(&holed_at(two(-30.0, Far::Tailstock, vec![first(Some(15.0)), to("t", degrees), step]), [37.0, 7.0]));
+    let from = |degrees: f64, step: Step| of_necks(&holed_at(two(-30.0, Far::Tailstock, vec![first(), to("t", degrees), step]), [37.0, 7.0]));
     assert_eq!(from(180.0, hole_of(13.0)), [cuts("into", "turned", "2")]);
     assert_eq!(from(28.6, step("x", Vec::new(), facing(false))), [cuts("past", "turned", "2")]);
 }
@@ -134,23 +140,19 @@ fn a_profile_refused_by_its_parts_triangles_leaves_the_bar_as_it_was() {
     }
 }
 
-/// With the part not at hand its profile gives no file. The step below is told of a neck
+/// With the part not at hand its parting off gives no file. The step below is told of a neck
 /// from the first place on where the part may end.
 #[test]
 fn of_a_part_not_at_hand_more_is_said() {
-    let first = |to: Option<f64>| lathe("turned", move |task| task.to = to);
-    let necks = |to: Option<f64>, x: f64| {
-        let scene = holed_at(two(-30.0, Far::Tailstock, vec![first(to), hole_of(13.0)]), [x, 7.0]);
+    let necks = |x: f64| {
+        let scene = holed_at(two(-30.0, Far::Tailstock, vec![far_off("turned", 1, 2.0), hole_of(13.0)]), [x, 7.0]);
         let built = build_listed(&scene.p, "x", Part::Pocket, None, None, &Parts::none()).unwrap();
         built.warnings.iter().filter(|line| line.contains("drives the bar")).count()
     };
-    for to in [None, Some(15.0)] {
-        for x in [37.0, 41.0, 50.0] {
-            assert_eq!(necks(to, x), 1, "{to:?} {x}");
-        }
+    for x in [37.0, 41.0, 50.0] {
+        assert_eq!(necks(x), 1, "{x}");
     }
-    assert_eq!(necks(None, 24.0), 0);
-    assert_eq!(necks(Some(3.0), 37.0), 0);
+    assert_eq!(necks(24.0), 0);
 }
 
 /// Every step below one that turns the bar asks for that one's part, a suppressed one's
@@ -176,7 +178,7 @@ fn a_step_below_is_built_again_once_the_part_comes_and_when_it_moves() {
     let part = turned(&[[0.0, 5.0], [5.0, 5.0]], 48);
     let scene = |low: f64| {
         let scene = with_askew(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR), &part, -30.0, low);
-        let mut scene = holed_at(scene.steps(vec![lathe("turned", |task| task.to = Some(5.0)), hole_of(13.0)]), [27.0, 7.0]);
+        let mut scene = holed_at(scene.steps(vec![far_off("turned", 1, 2.0), hole_of(13.0)]), [27.0, 7.0]);
         scene.p.tools.push(twist_drill());
         scene
     };
@@ -198,14 +200,14 @@ fn a_step_below_is_built_again_once_the_part_comes_and_when_it_moves() {
 
 #[test]
 fn a_step_below_a_part_set_straight_is_the_same_file_twice() {
-    let scene = holed_at(two(-30.0, Far::Tailstock, vec![lathe("turned", |_| ()), hole_of(13.0)]), [37.0, 7.0]);
+    let scene = holed_at(two(-30.0, Far::Tailstock, vec![far_off("turned", 1, 2.0), hole_of(13.0)]), [37.0, 7.0]);
     assert_eq!(whole(&scene, "x"), whole(&scene, "x"));
 }
 
 /// A facing whose start is read off the list is simulated with the parts at hand as well.
 #[test]
 fn a_facing_that_takes_its_start_from_the_list_knows_the_parts() {
-    let scene = drawn(two(-30.0, Far::Tailstock, vec![lathe("turned", |_| ()), step("x", vec![0], facing(true))]), 46.0, 53.0);
+    let scene = drawn(two(-30.0, Far::Tailstock, vec![far_off("turned", 1, 2.0), step("x", vec![0], facing(true))]), 46.0, 53.0);
     let preview = preview_standing(&scene.p, "x", Part::Pocket, Some(0.0), &scene.parts).unwrap();
     assert!(preview.built.warnings.contains(&cuts("past", "turned", "2")), "{:?}", preview.built.warnings);
 }
@@ -216,7 +218,7 @@ fn a_neck_inside_a_pointed_end_begins_where_it_is_cut() {
     let part = turned(&[[0.0, 5.0], [10.0, 5.0], [20.0, 0.0]], 48);
     for turn in [0.0, -30.0] {
         let of_hole = |x: f64| {
-            let scene = with_askew(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR), &part, turn, 20.0).steps(vec![lathe("turned", |_| ()), hole_of(13.0)]);
+            let scene = with_askew(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR), &part, turn, 20.0).steps(vec![far_off("turned", 1, 2.0), hole_of(13.0)]);
             let mut scene = holed_at(scene, [x, 7.0]);
             scene.p.tools.push(twist_drill());
             of_necks(&scene)

@@ -51,12 +51,8 @@ pub struct Lathe {
     /// The most the finish leaves standing on a cone or a dome, mm.
     #[serde(default = "default_ridge")]
     pub ridge: f64,
-    /// How thick the bar is left at the part's far end where something holds
-    /// it there, mm across.
-    #[serde(default = "default_neck")]
-    pub neck: f64,
     /// The faces it cuts, the bar turned only as far as they need; missing for all round.
-    /// With them `from`, `to` and `neck` are kept and not used.
+    /// With them `from` and `to` are kept and not used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faces: Option<Faces>,
 }
@@ -129,7 +125,7 @@ fn within(value: f64, [low, high]: [f64; 2]) -> bool {
 impl Lathe {
     /// Of the part `model`, from end to end, with no mill chosen.
     pub fn new(model: u32) -> Lathe {
-        Lathe { model, from: None, to: None, clearing_tool_ids: Vec::new(), allowance: default_allowance(), ridge: default_ridge(), neck: default_neck(), faces: None }
+        Lathe { model, from: None, to: None, clearing_tool_ids: Vec::new(), allowance: default_allowance(), ridge: default_ridge(), faces: None }
     }
 
     /// Its numbers alone. A stretch that ends before it begins or goes past the
@@ -145,9 +141,6 @@ impl Lathe {
         }
         if !within(self.ridge, [0.005, 0.5]) {
             return Err("the ridge a lathe profile leaves on slopes must be from 0.005 to 0.5 mm".into());
-        }
-        if !within(self.neck, NECK) {
-            return Err("the neck a lathe profile leaves at a held end must be from 0.5 to 50 mm".into());
         }
         self.faces.as_ref().map_or(Ok(()), Faces::validate)
     }
@@ -202,7 +195,7 @@ impl Task {
     }
 
     /// The lathe profile that turns a part all round. None of one on picked faces, which
-    /// leaves no neck, no stem and no end of the bar: what is asked of those is asked here,
+    /// leaves no stem and turns no end of the bar away: what is asked of those is asked here,
     /// and never of every profile.
     pub(crate) fn all_round(&self) -> Option<&Lathe> {
         match self {

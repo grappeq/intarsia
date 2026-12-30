@@ -62,9 +62,8 @@ fn a_stretch_too_near_what_holds_the_bar_is_refused_with_what_is_missing() {
         assert!(short > 0.0 && short < 5.0, "{first}");
         let near = at(far, start + inwards * (short - 0.5));
         assert!((missing(&near).unwrap() - 0.5).abs() < 0.0101, "{near}");
-        // Beside what holds the far end there is no room for a neck, and that is said.
-        let turned = at(far, start + inwards * (short + 0.001));
-        assert_eq!((turned.is_empty(), turned.starts_with("No neck is cut at the far end")), if matches!(far, Far::Free) { (true, false) } else { (false, true) }, "{what}: {turned}");
+        // Beside what holds the far end the mills go no further than they may, as at the low one.
+        assert_eq!(at(far, start + inwards * (short + 0.001)), "", "{what}");
     }
 }
 
@@ -162,10 +161,8 @@ fn a_part_a_little_off_the_axis_is_turned_and_said() {
 }
 
 /// Where the bar's clearances say a part fits ([`crate::axis::clearances`]) its
-/// profile is turned, and beside a held far end with its neck; 0.01 nearer that
-/// there is no room for the mill beside it. At the low end, where a profile leaves
-/// a stem and cuts none of the width beside the part, it is refused only once that
-/// width more is gone.
+/// profile is turned. At both ends, where a profile leaves a stem and cuts none of the
+/// width beside the part, it is refused only once that width more is gone.
 #[test]
 fn a_part_is_turned_wherever_the_clearances_say_it_fits() {
     for (far, long) in [(Far::Free, 80.0), (Far::Tailstock, 80.0), (Far::Chuck(8.0), 88.0)] {
@@ -183,7 +180,8 @@ fn a_part_is_turned_wherever_the_clearances_say_it_fits() {
         };
         assert_eq!(why(fits.from, fits.to), NOTHING);
         if !matches!(far, Far::Free) {
-            assert!(why(fits.from, fits.to + 0.01)[0].starts_with("No neck is cut at the far end"));
+            assert_eq!(why(fits.from, fits.to + wide), NOTHING);
+            assert!(why(fits.from, fits.to + wide + 0.02)[0].starts_with("The stretch is "));
         }
         assert_eq!(why(fits.from - wide, fits.to), NOTHING);
         assert!(why(fits.from - wide - 0.01, fits.to)[0].contains("too near the chuck's jaws"));

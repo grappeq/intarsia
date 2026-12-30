@@ -1,0 +1,353 @@
+{
+  "app": "wooden-inlays",
+  "formatVersion": 34,
+  "kind": "project",
+  "project": {
+    "base": {
+      "bar": "round",
+      "farEnd": "chuck",
+      "held": "axis",
+      "material": "hardwood",
+      "thickness": 14.0
+    },
+    "design": {
+      "height": 14.0,
+      "layers": [
+        {
+          "id": 0,
+          "name": "Drawing"
+        },
+        {
+          "id": 11,
+          "locked": true,
+          "model": 1,
+          "name": "part1.step"
+        },
+        {
+          "id": 12,
+          "locked": true,
+          "model": 2,
+          "name": "part2.step"
+        }
+      ],
+      "mirror": false,
+      "models": [
+        {
+          "at": [
+            20.0,
+            2.0
+          ],
+          "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+          "id": 1,
+          "lift": 2.0,
+          "name": "part1.step",
+          "size": [
+            15.0,
+            10.0,
+            10.0
+          ],
+          "up": "+z"
+        },
+        {
+          "at": [
+            45.0,
+            2.0
+          ],
+          "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+          "id": 2,
+          "lift": 2.0,
+          "name": "part2.step",
+          "size": [
+            15.0,
+            10.0,
+            10.0
+          ],
+          "up": "+z"
+        }
+      ],
+      "regions": [
+        {
+          "holes": [],
+          "id": 0,
+          "outer": [
+            [
+              5.0,
+              5.0
+            ],
+            [
+              35.0,
+              5.0
+            ],
+            [
+              35.0,
+              25.0
+            ],
+            [
+              5.0,
+              25.0
+            ]
+          ]
+        },
+        {
+          "holes": [],
+          "id": 1,
+          "outer": [
+            [
+              40.0,
+              5.0
+            ],
+            [
+              55.0,
+              5.0
+            ],
+            [
+              55.0,
+              12.0
+            ],
+            [
+              47.0,
+              12.0
+            ],
+            [
+              47.0,
+              35.0
+            ],
+            [
+              40.0,
+              35.0
+            ]
+          ]
+        }
+      ],
+      "scale": 1.0,
+      "sourceName": "t.svg",
+      "width": 80.0
+    },
+    "id": "p",
+    "machine": {
+      "axis": {
+        "backY": -20.0,
+        "chuckDiameter": 50.0,
+        "farChuckDiameter": 50.0,
+        "farEnd": "chuck",
+        "jaws": "none",
+        "jawsFace": 44.0,
+        "tailstockDiameter": 70.0
+      },
+      "firstTool": 1,
+      "holderDiameter": 3.0,
+      "holderHeight": 40.0,
+      "maxRpm": 13000,
+      "minRpm": 5000,
+      "name": "Carvera Air",
+      "rapidRate": 2000.0,
+      "spindleDiameter": 3.0,
+      "travel": [
+        300.0,
+        200.0
+      ]
+    },
+    "name": "Test board",
+    "setup": {
+      "cutOutBorder": 5.0,
+      "finishAllowance": 0.1,
+      "insertFitExtra": 0.5,
+      "plungeClearance": 1.0,
+      "rampAngle": 5.0,
+      "rampByMaterial": true,
+      "safeHeight": 5.0,
+      "tabSpacing": 40.0,
+      "tabThickness": 1.0,
+      "tabWidth": 4.0,
+      "throughCut": 0.2
+    },
+    "steps": [
+      {
+        "id": "one",
+        "material": "hardwood",
+        "name": "one",
+        "regionIds": [],
+        "task": {
+          "allowance": 0.2,
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "model": 1,
+          "neck": 2.0,
+          "ridge": 0.02,
+          "type": "lathe"
+        }
+      },
+      {
+        "id": "two",
+        "material": "hardwood",
+        "name": "two",
+        "regionIds": [],
+        "task": {
+          "allowance": 0.3,
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "from": 1.5,
+          "model": 2,
+          "neck": 6.4,
+          "ridge": 0.05,
+          "type": "lathe"
+        }
+      },
+      {
+        "id": "off",
+        "material": "hardwood",
+        "name": "off",
+        "regionIds": [],
+        "suppressed": true,
+        "task": {
+          "allowance": 0.2,
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "model": 1,
+          "neck": 0.5,
+          "ridge": 0.02,
+          "to": 9.0,
+          "type": "lathe"
+        }
+      },
+      {
+        "id": "on faces",
+        "material": "hardwood",
+        "name": "On faces",
+        "regionIds": [],
+        "task": {
+          "allowance": 0.2,
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "faces": {
+            "moves": "round",
+            "picked": [
+              {
+                "area": 3.21,
+                "count": 8,
+                "first": 12,
+                "middle": [
+                  1.5,
+                  -2.25,
+                  40.0
+                ]
+              }
+            ]
+          },
+          "model": 2,
+          "neck": 3.0,
+          "ridge": 0.02,
+          "type": "lathe"
+        }
+      },
+      {
+        "id": "cut through",
+        "material": "hardwood",
+        "name": "cut through",
+        "regionIds": [],
+        "task": {
+          "end": "far",
+          "model": 2,
+          "neck": -0.3,
+          "toolId": "t-endmill",
+          "type": "part_off"
+        }
+      },
+      {
+        "id": "t",
+        "material": "hardwood",
+        "name": "t",
+        "regionIds": [],
+        "task": {
+          "to": 28.6,
+          "type": "turn"
+        }
+      },
+      {
+        "id": "far",
+        "material": "hardwood",
+        "name": "far",
+        "regionIds": [],
+        "task": {
+          "end": "far",
+          "model": 1,
+          "neck": 3.0,
+          "toolId": "t-endmill",
+          "type": "part_off"
+        }
+      },
+      {
+        "id": "near",
+        "material": "hardwood",
+        "name": "near",
+        "regionIds": [],
+        "task": {
+          "model": 1,
+          "neck": 2.0,
+          "toolId": "t-endmill",
+          "type": "part_off"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "cutting": [
+          {
+            "feed": 600.0,
+            "material": "hardwood",
+            "plunge": 90.0,
+            "rpm": 12000,
+            "stepdown": 0.62,
+            "stepover": 1.27
+          }
+        ],
+        "diameter": 3.175,
+        "fluteLength": 22.0,
+        "flutes": 1,
+        "id": "t-endmill",
+        "kind": "flat_end",
+        "length": 45.0,
+        "name": "Ø3.175×22 1F Downcut",
+        "shankDiameter": 3.175
+      },
+      {
+        "cutting": [],
+        "diameter": 12.0,
+        "fluteLength": 15.5,
+        "flutes": 2,
+        "id": "t-vbit",
+        "kind": "v_bit",
+        "length": 46.5,
+        "name": "60° V-groove Ø12 S6",
+        "shankDiameter": 6.0,
+        "tipAngle": 60.0,
+        "tipDiameter": 0.1
+      },
+      {
+        "cutting": [
+          {
+            "feed": 300.0,
+            "material": "hardwood",
+            "plunge": 100.0,
+            "rpm": 8000,
+            "stepdown": 2.0,
+            "stepover": 1.0
+          }
+        ],
+        "diameter": 3.0,
+        "fluteLength": 20.0,
+        "flutes": 2,
+        "id": "t-drill",
+        "kind": "drill",
+        "length": 50.0,
+        "name": "Ø3 Drill",
+        "shankDiameter": 3.0,
+        "tipAngle": 118.0
+      }
+    ]
+  }
+}

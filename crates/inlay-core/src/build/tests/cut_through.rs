@@ -49,23 +49,24 @@ fn a_list_says_nothing_on_coarse_cells() {
 fn a_neck_thicker_than_the_stem_is_refused_and_so_is_one_kept_from_before() {
     let part = turned(&[[0.0, 5.0], [16.0, 5.0]], 48);
     let mut scene = Scene::bar_of(BarShape::Round, Far::Free, [38.0, 14.0]).with(&part, LOW, [0.0; 2]);
-    let steps = |stem: f64, neck: f64| vec![lathe("turned", |task| task.neck = stem), part_off("x", |task| task.neck = neck)];
-    scene.p.steps = steps(6.0, 6.0);
+    let steps = |neck: f64| vec![lathe("turned", |_| ()), part_off("x", |task| task.neck = neck)];
+    scene.p.steps = steps(6.0);
+    scene.p.steps[0].suppressed = true;
     let mut cache = Cache::default();
     let went = |p: &Project, cache: &mut Cache| {
         let t = timeline_given(p, cache, None, &scene.parts).unwrap();
         (t.steps[1].errors.clone(), t.steps.iter().map(|went| kinds(&went.problems)).collect::<Vec<_>>())
     };
     assert_eq!(went(&scene.p, &mut cache), (vec![], vec![vec![], vec![]]));
-    // The stem of a part 10 across is 5, or as thick as the profile's neck.
-    scene.p.steps = steps(2.0, 6.0);
+    // The stem of a part 10 across is 5.
+    scene.p.steps = steps(6.0);
     let says = "A neck of 6 mm cannot be left: \"turned\" above turns the bar down to 5 mm beside the part's low end. Leave a neck of 5 mm or less.";
     assert_eq!(went(&scene.p, &mut cache).0, [says]);
     assert_eq!(scene.why("x"), [says]);
-    scene.p.steps = steps(2.0, 5.0);
+    scene.p.steps = steps(5.0);
     assert_eq!(scene.why("x"), super::turning_tasks::NOTHING);
     // Suppressed it took nothing.
-    scene.p.steps = steps(2.0, 6.0);
+    scene.p.steps = steps(6.0);
     scene.p.steps[0].suppressed = true;
     assert_eq!(scene.why("x"), super::turning_tasks::NOTHING);
 }
@@ -80,8 +81,15 @@ fn lower(segments: &mut [Segment], by: f64, [from, to]: [f64; 2]) {
     }
 }
 
+/// `list` with its far end parted off below the profile.
+fn with_a_far_end(mut scene: Scene) -> Scene {
+    scene.p.steps.insert(1, super::part_off_far::far_off("far", 1, 2.0));
+    scene.p.validate().unwrap();
+    scene
+}
+
 /// A neck a little thinner than was asked is said with both numbers, of the parting off
-/// and of the profile at a held end; one as thick as asked, and thicker, is not.
+/// by the chuck and of one at the far end; one as thick as asked, and thicker, is not.
 #[test]
 fn a_neck_thinner_than_asked_is_said() {
     let (scene, ..) = list(Far::Tailstock, 2.0);
@@ -96,25 +104,26 @@ fn a_neck_thinner_than_asked_is_said() {
             assert!(said.is_empty(), "{by}: {said:?}");
         }
     }
-    // At the held end, 24 along the part.
-    let (_, went) = on_cells(&scene.p, &scene.parts, 0.1, &|id, segments| if id == "turned" { lower(segments, 0.15, [LOW + 24.2, 48.0]) });
-    assert!(went[0].1.len() == 1 && went[0].1[0].message.starts_with("the neck is 1.70 mm thick 4"), "{:?}", went[0].1);
-    assert_eq!((kinds(&went[1].1), kinds(&went[2].1)), (vec![], vec![]));
+    // At the far end, 24 along the part.
+    let scene = with_a_far_end(scene);
+    let (_, went) = on_cells(&scene.p, &scene.parts, 0.1, &|id, segments| if id == "far" { lower(segments, 0.15, [LOW + 24.2, 48.0]) });
+    assert!(went[1].1.len() == 1 && went[1].1[0].message.starts_with("the neck is 1.70 mm thick 4"), "{:?}", went[1].1);
+    assert_eq!([0, 2, 3].map(|at| kinds(&went[at].1)), [vec![], vec![], vec![]]);
 }
 
 /// A step below that cuts into a neck left above says whose it is.
 #[test]
 fn a_flat_cut_into_a_neck_left_above_is_said() {
-    let (scene, ..) = list(Far::Tailstock, 2.0);
+    let scene = with_a_far_end(list(Far::Tailstock, 2.0).0);
     let (_, went) = on_cells(&scene.p, &scene.parts, 0.1, &|id, segments| {
         if id == "flat" {
             // The same flat 12 further along, over the neck, half a millimetre over the axis.
             segments.iter_mut().for_each(|s| [&mut s.from, &mut s.to].into_iter().for_each(|p| (p[0], p[2]) = (p[0] + 12.0, if s.rapid { p[2] } else { p[2] - 3.0 })));
         }
     });
-    let said: Vec<&str> = went[1].1.iter().filter(|p| p.kind == ProblemKind::ThinNeck).map(|p| p.message.as_str()).collect();
-    assert!(said.len() == 1 && said[0].starts_with("the neck of \"turned\" is 1.50 mm thick 4"), "{:?}", went[1].1);
-    assert!(kinds(&went[2].1).is_empty(), "{:?}", went[2].1);
+    let said: Vec<&str> = went[2].1.iter().filter(|p| p.kind == ProblemKind::ThinNeck).map(|p| p.message.as_str()).collect();
+    assert!(said.len() == 1 && said[0].starts_with("the neck of \"far\" is 1.50 mm thick 4"), "{:?}", went[2].1);
+    assert!(kinds(&went[3].1).is_empty(), "{:?}", went[3].1);
 }
 
 /// A flat at a slant, deeper and deeper: half the bar left is no bar cut through, a leaf

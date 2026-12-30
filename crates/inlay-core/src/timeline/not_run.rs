@@ -12,7 +12,7 @@
 //!   whether the stock was cut with it): the steps below are told so of it as of one that is
 //!   refused. It left no neck and no stem, the bar past its part still stands, and a parting
 //!   off parted nothing.
-//! - **A profile above a parting off** leaves it to that to say what a neck covers of the
+//! - **A profile above a parting off** leaves it to that to say what its stem covers of the
 //!   part. Where that is refused, or its file is not to be run, the profile says it itself
 //!   (`build/lathe.rs`, `covered`).
 //! - **It is found after the files of a run are made**: they are joined before the first is
@@ -64,7 +64,7 @@ impl Pass<'_> {
 
     /// Once all of the list is cut: has the steps below one whose file is not to be run say
     /// so, and warn of the bar that a lathe profile leaves standing then; and has a profile
-    /// say what its neck covers where the parting off below it does not. In their own files
+    /// say what its stem covers where the parting off below it does not. In their own files
     /// and in those of the list. `steps` are those of the list from its first.
     pub(super) fn warn_below_files_not_to_run(&mut self, steps: &mut [StepRun], files: &mut [StockFile]) {
         let project = self.project;

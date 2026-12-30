@@ -110,11 +110,14 @@ fn hashes(name: &str, scene: &Scene) -> BTreeMap<String, [String; 2]> {
 /// long, its part and its shape 13.4 nearer its end. They were written again when the finish
 /// began to go down by its row's depth and the bar to turn once where a way bends upwards:
 /// every cut of before is still made, with a few turns more.
+/// Those of the bar held at its far end were written once more on 2026-12-31: a profile leaves a
+/// stem there and no neck, so its mills go less far past the part and less deep beside it. The
+/// free bar's and every parting off are as they were.
 const TURNED_FROM_THE_TIPS: [(&str, &str); 6] = [
-    ("two-chucks-parted-turn", "c7954e1a231f617fb070b11cb4b65656942b396af65e96991b174a794d020150"),
-    ("two-chucks-parted-file-1", "33e5ef2d43a818f4a05dfa03088b0f9a02e750da5b4b18fdbe72dc765964df2d"),
-    ("tailstock-parted-turn", "c7954e1a231f617fb070b11cb4b65656942b396af65e96991b174a794d020150"),
-    ("tailstock-parted-file-1", "33e5ef2d43a818f4a05dfa03088b0f9a02e750da5b4b18fdbe72dc765964df2d"),
+    ("two-chucks-parted-turn", "dc92a54ff85031b9122550236555fea242bfb362ec33a1ba464d6af03e313826"),
+    ("two-chucks-parted-file-1", "77a09798747f3f50177213e7d1b1f4ecae55facd7465959b223a11b751922add"),
+    ("tailstock-parted-turn", "dc92a54ff85031b9122550236555fea242bfb362ec33a1ba464d6af03e313826"),
+    ("tailstock-parted-file-1", "77a09798747f3f50177213e7d1b1f4ecae55facd7465959b223a11b751922add"),
     ("free-parted-turn", "cba8e082958ecc4a3269801c846a93a1593fc037657fb00bbd694db046eec1c8"),
     ("free-parted-file-1", "8c940c14d485a9f419e2f8ae3dabbd1026d1194845b5f60f1f9036fecae5efbc"),
 ];

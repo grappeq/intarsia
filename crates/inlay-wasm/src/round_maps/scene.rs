@@ -38,11 +38,16 @@ pub(crate) fn step(id: &str, task: Value) -> Value {
 
 /// The profile, "round", and the parting off, "off".
 pub(crate) fn lathe() -> Value {
-    step("round", json!({ "type": "lathe", "model": 1, "clearingToolIds": ["t-endmill"], "allowance": 0.2, "ridge": 0.05, "neck": 2.0 }))
+    step("round", json!({ "type": "lathe", "model": 1, "clearingToolIds": ["t-endmill"], "allowance": 0.2, "ridge": 0.05 }))
 }
 
 pub(crate) fn part_off() -> Value {
     step("off", json!({ "type": "part_off", "model": 1, "neck": 2.0, "toolId": "t-endmill" }))
+}
+
+/// The parting off of its far end, "far".
+pub(crate) fn far_off() -> Value {
+    step("far", json!({ "type": "part_off", "model": 1, "neck": 2.0, "end": "far", "toolId": "t-endmill" }))
 }
 
 /// The bar with the part in it and `steps`.

@@ -3,7 +3,8 @@
 //! file is not given, and it does not count as cut (`build/counts.rs`). On a bar 14 across.
 
 use super::super::counts::MADE_TO_ASK;
-use super::driven::{cuts, hole_of, holed_at, of, of_necks, out, sticks, two};
+use super::driven::{hole_of, holed_at, of, out, sticks, two};
+use super::driven_stems::{into_far, stems, THICK};
 use super::lathe_roughed::{mill_of, whole, BAR, LOW};
 use super::parts_above::with_askew;
 use super::turning_tasks::{lathe, part_off, Far, Scene};
@@ -99,31 +100,31 @@ fn a_profile_below_one_with_no_file_counts_all_the_bar() {
     assert_eq!(of("short"), [out("The bar", "68", "4")]);
 }
 
-/// Two profiles of a part, the one of the thin neck with no file: a cut that is clear of
-/// that and comes into the neck that is there says so.
+/// Two profiles of a part, the one of the thin stem with no file: a cut that is clear of
+/// that and comes into the stem that is there says so.
 #[test]
-fn a_neck_that_is_not_cut_hides_none_that_is() {
-    let hole = |first: (&str, f64), second: (&str, f64), at: f64, depth: f64| {
-        let steps = vec![with("one", first.0, |task| task.neck = first.1), with("two", second.0, |task| task.neck = second.1), hole_of(depth)];
-        of_necks(&holed_at(with_mills(two(Far::Tailstock, steps)), [at, 7.0]))
+fn a_stem_that_is_not_cut_hides_none_that_is() {
+    let hole = |first: &str, second: &str, at: f64, depth: f64| {
+        let steps = vec![with("one", first, |_| ()), with("two", second, |_| ()), hole_of(depth)];
+        stems(&holed_at(with_mills(two(Far::Tailstock, steps)), [at, 7.0]))
     };
-    // 1.5 over the axis.
-    assert_eq!(hole(("t-endmill", 2.0), ("t-endmill", 4.0), 37.0, 5.5), [""; 0]);
-    assert_eq!(hole(("short", 2.0), ("t-endmill", 4.0), 37.0, 5.5), [cuts("into", "two", "4")]);
-    assert_eq!(hole(("t-endmill", 4.0), ("short", 2.0), 37.0, 5.5), [cuts("into", "one", "4")]);
-    assert_eq!(hole(("t-endmill", 2.0), ("short", 4.0), 37.0, 5.5), [""; 0]);
-    assert_eq!(hole(("short", 2.0), ("short", 4.0), 37.0, 5.5), [""; 0]);
-    // Past the slot that is there, in the wider one that is not.
-    assert_eq!(hole(("wide", 2.0), ("t-endmill", 2.0), 41.0, 4.5), [""; 0]);
-    assert_eq!(hole(("wide-short", 2.0), ("t-endmill", 2.0), 41.0, 4.5), [cuts("past", "two", "2")]);
+    // 4.5 over the axis: the stem of the wide mill is 4.17 from it.
+    assert_eq!(hole("wide", "wide", 37.0, 2.5), [""; 0]);
+    assert_eq!(hole("wide-short", "t-endmill", 37.0, 2.5), [into_far("two", THICK)]);
+    assert_eq!(hole("t-endmill", "wide-short", 37.0, 2.5), [into_far("one", THICK)]);
+    assert_eq!(hole("wide", "short", 37.0, 2.5), [""; 0]);
+    assert_eq!(hole("wide-short", "short", 37.0, 2.5), [""; 0]);
+    // Past the stem that is there, in the longer one that is not.
+    assert_eq!(hole("wide", "t-endmill", 40.0, 13.0), [into_far("one", "8.35")]);
+    assert_eq!(hole("wide-short", "t-endmill", 40.0, 13.0), [""; 0]);
 }
 
-/// What such a profile did not leave: its neck, its stem and a thin bar. Only how far the low
+/// What such a profile did not leave: its stems and a thin bar. Only how far the low
 /// end is finished, which is of the moves, goes by it as by one with a file.
 #[test]
-fn a_profile_with_no_file_left_no_neck_no_stem_and_no_thin_bar() {
-    let hole = |tool: &str| of_necks(&holed_at(with_mills(two(Far::Tailstock, vec![with("turned", tool, |_| ()), hole_of(13.0)])), [37.0, 7.0]));
-    assert_eq!(hole("t-endmill"), [cuts("into", "turned", "2")]);
+fn a_profile_with_no_file_left_no_stem_and_no_thin_bar() {
+    let hole = |tool: &str| stems(&holed_at(with_mills(two(Far::Tailstock, vec![with("turned", tool, |_| ()), hole_of(13.0)])), [37.0, 7.0]));
+    assert_eq!(hole("t-endmill"), [into_far("turned", THICK)]);
     assert_eq!(hole("short"), [""; 0]);
     // The stem: a thicker neck is refused only below one that gives a file.
     let off = |tool: Option<&str>| {
@@ -169,7 +170,7 @@ fn one_past_a_parting_off_is_left_out_either_way() {
 /// The list's own checks take the necks of the files that are given: with a neck that is
 /// not cut they find what they find without that step.
 #[test]
-fn the_lists_checks_take_no_neck_of_a_profile_with_no_file() {
+fn the_lists_checks_take_no_neck_of_a_parting_off_with_no_file() {
     let found = |first: Vec<Step>| {
         let mut scene = with_mills(Scene::bar_of(BarShape::Round, Far::Tailstock, [48.0, 14.0]).with(&cylinder(10.0), LOW, [0.0; 2]));
         scene.p.tools.push(twist_drill());
@@ -180,8 +181,9 @@ fn the_lists_checks_take_no_neck_of_a_profile_with_no_file() {
         last.problems.iter().map(|problem| format!("{:?}", problem.kind)).collect::<Vec<_>>()
     };
     let without = found(Vec::new());
-    assert_eq!(found(vec![with("turned", "short", |_| ())]), without);
-    assert_ne!(found(vec![with("turned", "t-endmill", |_| ())]), without);
+    let off = |tool: &str| part_off("off", |task| (task.tool_id, task.end) = (Some(tool.into()), End::Far));
+    assert_eq!(found(vec![off("short")]), without);
+    assert_ne!(found(vec![off("t-endmill")]), without);
 }
 
 /// With its part not at hand a profile gives no file, and turned nothing away.

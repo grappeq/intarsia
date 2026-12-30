@@ -1,10 +1,10 @@
 //! What is said where a step that turns the bar has a file that is not to be run and the
 //! stock was cut with it all the same: by the steps below it, which were checked as if it had
-//! been run; by a profile above a parting off that says nothing of the profile's neck; and
-//! which of two necks is named. The rules are in `timeline/not_run.rs` and `build/driven.rs`.
+//! been run; by a profile above a parting off that says nothing of the profile's stem; and
+//! which of two stems is named. The rules are in `timeline/not_run.rs` and `build/driven.rs`.
 
-use super::driven::{barrel, covers, cuts, facing, hole_of, holed_at, of_necks, two};
-use super::lathe_roughed::mill_of;
+use super::driven::{covers, facing, hole_of, pointed, stem_covers, two};
+use super::driven_stems::{into_far, stems, stepped_far};
 use super::not_run_by_the_list::{held, list, warned, with};
 use super::parts_above::with_askew;
 use super::refused_by_moves;
@@ -170,16 +170,23 @@ fn a_step_below_a_parting_off_not_to_be_run_says_so() {
     }
 }
 
-/// A profile whose neck of 8 covers the low end of its part, set straight by a turn that is
-/// no quarter, and a parting off below it.
+/// A profile whose stem covers the point at the low end of its part, set straight by a turn
+/// that is no quarter, and a parting off below it.
 fn wide(off: Step) -> Scene {
     let bar = Scene::bar_of(BarShape::Round, Far::Free, [54.0, 14.0]);
-    refused_by_moves::with_mills(with_askew(bar, &turned(&barrel(), 90), -30.0, 16.0)).steps(vec![lathe("turned", |task| task.neck = 8.0), off])
+    refused_by_moves::with_mills(with_askew(bar, &turned(&pointed(), 90), -30.0, 16.0)).steps(vec![lathe("turned", |_| ()), off])
 }
 
-const COVERS: &str = "The neck of 8 mm covers the part from 0 to 4.76 mm: up to 1 mm stays on it. Leave a thinner neck.";
+/// One that covers next to nothing of the point.
+fn thin(task: &mut PartOff) {
+    task.neck = 0.5;
+}
 
-/// The places a neck covers that a file says.
+fn covered() -> String {
+    stem_covers("0", "1.9", "1")
+}
+
+/// The places a neck or a stem covers that a file says.
 fn necks(built: &Built) -> Vec<[f64; 2]> {
     built.left_standing.iter().filter(|place| place.neck).map(|place| [place.from, place.to]).collect()
 }
@@ -187,30 +194,30 @@ fn necks(built: &Built) -> Vec<[f64; 2]> {
 /// The profile says it with its place where the parting off is refused, before its moves are
 /// made or once they are, or has a file that is not to be run.
 #[test]
-fn a_neck_that_no_parting_off_clears_is_said_by_the_profile() {
+fn a_stem_that_no_parting_off_clears_is_said_by_the_profile() {
     let says = |scene: &Scene, cache: &mut Cache| {
         let t = list(scene, cache);
         let own = t.steps[0].part.as_deref().unwrap().as_ref().unwrap();
         for built in [own, &shown(scene, cache, "turned")] {
-            assert_eq!(covers(&built.warnings), [COVERS]);
-            assert_eq!(necks(built), [[0.0, 4.762]]);
+            assert_eq!(covers(&built.warnings), [&covered()]);
+            assert_eq!(necks(built), [[0.0, 1.9]]);
         }
-        let named = format!("turned: {COVERS}");
+        let named = format!("turned: {}", covered());
         for built in [file(&t), &saved(scene, cache, &["turned"])] {
             assert_eq!(built.warnings.iter().filter(|line| **line == named).count(), 1, "{:?}", built.warnings);
-            assert_eq!(necks(built), [[0.0, 4.762]]);
+            assert_eq!(necks(built), [[0.0, 1.9]]);
         }
         let alone = build_listed(&scene.p, "turned", Part::Pocket, None, None, &scene.parts).unwrap();
         assert_eq!((&own.program.moves, &own.gcode), (&alone.program.moves, &alone.gcode));
         t
     };
     for tool in [None, Some("short".to_string())] {
-        let scene = wide(part_off("x", |task| task.tool_id = tool.clone()));
+        let scene = wide(part_off("x", |task| (task.neck, task.tool_id) = (0.5, tool.clone())));
         let t = says(&scene, &mut Cache::default());
         assert!(!t.steps[1].errors.is_empty());
     }
 
-    let scene = wide(part_off("x", |_| ()));
+    let scene = wide(part_off("x", thin));
     let mut cache = Cache::default();
     let good = list(&scene, &mut cache);
     assert!(good.steps.iter().all(|went| went.errors.is_empty() && went.problems.is_empty()), "{:?}", good.files[0].problems);
@@ -222,7 +229,7 @@ fn a_neck_that_no_parting_off_clears_is_said_by_the_profile() {
     assert_eq!(cache.cuts, cut);
     cache.kept_of(&scene.p, &scene.parts, 1).0.clear();
     assert_eq!(list(&scene, &mut cache), good);
-    // The profile's own problem is nothing to its neck: the parting off clears it.
+    // The profile's own problem is nothing to its stem: the parting off clears it.
     plant(&scene, &mut cache, 0);
     quiet(&list(&scene, &mut cache));
 }
@@ -230,20 +237,20 @@ fn a_neck_that_no_parting_off_clears_is_said_by_the_profile() {
 /// A parting off with as thick a neck says it itself, and no one else does.
 #[test]
 fn a_good_parting_off_says_once_what_its_neck_covers() {
-    let scene = wide(part_off("x", |task| task.neck = 8.0));
+    let scene = wide(part_off("x", |_| ()));
     let t = list(&scene, &mut Cache::default());
     let said: Vec<&String> = file(&t).warnings.iter().filter(|line| line.contains("covers the part")).collect();
-    assert_eq!(said, [&format!("x: {COVERS}")]);
+    assert_eq!(said, ["x: The neck of 2 mm covers the part from 0 to 1.9 mm: up to 1 mm stays on it. Leave a thinner neck."]);
     assert_eq!(necks(file(&t)).len(), 1);
 }
 
 /// Of two parts on a bar, each with a profile and a parting off: only the profile of the one
-/// whose parting off is refused, or not to be run, says what its neck covers.
+/// whose parting off is refused, or not to be run, says what its stem covers.
 #[test]
-fn of_two_parts_the_one_not_parted_off_says_what_its_neck_covers() {
-    let part = turned(&barrel(), 90);
-    let profile = |id: &str, model: u32| lathe(id, |task| (task.model, task.neck, task.to) = (model, 8.0, (model == 1).then_some(15.0)));
-    let off = |id: &str, model: u32, tool: Option<&str>| part_off(id, |task| (task.model, task.tool_id) = (model, tool.map(String::from)));
+fn of_two_parts_the_one_not_parted_off_says_what_its_stem_covers() {
+    let part = turned(&pointed(), 90);
+    let profile = |id: &str, model: u32| lathe(id, |task| (task.model, task.to) = (model, (model == 1).then_some(15.0)));
+    let off = |id: &str, model: u32, tool: Option<&str>| part_off(id, |task| (task.model, task.neck, task.tool_id) = (model, 0.5, tool.map(String::from)));
     let scene = |near: Option<&str>, far: Option<&str>| {
         let bar = Scene::bar_of(BarShape::Round, Far::Free, [90.0, 14.0]).with(&part, 20.0, [0.0; 2]).with(&part, 55.0, [0.0; 2]);
         bar.steps(vec![profile("near", 1), profile("far", 2), off("far off", 2, far), off("near off", 1, near)])
@@ -269,64 +276,50 @@ fn of_two_parts_the_one_not_parted_off_says_what_its_neck_covers() {
     }
 }
 
-/// Two profiles of a part leave a neck each and one of them is refused for its moves: a cut
-/// into both or past both names the one that is there, in either order.
+/// Two profiles of a part leave a stem each at its far end and one of them is refused for its
+/// moves: a cut into both names the thinnest that is there, in either order.
 #[test]
-fn of_two_necks_the_one_that_is_there_is_named() {
-    let said = |first: (&str, f64), second: (&str, f64), at: f64| {
-        let one = |id: &str, (tool, neck): (&str, f64)| refused_by_moves::with(id, tool, |task| task.neck = neck);
-        let scene = refused_by_moves::with_mills(two(Far::Tailstock, vec![one("one", first), one("two", second), hole_of(13.0)]));
-        of_necks(&holed_at(scene, [at, 7.0]))
+fn of_two_stems_the_one_that_is_there_is_named() {
+    let said = |first: &str, second: &str| {
+        let one = |id: &str, tool: &str| refused_by_moves::with(id, tool, |_| ());
+        let mut scene = stepped_far(Vec::new(), [36.4, 7.0]);
+        scene.p.tools.retain(|tool| tool.id != "wide");
+        let scene = refused_by_moves::with_mills(scene).steps(vec![one("one", first), one("two", second), hole_of(13.0)]);
+        stems(&scene)
     };
-    for (at, how) in [(37.0, "into"), (50.0, "past")] {
-        assert_eq!(said(("t-endmill", 2.0), ("t-endmill", 4.0), at), [cuts(how, "one", "2")]);
-        assert_eq!(said(("short", 2.0), ("t-endmill", 4.0), at), [cuts(how, "two", "4")]);
-        assert_eq!(said(("t-endmill", 2.0), ("short", 4.0), at), [cuts(how, "one", "2")]);
-        assert_eq!(said(("short", 4.0), ("t-endmill", 2.0), at), [cuts(how, "two", "2")]);
-        assert_eq!(said(("t-endmill", 4.0), ("short", 2.0), at), [cuts(how, "one", "4")]);
-        assert_eq!(said(("short", 2.0), ("short", 4.0), at), [""; 0]);
-    }
+    assert_eq!(said("wide", "t-endmill"), [into_far("one", "5")]);
+    assert_eq!(said("t-endmill", "wide"), [into_far("two", "5")]);
+    assert_eq!(said("wide-short", "t-endmill"), [into_far("two", "5.3")]);
+    assert_eq!(said("wide", "short"), [into_far("one", "5")]);
+    assert_eq!(said("short", "wide"), [into_far("two", "5")]);
+    assert_eq!(said("t-endmill", "wide-short"), [into_far("one", "5.3")]);
+    assert_eq!(said("wide-short", "short"), [""; 0]);
 }
 
-/// The same with a file that is not to be run. The thicker neck cut after the thinner is
-/// found too thin, and that one does not count either: once the thinner is mended or left
-/// out it does, and is named.
+/// The same with a file that is not to be run: with the thinnest left out the next one is
+/// named, not the thickest.
 #[test]
-fn of_two_necks_that_of_a_file_not_to_be_run_is_not_named() {
-    for (at, how) in [(37.0, "into"), (50.0, "past")] {
-        for (necks, said) in [
-            ([2.0, 4.0], [vec![cuts(how, "one", "2")], vec![], vec![cuts(how, "one", "2")]]),
-            ([4.0, 2.0], [vec![cuts(how, "two", "2")], vec![cuts(how, "two", "2")], vec![cuts(how, "one", "4")]]),
-        ] {
-            let neck = |id: &str, neck: f64| lathe(id, |task| task.neck = neck);
-            let scene = holed_at(two(Far::Tailstock, vec![neck("one", necks[0]), neck("two", necks[1]), hole_of(13.0)]), [at, 7.0]);
-            let mut cache = Cache::default();
-            list(&scene, &mut cache);
-            for (planted, said) in [None, Some(0), Some(1)].into_iter().zip(said) {
-                let mut found = cache.clone();
-                planted.iter().for_each(|&index| plant(&scene, &mut found, index));
-                let into: Vec<String> = warned(&list(&scene, &mut found), 2).into_iter().filter(|line| line.contains(" the neck that ")).collect();
-                assert_eq!(into, said, "{necks:?} {planted:?}");
-            }
-            // With the first left out the second counts.
-            let mut without = Scene { p: scene.p.clone(), parts: scene.parts.clone() };
-            without.p.steps[0].suppressed = true;
-            assert_eq!(of_necks(&without), [cuts(how, "two", if necks[1] == 4.0 { "4" } else { "2" })]);
+fn of_several_stems_that_of_a_file_not_to_be_run_is_not_named() {
+    let one = |tool: &str| refused_by_moves::with(tool, tool, |_| ());
+    let mills = ["narrow", "t-endmill", "wide"];
+    for order in [[0, 1, 2], [2, 1, 0]] {
+        let steps = order.iter().map(|k| one(mills[*k])).chain([hole_of(13.0)]).collect();
+        let scene = stepped_far(steps, [36.0, 7.0]);
+        let mut cache = Cache::default();
+        list(&scene, &mut cache);
+        let at = |tool: &str| scene.p.steps.iter().position(|step| step.id == tool).unwrap();
+        for (planted, said) in [(vec![], "wide 5"), (vec!["wide"], "t-endmill 5.3"), (vec!["t-endmill"], "wide 5"), (vec!["wide", "t-endmill"], "narrow 5.75")] {
+            let mut found = cache.clone();
+            planted.iter().for_each(|tool| plant(&scene, &mut found, at(tool)));
+            let into: Vec<String> = warned(&list(&scene, &mut found), 3).into_iter().filter(|line| line.contains(" the stem that ")).collect();
+            let (name, thick) = said.split_once(' ').unwrap();
+            assert_eq!(into, [into_far(name, thick)], "{order:?} {planted:?}");
         }
+        // Suppressed it is left out too.
+        let mut without = Scene { p: scene.p.clone(), parts: scene.parts.clone() };
+        without.p.steps[at("wide")].suppressed = true;
+        assert_eq!(stems(&without), [into_far("t-endmill", "5.3")]);
     }
-}
-
-/// Three, the thinnest cut last and not to be run: the next is named, not the thickest.
-#[test]
-fn of_three_necks_the_next_is_named() {
-    let neck = |id: &str, neck: f64| lathe(id, |task| task.neck = neck);
-    let mut scene = holed_at(two(Far::Tailstock, vec![neck("three", 4.0), neck("two", 3.0), neck("one", 2.0), hole_of(13.0)]), [37.0, 7.0]);
-    scene.p.tools.push(mill_of("wide", 6.0));
-    let mut cache = Cache::default();
-    list(&scene, &mut cache);
-    plant(&scene, &mut cache, 2);
-    let lines = warned(&list(&scene, &mut cache), 3);
-    assert!(lines.contains(&cuts("into", "two", "3")), "{lines:?}");
 }
 
 /// Whatever is found of a step, the steps below it are the same files, move for move: also
@@ -338,11 +331,11 @@ fn no_step_told_again_has_other_moves() {
     let bar = Scene::bar_of(BarShape::Round, Far::Tailstock, [66.0, 14.0]);
     let two_parts = bar.with(&turned(&[[0.0, 2.0], [6.0, 5.0], [10.0, 5.0]], 48), 20.0, [0.0; 2]).with(&turned(&[[0.0, 5.0], [10.0, 5.0]], 48), 38.0, [0.0; 2]);
     let refused_for_the_slot = refused_by_moves::with_mills(two_parts).steps(vec![
-        part_off("far off", |task| (task.model, task.neck) = (2, 6.0)),
-        refused_by_moves::with("past", "wide", |task| (task.model, task.neck) = (1, 2.0)),
+        part_off("far off", |task| (task.model, task.neck) = (2, 9.0)),
+        refused_by_moves::with("past", "wide", |_| ()),
         part_off("near off", |task| (task.model, task.neck) = (1, 1.0)),
     ]);
-    let ordinary = two(Far::Tailstock, vec![lathe("one", |task| task.neck = 4.0), lathe("two", |_| ()), hole_of(3.0), part_off("off", |_| ())]);
+    let ordinary = two(Far::Tailstock, vec![refused_by_moves::with("one", "t-endmill", |_| ()), lathe("two", |_| ()), hole_of(3.0), part_off("off", |_| ())]);
     for (scene, refused) in [(refused_for_the_slot, Some(1)), (ordinary, None)] {
         let mut cache = Cache::default();
         let files = |t: &Timeline| -> Vec<Option<(Vec<_>, String)>> {

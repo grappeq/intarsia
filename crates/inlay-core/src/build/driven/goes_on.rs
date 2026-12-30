@@ -7,9 +7,11 @@
 //!   a break and is no deeper there than where it came from. From row to row it may shift
 //!   sideways by one in [`ASIDE`], as the side of a shape drawn a little askew does. So a cut
 //!   beside it, or past material left between, is none of it.
+//! - **At a part's far end** all is mirrored along the bar: the part then lies on the same side.
 //! - **Where it cannot be told it is not let off.** So a flat whose sides spread faster than
 //!   that, and one with a deeper place over the stem alone, are said.
 
+use super::super::turning_tasks::End;
 use super::Cuts;
 use crate::gcode::Segment;
 use crate::geom::length;
@@ -42,8 +44,8 @@ impl Lowest {
     }
 
     /// Takes a cut in: each place as low as the tool comes anywhere within it.
-    fn take(&mut self, s: &Segment, [y, z]: [f64; 2], tool: &ToolProfile, radius: f64) {
-        let [a, b] = [s.from, s.to].map(|p| [p[0], p[1] - y, p[2] - z]);
+    fn take(&mut self, s: &Segment, [y, z]: [f64; 2], end: End, tool: &ToolProfile, radius: f64) {
+        let [a, b] = [s.from, s.to].map(|p| [if end == End::Far { -p[0] } else { p[0] }, p[1] - y, p[2] - z]);
         let tip = a[2].min(b[2]);
         if tip >= radius {
             return;
@@ -120,9 +122,11 @@ fn lowest_over([a, b]: [[f64; 3]; 2], at: [f64; 2], half: f64, tool: &ToolProfil
 }
 
 /// Whether all that the `cuts`, of a file through which the bar stands still, take nearer
-/// the axis than `radius` from `from` to `to` along the bar goes on there from the part,
-/// which begins at `to` or before.
-pub(super) fn from_the_part(cuts: &Cuts, [from, to]: [f64; 2], radius: f64) -> bool {
+/// the axis than `radius` from `from` to `to` along the bar, at an `end` of a part, goes on
+/// there from the part: that begins at `to` or before, or at its far end ends at `from` or past
+/// it.
+pub(super) fn from_the_part(cuts: &Cuts, [from, to]: [f64; 2], end: End, radius: f64) -> bool {
+    let [from, to] = if end == End::Far { [-to, -from] } else { [from, to] };
     let [stem, part] = [to - from, INTO].map(|long| (long / CELL).ceil() as usize);
     let rows = stem + part;
     // A place more on each side than the stem is wide.
@@ -132,7 +136,7 @@ pub(super) fn from_the_part(cuts: &Cuts, [from, to]: [f64; 2], radius: f64) -> b
     let tools: Vec<(u32, ToolProfile)> = cuts.built.program.tools.iter().map(|tool| (tool.number, tool.tool.profile())).collect();
     for s in cuts.built.interpreted.segments.iter().filter(|s| !s.rapid) {
         let Some((_, tool)) = tools.iter().find(|(number, _)| *number == s.tool) else { return false };
-        lowest.take(s, cuts.axis, tool, radius);
+        lowest.take(s, cuts.axis, end, tool, radius);
     }
 
     // Nearer the axis than the stem's face, anywhere in the place.

@@ -5,7 +5,7 @@
 use serde::Serialize;
 
 use super::hundredth;
-use super::limits::Limits;
+use super::limits::{Limits, STEM};
 use crate::lathe::{left_over, Outline};
 use crate::project::Project;
 
@@ -15,8 +15,8 @@ const SAID: usize = 4;
 const AT: f64 = 0.005;
 /// How many times its own thickness a bar with a free end may stick out.
 const SLENDER: f64 = 5.0;
-/// Of the part's end, how much may lie inside a neck and nothing is said, mm along the
-/// bar: the tip of a dome or a point, which is freed as the neck is sawn there.
+/// Of the part's end, how much may lie inside a neck or a stem and nothing is said, mm along
+/// the bar: the tip of a dome or a point, which is freed as the bar is sawn there.
 const TIP: f64 = 1.0;
 
 /// A place of the part's outline where more than 0.05 mm is left on it.
@@ -30,14 +30,14 @@ pub struct LeftStanding {
     pub deep: f64,
     /// Whether it lies between two walls: a groove too narrow for the mills.
     pub groove: bool,
-    /// Whether the part lies inside the neck there.
+    /// Whether the part lies inside the neck there, or inside a profile's stem.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub neck: bool,
 }
 
 /// The places left of the stretch, in order along the part whose `ends` are given.
 /// What lies outside the stretch is no such place, nor what holds the bar at its ends:
-/// what a neck covers of the part is [`covered`].
+/// what a neck or a stem covers of the part is [`covered`].
 pub(super) fn left_standing(limits: &Limits, left: &Outline, [from, to]: [f64; 2], ends: [f64; 2]) -> Vec<LeftStanding> {
     // A button before a free end's face stands on the part too.
     let to = if limits.free.is_some() { limits.finished[1] } else { to };
@@ -56,7 +56,7 @@ pub(super) fn left_standing(limits: &Limits, left: &Outline, [from, to]: [f64; 2
 }
 
 /// What stands on the part from `from` to `to` along the bar, where it lies inside a
-/// neck: the part's `outline` against what is `left`, its low end at `low`. None of no
+/// neck or a stem: the part's `outline` against what is `left`, its low end at `low`. None of no
 /// more than a [`TIP`].
 pub(super) fn covered(outline: &Outline, left: &Outline, [from, to]: [f64; 2], low: f64) -> Option<LeftStanding> {
     if to - from <= TIP + AT {
@@ -68,14 +68,15 @@ pub(super) fn covered(outline: &Outline, left: &Outline, [from, to]: [f64; 2], l
     Some(LeftStanding { from: rounded(places.first()?.from - low), to: rounded(places.last()?.to - low), deep: rounded(deep), groove: false, neck: true })
 }
 
-/// The same in words: what the neck, `neck` thick, covers, then the deepest of the
-/// others first and at most so many.
-pub(in super::super) fn said(places: &[LeftStanding], mills: usize, neck: f64) -> Vec<String> {
+/// The same in words: what the `neck` of a parting off, so thick, covers, or None for the stem
+/// of a profile; then the deepest of the others first and at most so many.
+pub(in super::super) fn said(places: &[LeftStanding], mills: usize, neck: Option<f64>) -> Vec<String> {
     let (covered, mut places): (Vec<LeftStanding>, Vec<LeftStanding>) = places.iter().partition(|place| place.neck);
     places.sort_by(|a, b| b.deep.total_cmp(&a.deep).then(a.from.total_cmp(&b.from)));
     let whose = if mills == 1 { ["this mill", "this mill's"] } else { ["these mills", "these mills'"] };
+    let (what, mend) = neck.map_or((format!("stem of {}", super::num(STEM)), "Part that end off below this step."), |neck| (format!("neck of {}", super::num(neck)), "Leave a thinner neck."));
     let mut lines: Vec<String> = covered.iter().map(|place| {
-        format!("The neck of {} mm covers the part from {} to {} mm: up to {} mm stays on it. Leave a thinner neck.", super::num(neck), hundredth(place.from), hundredth(place.to), hundredth(place.deep))
+        format!("The {what} mm covers the part from {} to {} mm: up to {} mm stays on it. {mend}", hundredth(place.from), hundredth(place.to), hundredth(place.deep))
     }).collect();
     lines.extend(places.iter().take(SAID).map(|place| {
         let (at, wide, deep) = (hundredth(place.from), hundredth(place.to - place.from), hundredth(place.deep));

@@ -115,7 +115,7 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
         errors.push(NOTHING_HOLDS.to_string());
     }
     let end = task.end.said();
-    let to = parting::finishes_to(project, profiles, task, part, mill);
+    let to = parting::finishes_to(profiles, task, part, mill);
     let reaches = parting::reaches(part.ends, task.end, mill, to);
     if errors.is_empty() {
         errors.extend(too_near_an_end(project, &mills, reaches, &format!("The part's {end} end")));
@@ -130,9 +130,9 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
     if !task.goes_through() {
         // Asked again of those that count as cut, only where one of them all would refuse it.
         let mut above: Vec<&Profile> = profiles.iter().collect();
-        if parting::thinner_already(project, &above, task, part).is_some() {
+        if parting::thinner_already(&above, task, part).is_some() {
             above.retain(|profile| counted.is_cut(profile.at));
-            errors.extend(parting::thinner_already(project, &above, task, part));
+            errors.extend(parting::thinner_already(&above, task, part));
         }
         let joins = parting::joined_share(part, task.end, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
@@ -161,7 +161,7 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     warnings.extend(said);
     let Some((mill, cutting)) = mills.first() else { return Err(vec!["Choose a flat end mill.".to_string()]) };
     let [long, ..] = crate::views::size_of(project);
-    let to = parting::finishes_to(project, &profiles, task, part, mill);
+    let to = parting::finishes_to(&profiles, task, part, mill);
     let parting = parting::Parting { part, mill, cutting, end: task.end, neck: task.thick(), past: task.past_the_axis(), to, long, sweeps: turned.sweeps() };
     if !parting.finds_any() {
         return Err(vec!["There is nothing to cut: the bar is no thicker than the neck.".to_string()]);
@@ -172,7 +172,7 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     let left_standing = parting.cut(&mut path);
     let (moves, slowest) = path.finish();
     notes.extend(slowest.as_ref().map(slowest_said));
-    warnings.extend(standing_said(&left_standing, 1, task.thick()));
+    warnings.extend(standing_said(&left_standing, 1, Some(task.thick())));
     // The part alone on its neck is what a neck is for. Bar past it is not.
     let slot = parting::slot(part.ends, task.end, mill);
     let counted = Counted { project, parts, not_cut: not_run };

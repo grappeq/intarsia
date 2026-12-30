@@ -13,16 +13,18 @@ pub(super) mod parting;
 mod rough;
 pub(crate) mod sides;
 mod standing;
+mod without_neck;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::above::{by_the_box, far_necks, left_by, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
+pub(crate) use self::without_neck::without_neck;
+pub(super) use self::above::{by_the_box, far_necks, left_by, standing, stems, sticks_out_past, AtHand, FarNeck, Profile, Stem};
 pub(super) use self::at_once::{may_take_more, Bar};
 pub(super) use self::faces::{gaps_said, within};
 pub(super) use self::limits::{others_within, told_apart};
 pub(super) use self::standing::{said as standing_said, sticks_out};
 
 use self::finish::Finish;
-use self::limits::{comes_to, Limits};
+use self::limits::{far_stem, stem, Limits, STEM};
 use self::rough::Rough;
 use super::counts::Counted;
 use super::part_off::cut_off_at;
@@ -166,7 +168,6 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
     warnings.extend(said);
     let tools: Vec<&crate::tools::Tool> = mills.iter().map(|(tool, _)| *tool).collect();
     let limits = Limits::of(project, task, placed, part, stretch, &tools, turned.sweeps())?;
-    warnings.extend(limits.said.iter().cloned());
 
     // The bar as it was: what a step above took of it is cut again, in air. That
     // it was made is not known here.
@@ -209,7 +210,7 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
     }
     warnings.extend(may_take_more(task.allowance, finishing.into_iter()));
     // Past the part's own end at a free one, not that of the box round its box.
-    let means = Means { to_the_axis: limits.free.map(|end| [end, f64::INFINITY]), through: None, neck: limits.neck };
+    let means = Means { to_the_axis: limits.free.map(|end| [end, f64::INFINITY]), through: None, neck: None };
     let (moves, slowest) = path.finish();
     notes.extend(slowest.as_ref().map(slowest_said));
     let widest = tools.iter().map(|tool| tool.diameter).fold(0.0, f64::max);
@@ -217,24 +218,24 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
         notes.push(format!("{} mm of bar past \"{}\" is turned away, in about {} minutes: a shorter bar saves them.", hundredth(waste), placed.name, num(waste_takes.ceil())));
     }
     let mut left_standing = standing::left_standing(&limits, &left, stretch, part.ends);
-    left_standing.extend(covered(project, index, task, part, not_run).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
+    left_standing.extend(covered(project, index, task, part, at_the_end(stretch[1], part.ends[1]), not_run).into_iter().filter_map(|[from, to]| standing::covered(&part.outline, &left, [from.max(stretch[0]), to.min(stretch[1])], part.ends[0])));
     left_standing.sort_by(|a, b| a.from.total_cmp(&b.from));
-    warnings.extend(standing::said(&left_standing, tools.len(), task.neck));
+    warnings.extend(standing::said(&left_standing, tools.len(), None));
     let of_it = Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing, parted: None, means, as_laid: false, bar_turns: Vec::new() };
     Ok(MadeAlone { turned, of_it, left, free: limits.free })
 }
 
-/// Where along the bar the part lies inside a neck of the step: at a held far end, and
-/// at the low one where the neck and not the part makes the stem, and at neither where a
-/// parting off below clears that end: one that does says itself what its neck covers. One that does not count
-/// as cut clears nothing: the list says which, among those `not_run`. A stem of half
-/// the part's thickness is every profile's, and is not counted.
-fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis, not_run: &[usize]) -> Vec<[f64; 2]> {
-    let radius = task.neck / 2.0;
+/// Where along the bar the part lies inside a stem of the step that is as thick as any is at
+/// the least ([`STEM`]) and not as the part makes it: at the low end and at a held far one, and
+/// at neither where a parting off below clears that end: one that does says itself what its neck
+/// covers. One that does not count as cut clears nothing: the list says which, among those
+/// `not_run`. A stem of half the part's thickness is every profile's, and is not counted. The
+/// step's stretch goes `to_the_end` of the part, or keeps that least alone at the far one.
+fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis, to_the_end: bool, not_run: &[usize]) -> Vec<[f64; 2]> {
     let widest = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).map(|tool| tool.diameter).fold(0.0, f64::max);
-    let by_the_neck = limits::stem(part, End::Chuck, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model, End::Chuck, not_run);
-    let low = by_the_neck.then(|| comes_to(&part.outline, radius, false)).flatten().map(|to| [part.ends[0], to]);
-    let high = (far_end_held(project) && !parted_below(project, index, task.model, End::Far, not_run)).then(|| comes_to(&part.outline, radius, true)).flatten().map(|from| [from, part.ends[1]]);
+    let is_the_least = |[at, radius]: [f64; 2], end: End| (radius <= STEM / 2.0 && !parted_below(project, index, task.model, end, not_run)).then_some(at);
+    let low = is_the_least(stem(part, End::Chuck, STEM, widest), End::Chuck).map(|to| [part.ends[0], to]);
+    let high = far_end_held(project).then(|| is_the_least(far_stem(part, to_the_end, widest), End::Far)).flatten().map(|from| [from, part.ends[1]]);
     low.into_iter().chain(high).collect()
 }
 

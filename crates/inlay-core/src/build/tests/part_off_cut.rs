@@ -424,19 +424,19 @@ fn a_profile_a_flat_and_a_cut_right_through_in_one_list() {
     one_list(Far::Tailstock, 0.0);
 }
 
-/// Another mill than the profile's, and a stem of its own thickness: the rounding is
+/// Another mill than the profile's: the rounding is
 /// finished as far as that stem reached.
 #[test]
 fn it_finishes_as_far_as_the_stem_of_the_profile_reached() {
     let part = turned(&domed(), 60);
-    let steps = |neck: f64| vec![lathe("p", |task| task.neck = neck), part_off("x", |task| task.tool_id = Some("narrow".into()))];
-    let furthest = |neck: f64| {
-        let mut scene = Scene::bar_of(BarShape::Round, Far::Free, BAR).with(&part, LOW, [0.0; 2]).steps(steps(neck));
-        scene.p.tools.push(mill_of("narrow", 2.0));
+    let steps = |tool: &str| vec![lathe("p", |task| task.clearing_tool_ids = vec![tool.into()]), part_off("x", |task| task.tool_id = Some("narrow".into()))];
+    let furthest = |tool: &str| {
+        let mut scene = Scene::bar_of(BarShape::Round, Far::Free, BAR).with(&part, LOW, [0.0; 2]).steps(steps(tool));
+        scene.p.tools.extend([mill_of("narrow", 2.0), mill_of("wide", 6.0)]);
         whole(&scene, "x").interpreted.segments.iter().filter(|s| !s.rapid).map(|s| s.to[0]).fold(0.0, f64::max) - LOW
     };
-    // A stem of 3.4 or of 4.655 / 2 meets a ball of 5 so far along it.
+    // A stem of 5 / 2 or of 4.655 / 2 meets a ball of 5 so far along it.
     let meets = |r: f64| 5.0 - (25.0 - r * r).sqrt();
-    assert!((furthest(6.8) - meets(3.4)).abs() < 0.01, "{}", furthest(6.8));
-    assert!((furthest(2.0) - meets(4.655 / 2.0)).abs() < 0.02, "{}", furthest(2.0));
+    assert!((furthest("wide") - meets(2.5)).abs() < 0.02, "{}", furthest("wide"));
+    assert!((furthest("t-endmill") - meets(4.655 / 2.0)).abs() < 0.02, "{}", furthest("t-endmill"));
 }

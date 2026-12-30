@@ -6,7 +6,7 @@
 //!
 //! **It is of the part's own length alone.** Where the part is not on a line and all
 //! its neighbours nothing is said: the rest of the bar, a neck and a stem past the
-//! part's ends are no material left on it. What a neck covers of the part is.
+//! part's ends are no material left on it. What a neck or a stem covers of the part is.
 //!
 //! **In two.** What stands further out than the part reaches anywhere round it, at that
 //! place along the bar, is what turning leaves: more to turn, a corner no mill

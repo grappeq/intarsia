@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::scene::{lathe, part, step, turned, LOW};
+use super::scene::{far_off, part, step, turned, LOW};
 use crate::{build_part_keep_of, build_parts_lacking_of, preview_part_now, stock_timeline_now, triangles_of, BuildParts, BUILD_PARTS};
 
 /// The part as a file has it that draws it 30 degrees off the bar, and `project` with it
@@ -32,11 +32,11 @@ fn parsed(text: &str) -> Value {
 }
 
 #[test]
-fn a_step_below_a_profile_waits_for_its_part_and_keeps_nothing_said_without_it() {
+fn a_step_below_one_that_turns_the_bar_waits_for_its_part_and_keeps_nothing_said_without_it() {
     for above_auto in [false, true] {
         BUILD_PARTS.with(|store| *store.borrow_mut() = BuildParts::default());
         let flat = step("flat", json!({ "type": "facing", "depth": 0.5, "aboveAuto": above_auto, "toolId": "t-endmill" }));
-        let (project, drawn) = askew(turned(vec![lathe(), flat]));
+        let (project, drawn) = askew(turned(vec![far_off(), flat]));
         let text = project.to_string();
         // By itself and through the list.
         let own = || of_the_neck(&parsed(&preview_part_now(&text, "flat", "pocket").ok().unwrap().info())["built"]["warnings"]);

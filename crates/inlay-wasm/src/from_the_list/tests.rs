@@ -5,7 +5,7 @@ use inlay_core::build::{self, Part};
 use inlay_core::sim::TURNS_ON_FLAT;
 
 use super::*;
-use crate::round_maps::scene::{hand_over, lathe, part_off, step, turned, whole_list};
+use crate::round_maps::scene::{far_off, hand_over, lathe, part_off, step, turned, whole_list};
 use crate::{build_parts_lacking_of, export_steps_now, preview_of, preview_part_now, stock_timeline_now, BuildParts, BUILD_PARTS};
 
 fn read(text: &str) -> Value {
@@ -116,12 +116,12 @@ fn less_names(gcode: &str) -> Vec<&str> {
     gcode.lines().filter(|line| !line.starts_with("(Test board - ") && !line.starts_with("(Step ")).collect()
 }
 
-/// A facing below the profile that thins the neck left at the tailstock: by itself it had
+/// A facing below the profile that thins the neck left by the tailstock: by itself it had
 /// nothing to say of the neck or of the part, and the list has both.
 #[test]
 fn a_flat_that_thins_the_neck_and_cuts_the_part_says_so_by_itself_too() {
     let deep = step("deep", json!({ "type": "facing", "depth": 6.5, "toolId": "t-endmill" }));
-    let project = turned(vec![lathe(), deep]);
+    let project = turned(vec![lathe(), far_off(), deep]);
     hand_over(&project);
     let was = by_itself(&project, "deep");
     assert_eq!((was.problems.len(), was.checks.len()), (0, 0));

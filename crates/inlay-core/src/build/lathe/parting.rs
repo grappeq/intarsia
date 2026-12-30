@@ -33,11 +33,10 @@ use super::above::Profile;
 use super::along::{Along, LEAST};
 use super::at_once::Bar;
 use super::finish::Finish;
-use super::limits::{comes_to, stem, Limits, FAR};
+use super::limits::{comes_to, stem, Limits, FAR, STEM};
 use super::rough::{joined, Rough, BEFORE, SKIN};
 use super::standing::{covered, left_standing, LeftStanding};
 use crate::lathe::{FlatMill, Heights, Outline};
-use crate::project::Project;
 use crate::tools::{CuttingSettings, Tool};
 
 /// Left on the part for its finish as the slot goes down, mm, and no more of the
@@ -104,24 +103,20 @@ pub(in super::super) fn means(task: &PartOff, part: &OnTheAxis, mill: &Tool) -> 
 }
 
 /// What holds `part` at the end that the step parts it off at, as the `profiles` above the
-/// step leave it, each by the name of its step: how far into the part it goes, and how thick
-/// it is across. At the low end their stems ([`stem`]), at the far one their necks.
-fn stems<'a>(project: &Project, profiles: &[&Profile<'a>], task: &PartOff, part: &OnTheAxis) -> Vec<(&'a str, [f64; 2])> {
-    if task.end == End::Far {
-        let own = profiles.iter().filter(|above| above.task.model == task.model);
-        return own.filter_map(|above| above.neck(project).map(|neck| (above.name, [neck.from, neck.across]))).collect();
-    }
-    let own = profiles.iter().filter(|above| above.task.model == task.model && above.task.from.unwrap_or(0.0) < SAME_PLACE);
+/// step leave it, each by the name of its step: how far into the part its [`stem`] goes, and
+/// how thick that is across.
+fn stems<'a>(profiles: &[&Profile<'a>], task: &PartOff, part: &OnTheAxis) -> Vec<(&'a str, [f64; 2])> {
+    let own = profiles.iter().filter(|above| above.task.model == task.model && above.goes_to_the(task.end));
     own.map(|above| {
-        let [to, radius] = stem(part, End::Chuck, above.task.neck, above.widest());
+        let [to, radius] = stem(part, task.end, STEM, above.widest());
         (above.name, [to, 2.0 * radius])
     }).collect()
 }
 
 /// Why the neck cannot be as thick as asked: a lathe profile above leaves the bar
 /// thinner there. In words.
-pub(in super::super) fn thinner_already(project: &Project, profiles: &[&Profile], task: &PartOff, part: &OnTheAxis) -> Option<String> {
-    let (name, [_, thick]) = stems(project, profiles, task, part).into_iter().reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
+pub(in super::super) fn thinner_already(profiles: &[&Profile], task: &PartOff, part: &OnTheAxis) -> Option<String> {
+    let (name, [_, thick]) = stems(profiles, task, part).into_iter().reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
     (task.neck > thick + SAME_PLACE).then(|| {
         // To a hundredth, down: as thick can be left.
         let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
@@ -133,11 +128,11 @@ pub(in super::super) fn thinner_already(project: &Project, profiles: &[&Profile]
 /// the stem reaches that one of the `profiles` above it left there, or one with this mill
 /// would. The part's end itself where no stem reaches over it. All the profiles count that are
 /// not refused before their moves: it is of this step's own moves, and further is no fault.
-pub(in super::super) fn finishes_to(project: &Project, profiles: &[Profile], task: &PartOff, part: &OnTheAxis, mill: &Tool) -> f64 {
+pub(in super::super) fn finishes_to(profiles: &[Profile], task: &PartOff, part: &OnTheAxis, mill: &Tool) -> f64 {
     let own = stem(part, task.end, task.thick(), mill.diameter)[0];
     let all: Vec<&Profile> = profiles.iter().collect();
     let further = if task.end == End::Chuck { f64::max } else { f64::min };
-    stems(project, &all, task, part).into_iter().map(|(_, [to, _])| to).chain([own]).fold(face(part.ends, task.end), further)
+    stems(&all, task, part).into_iter().map(|(_, [to, _])| to).chain([own]).fold(face(part.ends, task.end), further)
 }
 
 /// Where along the bar a neck `across` wide meets the part at its `end`.
@@ -197,8 +192,6 @@ impl Parting<'_> {
             long: self.long,
             middles: vec![in_order(end, near, top)],
             free: None,
-            neck: None,
-            said: Vec::new(),
         };
         let ridge = RIDGE.max(kept / 2.0);
         let beside = if end == End::Chuck { near - kept } else { near + kept };
@@ -263,6 +256,12 @@ impl Parting<'_> {
     /// beginning there at the far end.
     fn through(&self, out: &mut TurnedPath, finish: &Finish, bar: &Bar, [near, top]: [f64; 2], floor: f64) {
         let mill = FlatMill { off: 0.0, ..finish.mill };
+        // Where the mill's edge touches the end face of a blunt point, that point holds it up from
+        // the first of its way on, and a pin as thick would stay: a thousandth off it, it does not.
+        let [low, high] = in_order(self.end, near, top);
+        let held_up = mill.lowest_along(&self.part.outline, low, high).at(near).is_some_and(|height| height > mill.lowest_at(&self.part.outline, near) + SKIN);
+        let off = if self.end == End::Chuck { -0.001 } else { 0.001 };
+        let near = if held_up { near + off } else { near };
         let [low, high] = in_order(self.end, near, top);
         let lowest = mill.lowest_along(&self.part.outline, low, high);
         // As far along the point of the part as it is thinner than what still holds it.

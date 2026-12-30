@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 34 and the tool library format at version 4. They may still change until the
+is at version 35 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -256,7 +256,13 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 34** is the current one. A step may cut picked grooves of a part while the bar turns
+**Version 35** is the current one. A lathe profile has no `neck` any more: where something holds
+the bar's far end it leaves a stem past the part there, by the rule of the part's low end, and a
+parting off cuts that end where one is wanted (`end` of its `task`, below). As an older file is read
+the `neck` of every `lathe` task is dropped, and nothing else changes: that of a `part_off` stays.
+The version is raised so that an older app does not cut a neck of its default where none is said.
+
+**Version 34.** A step may cut picked grooves of a part while the bar turns
 (`task.type` `grooves`, below). Nothing in an older file changes: it has no such step. The version
 is raised so that an older app says the file is from a newer version, in place of a fault in it.
 
@@ -1318,8 +1324,7 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `clearingToolIds` | Flat end mills, in the order they are used: each cuts only what those before it left. Default empty, which gives no file. |
 | `allowance` | What the roughing leaves for the finish, on radii and on shoulders, mm, 0 to 2. Default 0.2. |
 | `ridge` | The most the finish leaves standing on a cone or a dome, mm, 0.005 to 0.5. Default 0.02. |
-| `neck` | How thick the bar is left at the part's far end where something holds it there (`base.farEnd`), mm across, 0.5 to 50. Default 2. |
-| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from`, `to` and `neck` are kept and not used. |
+| `faces` | The faces it cuts, the bar turned only as far as they need. Since version 33. Missing, and not written, for a part turned all round. With it `from` and `to` are kept and not used. |
 
 `faces` of a lathe profile:
 
@@ -1329,6 +1334,11 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 | `picked` | The faces, each `first`, `count`, `area` and `middle`. Default empty, which is read and refused where the step is built. |
 | `picked[].first`, `count` | The face's run of triangles among those of the body placed, `first` counted from 0. A run past the last of them is read and refused where the step is built. |
 | `picked[].area`, `middle` | The area of that run, mm², 0 or more, and its middle by area, `[x, y, z]` in the axes of the model's file, both of the part at the size it is placed at (`scale`). They tell a part that is read otherwise since: where the area is off by more than 0.01 mm² and a thousandth of it, or the middle by more than 0.02 mm, the step is refused and the faces are to be picked again. |
+
+A profile whose stretch goes to an end of the part leaves a stem past it until the part is parted off:
+half as thick as the part beside that end, and 2 mm across at the least. So at the part's low end, and at
+its far end where something holds the bar there (`base.farEnd`). At a free far end all the bar past the
+part is turned away. Up to version 34 the profile had a `neck` for the far end, 2 by default.
 
 A part whose surface has gaps, a side that one triangle only has, is read, and a step on faces of it is
 refused where it is built.

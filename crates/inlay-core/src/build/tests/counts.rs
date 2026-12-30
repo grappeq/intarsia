@@ -2,9 +2,9 @@
 //! the steps beside it in the list say then. The rule is in `build/counts.rs`. A new way of
 //! failing is a row of [`Way`] and of the table at the end.
 
-use super::driven::{barrel, covers, cuts, hole_of, holed_at, out, two, ON_A_NECK};
-use super::driven_stems::{into, THICK};
-use super::lathe_roughed::BAR;
+use super::driven::{covers, hole_of, holed_at, out, pointed, two, ON_A_NECK};
+use super::driven_stems::{into, into_far, THICK};
+use super::lathe_roughed::{mill_of, BAR};
 use super::refused_by_moves::with_mills;
 use super::turning_tasks::{lathe, part_off, Far, Scene};
 use super::*;
@@ -119,24 +119,21 @@ fn with_a_hole(steps: Vec<Step>, x: f64) -> Scene {
 
 fn of_a_profile(way: Way) {
     let it = || way.of(lathe("it", |_| ()));
-    // Its neck, into it and past it, and its stem.
-    assert_eq!(way.last(&with_a_hole(vec![it()], 37.0), " the neck that "), said(false, String::new()), "clear of the neck");
+    // Its stems, and past the one at the far end.
     let deep = |x: f64, what: &str| {
         let mut scene = with_a_hole(vec![it()], x);
         *scene.p.steps.last_mut().unwrap() = hole_of(13.0);
         way.last(&scene, what)
     };
-    assert_eq!(deep(37.0, " the neck that "), said(way.counts(), cuts("into", "it", "2")));
-    assert_eq!(deep(50.0, " the neck that "), said(way.counts(), cuts("past", "it", "2")));
+    assert_eq!(deep(37.0, " the stem that "), said(way.counts(), into_far("it", THICK)));
+    assert_eq!(deep(50.0, " the stem that "), said(false, String::new()));
     assert_eq!(deep(18.4, " the stem that "), said(way.counts(), into("it", THICK)));
-    // Beside another of the same part with a thicker neck, that one is named without it.
-    let mut scene = with_a_hole(vec![it(), lathe("other", |task| task.neck = 4.0)], 37.0);
+    // Beside another of the same part with a thicker stem, that one is named without it.
+    let mut scene = with_a_hole(vec![it(), lathe("other", |task| task.clearing_tool_ids = vec!["narrow".into()])], 36.4);
+    scene.p.tools.push(mill_of("narrow", 2.0));
     *scene.p.steps.last_mut().unwrap() = hole_of(13.0);
-    let named = way.last(&scene, " the neck that ").unwrap();
-    // The other is found too thin where the stock was cut with the thinner, and is not counted.
-    let other = !way.cuts_the_stock();
-    let of_two = if way.counts() { vec![cuts("into", "it", "2")] } else if other { vec![cuts("into", "other", "4")] } else { vec![] };
-    assert_eq!(named, of_two);
+    let named = way.last(&scene, " the stem that ");
+    assert_eq!(named, said(true, if way.counts() { into_far("it", THICK) } else { into_far("other", "9.85") }));
     // The bar past its part, which it turned away, and the thin bar beside a part.
     let free = |part: &[[f64; 2]], steps: Vec<Step>| with_mills(Scene::bar_of(BarShape::Round, Far::Free, BAR).with(&turned(part, 48), 20.0, [0.0; 2])).steps(steps);
     let bar = free(&[[0.0, 5.0], [15.0, 5.0]], vec![it(), part_off("x", |_| ())]);
@@ -163,10 +160,10 @@ fn of_a_parting_off(way: Way) {
     let bar = Scene::bar_of(BarShape::Round, Far::Free, BAR).with(&turned(&[[0.0, 5.0], [10.0, 5.0]], 48), 20.0, [0.0; 2]).with(&turned(&[[0.0, 5.0], [10.0, 5.0]], 48), 45.0, [0.0; 2]);
     let bar = with_mills(bar).steps(vec![way.of(part_off("it", |task| task.model = 1)), lathe("past", |task| task.model = 2)]);
     assert_eq!(way.last(&bar, "never said").is_ok(), way.is_known_first());
-    // The neck of the profile above it covers the part, unless it is cleared; and how the
+    // The stem of the profile above it covers the part, unless it is cleared; and how the
     // part hangs is told only of one that counts.
-    let wide = Scene::bar_of(BarShape::Round, Far::Free, [54.0, 14.0]).with(&turned(&barrel(), 90), 16.0, [0.0; 2]);
-    let wide = with_mills(wide).steps(vec![lathe("turned", |task| task.neck = 8.0), it()]);
+    let wide = Scene::bar_of(BarShape::Round, Far::Free, [54.0, 14.0]).with(&turned(&pointed(), 90), 16.0, [0.0; 2]);
+    let wide = with_mills(wide).steps(vec![lathe("turned", |_| ()), it()]);
     let t = way.list(&wide);
     let own = t.steps[0].part.as_deref().unwrap().as_ref().unwrap();
     assert_eq!(covers(&own.warnings).len(), usize::from(!way.counts()), "{:?}", own.warnings);

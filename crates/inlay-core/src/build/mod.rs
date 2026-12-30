@@ -680,7 +680,7 @@ fn turning(project: &Project, index: usize, part: Part, parts: &Parts, not_run: 
 }
 
 /// The file `built` of step `index`, as it is where those of the steps `not_run` are not to
-/// be run ([`turning`]): it warns of the bar that then still stands, and of what a neck
+/// be run ([`turning`]): it warns of the bar that then still stands, and of what a stem
 /// covers of the part. Its moves and its G-code stay those the stock was cut with, whatever
 /// it is told: only what is said is taken from the file made again. None where nothing else
 /// is said.

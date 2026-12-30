@@ -5,7 +5,8 @@
 //! `timeline/not_run.rs`.
 
 use super::super::counts::MADE_TO_ASK;
-use super::driven::{cuts, facing, hole_of, holed_at, of, of_necks, out, sticks, two};
+use super::driven::{facing, hole_of, of, out, sticks, two};
+use super::driven_stems::{into_far, stems, stepped_far};
 use super::lathe_roughed::mill_of;
 use super::parts_above::with_askew;
 use super::turning_tasks::{lathe, part_off, to, Far, Scene};
@@ -134,19 +135,20 @@ fn an_ordinary_list_says_nothing_and_any_problem_counts() {
     }
 }
 
-/// Two profiles of a part, the last not to be run: a cut clear of its thinner neck and into
+/// Two profiles of a part, the last not to be run: a cut clear of its thinner stem and into
 /// the one that is there says so, in the step's file and in a saved one.
 #[test]
-fn a_neck_of_a_file_not_to_be_run_hides_none_that_is_there() {
-    let neck = |id: &str, neck: f64| lathe(id, |task| task.neck = neck);
-    let scene = holed_at(two(Far::Tailstock, vec![neck("two", 4.0), neck("one", 2.0), hole_of(5.5)]), [37.0, 7.0]);
-    assert_eq!(of_necks(&scene), [""; 0]);
+fn a_stem_of_a_file_not_to_be_run_hides_none_that_is_there() {
+    let by = |id: &str, tool: &str| lathe(id, |task| task.clearing_tool_ids = vec![tool.into()]);
+    // 2.6 over the axis: the one is 2.65 from it, and the other 2.5.
+    let scene = stepped_far(vec![by("two", "t-endmill"), by("one", "wide"), hole_of(4.4)], [36.4, 7.0]);
+    assert_eq!(stems(&scene), [into_far("two", "5.3")]);
     let mut cache = Cache::default();
-    let into = |lines: &[String]| -> Vec<String> { lines.iter().filter(|line| line.contains(" the neck that ")).cloned().collect() };
+    let into = |lines: &[String]| -> Vec<String> { lines.iter().filter(|line| line.contains(" the stem that ")).cloned().collect() };
     let ordinary = list(&scene, &mut cache);
     assert!(ordinary.steps.iter().all(|went| went.problems.is_empty()), "{:?}", ordinary.steps[1].problems);
-    assert_eq!(into(&warned(&ordinary, 2)), [""; 0]);
-    for (index, said) in [(1, vec![cuts("into", "two", "4")]), (0, vec![])] {
+    assert_eq!(into(&warned(&ordinary, 2)), [into_far("two", "5.3")]);
+    for (index, said) in [(1, vec![into_far("two", "5.3")]), (0, vec![])] {
         let mut found = cache.clone();
         found.kept_of(&scene.p, &scene.parts, index).0.push(SimProblem::new(ProblemKind::Rapid, 1, "planted"));
         let t = list(&scene, &mut found);

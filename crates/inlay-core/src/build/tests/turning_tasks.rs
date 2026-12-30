@@ -141,14 +141,14 @@ fn both() -> Scene {
         lathe("said", |task| {
             (task.from, task.to) = (Some(8.0), Some(31.5));
             task.clearing_tool_ids.push("t-endmill".into());
-            (task.allowance, task.ridge, task.neck) = (0.3, 0.05, 4.0);
+            (task.allowance, task.ridge) = (0.3, 0.05);
         }),
         part_off("off", |task| task.neck = 0.0),
     ])
 }
 
 /// Made by [`both`] when version 31 came, 10 mm of the bar in the chuck, and never
-/// written again.
+/// written again. Its profiles held a neck up to version 34.
 #[test]
 fn a_file_of_version_31_with_both_steps_goes_round() {
     let v31 = include_str!("../../../tests/fixtures/project-v31-turning.json");
@@ -156,8 +156,9 @@ fn a_file_of_version_31_with_both_steps_goes_round() {
     let mut want = both().p;
     crate::axis::tests::was::shorten(&mut want, 10.0, 0.0);
     assert_eq!(project, want);
-    let v31_now = crate::axis::tests::was::said_from_the_tips(v31);
-    assert_eq!(project_to_file_json(&project).trim(), v31_now.replace("\"formatVersion\": 31", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim());
+    let v31_now = crate::axis::tests::was::said_from_the_tips(v31).replace("\"formatVersion\": 31", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+    let of_profiles = v31_now.lines().filter(|line| !["\"neck\": 2.0,", "\"neck\": 4.0,"].contains(&line.trim()));
+    assert_eq!(project_to_file_json(&project).trim(), of_profiles.collect::<Vec<_>>().join("\n").trim());
     let file: serde_json::Value = serde_json::from_str(v31).unwrap();
     let task = |i: usize| file["project"]["steps"][i]["task"].clone();
     assert_eq!(task(0), serde_json::json!({ "type": "lathe", "model": 1, "clearingToolIds": ["t-endmill"], "allowance": 0.2, "ridge": 0.02, "neck": 2.0 }));
@@ -169,7 +170,7 @@ fn a_file_of_version_31_with_both_steps_goes_round() {
 #[test]
 fn what_is_left_out_is_the_default() {
     let read = |json: &str| serde_json::from_str::<Task>(json).unwrap();
-    assert_eq!(read(r#"{"type":"lathe","model":4}"#), Task::Lathe(Lathe { model: 4, from: None, to: None, clearing_tool_ids: vec![], allowance: 0.2, ridge: 0.02, neck: 2.0, faces: None }));
+    assert_eq!(read(r#"{"type":"lathe","model":4}"#), Task::Lathe(Lathe { model: 4, from: None, to: None, clearing_tool_ids: vec![], allowance: 0.2, ridge: 0.02, faces: None }));
     assert_eq!(read(r#"{"type":"part_off","model":4}"#), Task::PartOff(PartOff { model: 4, tool_id: None, neck: 2.0, end: Default::default() }));
 }
 
@@ -201,7 +202,7 @@ fn a_file_of_version_30_holds_a_finishing_step_and_none_that_turns_the_bar() {
     let part = p.design.as_ref().unwrap().models[0].id;
     p.steps.push(lathe("round", |task| task.model = part));
     let now = project_to_file_json(&p);
-    assert!(now.contains("\"formatVersion\": 34"));
+    assert!(now.contains("\"formatVersion\": 35"));
     assert_eq!(project_from_file_json(&now).unwrap(), p);
 }
 
@@ -222,9 +223,6 @@ fn numbers_out_of_their_range_are_refused_as_they_are_read() {
     }
     for wrong in [0.0, 0.004, 0.6, f64::NAN] {
         refused(lathe("l", |task| task.ridge = wrong), "the ridge a lathe profile leaves on slopes must be from 0.005 to 0.5 mm");
-    }
-    for wrong in [0.0, 0.4, 51.0, f64::NAN] {
-        refused(lathe("l", |task| task.neck = wrong), "the neck a lathe profile leaves at a held end must be from 0.5 to 50 mm");
     }
     for wrong in [-1.0, 0.4, 51.0, f64::NAN] {
         refused(part_off("o", |task| task.neck = wrong), "the neck left by parting off must be 0, or from 0.5 to 50 mm");

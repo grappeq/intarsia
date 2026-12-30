@@ -246,7 +246,7 @@ fn in_the_project_file() {
     assert_eq!(project_from_file_json(&written).unwrap(), scene.p);
     scene.p.steps = vec![lathe("turned", |_| ())];
     let now = project_to_file_json(&scene.p);
-    let before = now.replace("\"formatVersion\": 34", "\"formatVersion\": 33");
+    let before = now.replace("\"formatVersion\": 35", "\"formatVersion\": 33");
     assert_ne!(now, before);
     assert_eq!(project_from_file_json(&before).unwrap(), scene.p);
     for (ridge, picked) in [(0.001, 1.0), (0.6, 1.0), (0.02, f64::NAN)] {

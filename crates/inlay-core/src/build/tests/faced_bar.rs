@@ -37,9 +37,9 @@ fn faced_below(first: Step, depth: f64) -> Timeline {
 /// The neck's warning is the file's and the cut is the step's: neither hides the other,
 /// and a facing that stays clear of the part is told of the neck alone.
 #[test]
-fn a_facing_past_the_neck_of_a_profile_is_told_of_the_neck_and_of_its_cut() {
+fn a_facing_past_the_neck_at_a_far_end_is_told_of_the_neck_and_of_its_cut() {
     for (depth, deep) in [(2.3, Some(0.3)), (1.9, None)] {
-        let t = faced_below(lathe("turned", |_| ()), depth);
+        let t = faced_below(super::part_off_far::far_off("turned", 1, 2.0), depth);
         let went = &t.steps[1];
         assert_eq!(went.errors, [""; 0]);
         let built = went.part.as_deref().unwrap().as_ref().unwrap();

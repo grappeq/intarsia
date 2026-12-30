@@ -3,7 +3,9 @@
 
 use super::lathe_finished::{OVER, UNDER};
 use super::lathe_roughed::{cut_as_built, mill_of, scene_of, stands, whole, BAR, CELL, LOW};
+use super::driven_stems::stems;
 use super::part_off_cut::list;
+use super::part_off_far::far_off;
 use super::turning_tasks::{lathe, part_off, to, Far, Scene};
 use super::*;
 use crate::axis::BarShape;
@@ -121,12 +123,12 @@ fn a_flat_past_a_neck_is_refused() {
     assert!(of_flat(1, [60.0, 20.0]).is_ok());
 }
 
-/// The neck that a profile leaves at a held far end is all that drives what lies past
+/// The neck that a parting off leaves at a held far end is all that drives what lies past
 /// it: a step that cuts there says so, and how thick it is.
 #[test]
-fn a_step_past_the_neck_of_a_profile_is_warned_of() {
+fn a_step_past_the_neck_at_a_far_end_is_warned_of() {
     let says = |neck: &str| format!("This step cuts past the neck that \"turned\" above leaves, {neck} mm thick at 35 mm from the jaws' tips: only that neck drives the bar there. Move this step above it.");
-    let first = |neck: f64| lathe("turned", move |task| task.neck = neck);
+    let first = |neck: f64| far_off("turned", 1, neck);
     let past = |scene: &Scene| of(scene, "x").unwrap().into_iter().filter(|line| line.contains("cuts past the neck")).collect::<Vec<_>>();
     for (neck, said) in [(2.0, "2"), (6.4, "6.4")] {
         assert_eq!(past(&two(Far::Tailstock, vec![first(neck), second("x")])), [says(said)]);
@@ -138,13 +140,11 @@ fn a_step_past_the_neck_of_a_profile_is_warned_of() {
         assert_eq!(past(&drawn(two(Far::Tailstock, vec![first(2.0), step]), 24.0, 33.0)), [""; 0]);
     }
     assert_eq!(past(&with_a_hole(two(Far::Tailstock, vec![first(2.0), holes()]), 50.0)), [says("2")]);
-    // Its own part again, its parting off, the part before the neck; and in the right order.
+    // Its own part turned, parted off by the chuck, the part before the neck; and in the right order.
     assert_eq!(past(&two(Far::Tailstock, vec![first(2.0), lathe("x", |_| ())])), [""; 0]);
     assert_eq!(past(&two(Far::Tailstock, vec![first(2.0), part_off("x", |_| ())])), [""; 0]);
-    assert_eq!(past(&two(Far::Tailstock, vec![second("turned"), lathe("x", |_| ())])), [""; 0]);
-    // No neck is left: the stretch ends in the part, the step is suppressed, or the
-    // neck is as thick as the bar.
-    assert_eq!(past(&two(Far::Tailstock, vec![lathe("turned", |task| task.to = Some(12.0)), second("x")])), [""; 0]);
+    assert_eq!(past(&two(Far::Tailstock, vec![far_off("turned", 2, 2.0), lathe("x", |_| ())])), [""; 0]);
+    // No neck is left: the step is suppressed, or the neck is as thick as the bar.
     assert_eq!(past(&two(Far::Tailstock, vec![first(14.0), second("x")])), [""; 0]);
     let mut scene = two(Far::Tailstock, vec![first(2.0), second("x")]);
     scene.p.steps[0].suppressed = true;
@@ -154,7 +154,7 @@ fn a_step_past_the_neck_of_a_profile_is_warned_of() {
 /// Through the list, a step above changed: what was kept of the one below is not given.
 #[test]
 fn a_step_below_is_built_again_when_one_above_changes() {
-    let mut scene = drawn(two(Far::Tailstock, vec![lathe("turned", |_| ()), pocket("x", 0, 2.0)]), 46.0, 53.0);
+    let mut scene = drawn(two(Far::Tailstock, vec![far_off("turned", 1, 2.0), pocket("x", 0, 2.0)]), 46.0, 53.0);
     let mut cache = Cache::default();
     // What it is refused for, and what the list's file says of the neck above it.
     let mut went = |p: &Project| {
@@ -166,7 +166,7 @@ fn a_step_below_is_built_again_when_one_above_changes() {
     let warned = |thick: &str| (Vec::new(), vec![thick.to_string()]);
     let refused = |why: &str| (vec![why.to_string()], Vec::new());
     assert_eq!(went(&scene.p), warned("2"));
-    scene.p.steps[0] = lathe("turned", |task| task.neck = 5.0);
+    scene.p.steps[0] = far_off("turned", 1, 5.0);
     assert_eq!(went(&scene.p), warned("5"));
     scene.p.steps[0] = part_off("off", |_| ());
     assert_eq!(went(&scene.p), refused(ON_A_NECK));
@@ -181,44 +181,60 @@ pub(super) fn barrel() -> Vec<[f64; 2]> {
     vec![[0.0, 3.0], [10.0, 5.0], [20.0, 3.0]]
 }
 
-pub(super) fn covers(warnings: &[String]) -> Vec<&String> {
-    warnings.iter().filter(|line| line.starts_with("The neck of ")).collect()
+/// A point at both ends, so long that the least stem of a profile covers 2 mm of each.
+pub(super) fn pointed() -> Vec<[f64; 2]> {
+    vec![[0.0, 0.0], [10.0, 5.0], [20.0, 0.0]]
 }
 
-/// A neck of 8 stands over the last 5 mm of it, by a millimetre at its end.
+pub(super) fn covers(warnings: &[String]) -> Vec<&String> {
+    warnings.iter().filter(|line| line.contains(" covers the part from ")).collect()
+}
+
+/// What a profile's least stem covers.
+pub(super) fn stem_covers(from: &str, to: &str, deep: &str) -> String {
+    format!("The stem of 2 mm covers the part from {from} to {to} mm: up to {deep} mm stays on it. Part that end off below this step.")
+}
+
+/// Where no parting off below clears it, the least stem of a profile stands over both points
+/// of a part, by a millimetre at their ends; and the neck of a parting off over what it is wide.
 #[test]
-fn what_a_wide_neck_covers_of_the_part_is_said() {
-    let part = turned(&barrel(), 90);
-    let says = |from: &str, to: &str, deep: &str| format!("The neck of 8 mm covers the part from {from} to {to} mm: up to {deep} mm stays on it. Leave a thinner neck.");
-    let whole_of = |far: Far, steps: Vec<Step>| {
-        let scene = Scene::bar_of(BarShape::Round, far, BAR).with(&part, LOW, [0.0; 2]).steps(steps);
-        whole(&scene, "x")
-    };
-    let wide = |task: &mut crate::build::Lathe| task.neck = 8.0;
+fn what_a_stem_or_a_neck_covers_of_the_part_is_said() {
+    let part = turned(&pointed(), 90);
+    let on = |part: &[crate::model::Triangle], far: Far, steps: Vec<Step>| whole(&Scene::bar_of(BarShape::Round, far, BAR).with(part, LOW, [0.0; 2]).steps(steps), "x");
+    let whole_of = |far: Far, steps: Vec<Step>| on(&part, far, steps);
+    let profile = || lathe("x", |_| ());
     let off = || part_off("off", |_| ());
-    let file = whole_of(Far::Tailstock, vec![lathe("x", wide), off()]);
-    assert_eq!(covers(&file.warnings), [&says("15.25", "20", "1")]);
+    let (low, high) = (stem_covers("0", "1.9", "1"), stem_covers("18.1", "20", "1"));
+    let file = whole_of(Far::Tailstock, vec![profile(), off()]);
+    assert_eq!(covers(&file.warnings), [&high]);
     let place = serde_json::to_value(&file).unwrap()["leftStanding"].as_array().unwrap().last().unwrap().clone();
     assert_eq!((place["neck"].clone(), place["to"].clone(), place["deep"].clone()), (true.into(), 20.0.into(), 1.0.into()));
     // It stands there.
-    let scene = scene_of(&part, Far::Tailstock, lathe("x", wide));
-    let [most, least] = stands(&cut_as_built(&scene, &whole(&scene, "x"), CELL).0, LOW + 15.5, LOW + 20.0);
-    assert!(least >= 4.0 - UNDER && most <= 4.0 + OVER, "{most} {least}");
-    // With no parting off to clear the stem, at the low end as well.
-    assert_eq!(covers(&whole_of(Far::Tailstock, vec![lathe("x", wide)]).warnings), [&says("0", "4.76", "1"), &says("15.25", "20", "1")]);
-    assert_eq!(covers(&whole_of(Far::Free, vec![lathe("x", wide)]).warnings), [&says("0", "4.76", "1")]);
-    // Of a stretch inside the part, as much as is in it. The mill's edge towards
-    // the chuck lies over the part where that is a little thicker than the neck.
-    assert_eq!(covers(&whole_of(Far::Tailstock, vec![lathe("x", |task| (task.neck, task.from, task.to) = (8.0, Some(6.0), Some(18.0)))]).warnings), [&says("15.21", "18", "0.64")]);
+    let scene = scene_of(&part, Far::Tailstock, profile());
+    let stock = cut_as_built(&scene, &whole(&scene, "x"), CELL).0;
+    for [from, to] in [[0.0, 1.8], [18.2, 20.0]] {
+        let [most, least] = stands(&stock, LOW + from, LOW + to);
+        assert!(least >= 1.0 - UNDER && most <= 1.0 + OVER, "{from}: {most} {least}");
+    }
+    // With no parting off to clear the stem, at the low end as well; cleared at the far one.
+    assert_eq!(covers(&whole_of(Far::Tailstock, vec![profile()]).warnings), [&low, &high]);
+    assert_eq!(covers(&whole_of(Far::Free, vec![profile()]).warnings), [&low]);
+    assert_eq!(covers(&whole_of(Far::Tailstock, vec![profile(), far_off("far", 1, 2.0)]).warnings), [&low]);
+    assert!(covers(&whole_of(Far::Tailstock, vec![profile(), far_off("far", 1, 2.0), off()]).warnings).is_empty());
+    // Of a stretch that ends inside the part, as much as is in it: there the mill stops at the
+    // stretch's end, and what it cannot come down to stands higher.
+    assert_eq!(covers(&whole_of(Far::Tailstock, vec![lathe("x", |task| (task.from, task.to) = (Some(6.0), Some(19.5)))]).warnings), [&stem_covers("18", "19.5", "1.59")]);
     // The parting off's own neck.
-    let file = whole_of(Far::Tailstock, vec![part_off("x", |task| task.neck = 8.0)]);
+    let says = |from: &str, to: &str, deep: &str| format!("The neck of 8 mm covers the part from {from} to {to} mm: up to {deep} mm stays on it. Leave a thinner neck.");
+    let barrel = turned(&barrel(), 90);
+    let file = on(&barrel, Far::Tailstock, vec![part_off("x", |task| task.neck = 8.0)]);
     assert_eq!(covers(&file.warnings), [&says("0", "4.76", "1")]);
     assert_eq!(file.left_standing.len(), 1);
-    // The necks as they come, on this part and on one with a dome at both ends.
+    // The necks and stems as they come, on this part and on one with a dome at both ends.
     let round = |x: f64| (25.0 - (x - 5.0).powi(2)).max(0.0).sqrt();
     let mut domes: Vec<[f64; 2]> = (0..=20).map(|i| f64::from(i) * 0.25).map(|x| [x, round(x)]).collect();
     domes.extend((0..=20).rev().map(|i| f64::from(i) * 0.25).map(|x| [20.0 - x, round(x)]));
-    for part in [part, turned(&domes, 90)] {
+    for part in [barrel, turned(&domes, 90)] {
         for step in [lathe("x", |_| ()), part_off("x", |_| ())] {
             let file = whole(&scene_of(&part, Far::Tailstock, step), "x");
             assert!(file.left_standing.iter().all(|place| !(place.from == 0.0 || place.to == 20.0)), "{:?}", file.left_standing);
@@ -227,12 +243,12 @@ fn what_a_wide_neck_covers_of_the_part_is_said() {
     }
 }
 
-/// A point so long that even the neck as it comes covers over a millimetre of it.
+/// A point so long that the least stem covers over a millimetre of it.
 #[test]
-fn a_long_point_inside_the_neck_is_said() {
+fn a_long_point_inside_the_stem_is_said() {
     let part = turned(&[[0.0, 5.0], [10.0, 5.0], [20.0, 0.0]], 90);
     let file = whole(&scene_of(&part, Far::Tailstock, lathe("x", |_| ())), "x");
-    assert_eq!(covers(&file.warnings), ["The neck of 2 mm covers the part from 18.1 to 20 mm: up to 1 mm stays on it. Leave a thinner neck."]);
+    assert_eq!(covers(&file.warnings), [&stem_covers("18.1", "20", "1")]);
 }
 
 pub(super) fn sticks(scene: &Scene, id: &str) -> Vec<String> {
@@ -294,7 +310,7 @@ fn a_neck_with_a_long_bar_past_it_is_said() {
 
 #[test]
 fn a_step_past_a_neck_is_the_same_file_twice() {
-    let scene = two(Far::Tailstock, vec![lathe("turned", |_| ()), second("x")]);
+    let scene = two(Far::Tailstock, vec![far_off("turned", 1, 2.0), second("x")]);
     assert_eq!(whole(&scene, "x"), whole(&scene, "x"));
 }
 
@@ -414,8 +430,8 @@ pub(super) fn cuts(how: &str, name: &str, neck: &str) -> String {
 }
 
 #[test]
-fn a_cut_into_the_neck_of_a_profile_is_warned_of() {
-    let first = || lathe("turned", |_| ());
+fn a_cut_into_the_neck_at_a_far_end_is_warned_of() {
+    let first = || far_off("turned", 1, 2.0);
     let of_hole = |at: [f64; 2], depth: f64| of_necks(&holed_at(two(Far::Tailstock, vec![first(), hole_of(depth)]), at));
     assert_eq!(of_hole([37.0, 7.0], 13.0), [cuts("into", "turned", "2")]);
     assert_eq!(of_hole([37.0, 7.0], 5.0), [""; 0]);
@@ -429,40 +445,22 @@ fn a_cut_into_the_neck_of_a_profile_is_warned_of() {
     assert_eq!(flat(6.5), [cuts("into", "turned", "2")]);
 }
 
-fn turned_by(id: &str, neck: f64, tool: &str) -> Step {
-    lathe(id, |task| (task.neck, task.clearing_tool_ids) = (neck, vec![tool.into()]))
+fn turned_by(id: &str, tool: &str) -> Step {
+    lathe(id, |task| task.clearing_tool_ids = vec![tool.into()])
 }
 
-/// With a mill of 6, "wide", and one of 8, "eight".
+/// With a mill of 6, "wide", one of 8, "eight", and one of 12, "twelve".
 fn with_mills(mut scene: Scene) -> Scene {
-    scene.p.tools.extend([mill_of("wide", 6.0), mill_of("eight", 8.0)]);
+    scene.p.tools.extend([mill_of("wide", 6.0), mill_of("eight", 8.0), mill_of("twelve", 12.0)]);
     scene
 }
 
-/// One warning, of what is left there.
+/// It cuts its own stems, further from the part's end or nearer (`driven_stems`).
 #[test]
-fn of_two_profiles_of_a_part_the_thinnest_neck_is_said() {
-    let after = |necks: [f64; 2], tools: [&str; 2], step: Step| with_mills(two(Far::Tailstock, vec![turned_by("one", necks[0], tools[0]), turned_by("two", necks[1], tools[1]), step]));
-    let same = ["t-endmill"; 2];
-    assert_eq!(of_necks(&after([6.0, 2.0], same, second("x"))), [cuts("past", "two", "2")]);
-    assert_eq!(of_necks(&after([2.0, 6.0], same, second("x"))), [cuts("past", "one", "2")]);
-    assert_eq!(of_necks(&after([2.0, 2.0], same, second("x"))), [cuts("past", "one", "2")]);
-    // One to 39.17 along the bar, the other to 42.7. A hole 2.5 over the axis.
-    let hole = |necks: [f64; 2], x: f64| of_necks(&holed_at(after(necks, ["t-endmill", "wide"], hole_of(4.5)), [x, 7.0]));
-    assert_eq!(hole([2.0, 6.0], 37.0), [""; 0]);
-    assert_eq!(hole([2.0, 6.0], 41.0), [cuts("past", "one", "2")]);
-    assert_eq!(hole([6.0, 2.0], 41.0), [""; 0]);
-    assert_eq!(hole([6.0, 4.0], 41.0), [""; 0]);
-}
-
-/// But where its slot goes further than that of the first (`driven_stems`).
-#[test]
-fn a_second_profile_of_the_part_is_told_nothing_of_its_neck() {
-    for necks in [[2.0, 2.0], [2.0, 6.0], [6.0, 2.0]] {
-        for mills in [["wide", "t-endmill"], ["wide", "wide"]] {
-            let scene = with_mills(two(Far::Tailstock, vec![turned_by("turned", necks[0], mills[0]), turned_by("x", necks[1], mills[1])]));
-            assert_eq!(of_necks(&scene), [""; 0]);
-        }
+fn a_second_profile_of_the_part_is_told_nothing_of_the_first() {
+    for mills in [["wide", "t-endmill"], ["wide", "wide"], ["t-endmill", "eight"]] {
+        let scene = with_mills(two(Far::Tailstock, vec![turned_by("turned", mills[0]), turned_by("x", mills[1])]));
+        assert_eq!((of_necks(&scene), stems(&scene)), (vec![], vec![]), "{mills:?}");
     }
 }
 
@@ -480,7 +478,7 @@ fn a_refused_profile_leaves_the_bar_as_it_was() {
     assert!(of(&scene, "turned").unwrap_err()[0].contains("is in the way"));
     assert_eq!(sticks(&scene, "x"), whole_bar);
     // Its mill has no feed; its part is beside the axis.
-    scene = of_steps(Far::Free, vec![turned_by("turned", 2.0, "wide"), off(2.0)]);
+    scene = of_steps(Far::Free, vec![turned_by("turned", "wide"), off(2.0)]);
     scene.p.tools.push(mill_of("wide", 6.0));
     assert_eq!(sticks(&scene, "x"), [""; 0]);
     scene.p.tools.last_mut().unwrap().cutting[0].feed = 0.0;
@@ -489,10 +487,12 @@ fn a_refused_profile_leaves_the_bar_as_it_was() {
     // The stem: a neck of 6 beside one of 5 that was never turned.
     assert!(of(&of_steps(Far::Free, vec![lathe("turned", |_| ()), off(6.0)]), "x").unwrap_err()[0].starts_with("A neck of 6 mm cannot be left"));
     assert!(of(&of_steps(Far::Free, vec![no_mill(), off(6.0)]), "x").is_ok());
-    // The neck: a slot that would reach the other part.
-    let scene = with_mills(two(Far::Tailstock, vec![turned_by("turned", 2.0, "eight"), second("x")]));
-    assert!(of(&scene, "turned").unwrap_err()[0].contains("is in the way"));
-    assert_eq!(of_necks(&scene), [""; 0]);
+    // The stem at the far end: of a mill that would reach the other part there is none.
+    for (tool, refused) in [("eight", false), ("twelve", true)] {
+        let scene = holed_at(with_mills(two(Far::Tailstock, vec![turned_by("turned", tool), hole_of(13.0)])), [38.0, 7.0]);
+        assert_eq!(of(&scene, "turned").is_err_and(|why| why[0].contains("is in the way")), refused);
+        assert_eq!(stems(&scene).len(), usize::from(!refused));
+    }
     // Refused for the neck of a parting off above it.
     let part = turned(&[[0.0, 5.0], [10.0, 5.0]], 48);
     let mut scene = Scene::bar_of(BarShape::Round, Far::Free, BAR);
@@ -642,7 +642,7 @@ fn an_ordinary_list_is_told_nothing_of_necks() {
 /// changes, and with it what the file says.
 #[test]
 fn a_profile_is_built_again_when_its_parting_off_below_changes() {
-    let mut scene = Scene::bar_of(BarShape::Round, Far::Tailstock, [48.0, 14.0]).with(&turned(&[[0.0, 3.0], [4.0, 3.4], [4.0, 5.0], [16.0, 5.0]], 48), LOW, [0.0; 2]).steps(vec![lathe("x", |task| task.neck = 8.0)]);
+    let mut scene = Scene::bar_of(BarShape::Round, Far::Tailstock, [48.0, 14.0]).with(&turned(&[[0.0, 0.0], [4.0, 2.0], [4.0, 5.0], [16.0, 5.0]], 48), LOW, [0.0; 2]).steps(vec![lathe("x", |_| ())]);
     let kept = |scene: &Scene| (crate::turn::key(&scene.p, 0), covers(&of(scene, "x").unwrap()).len());
     let (alone, said) = kept(&scene);
     assert_eq!(said, 1);
@@ -662,12 +662,12 @@ fn a_profile_is_built_again_when_its_parting_off_below_changes() {
 /// below it are kept by says so.
 #[test]
 fn a_step_is_kept_by_all_of_the_profile_above_it() {
-    let mut scene = two(Far::Tailstock, vec![lathe("turned", |_| ()), second("x")]);
-    assert_eq!(of_necks(&scene).len(), 1);
+    let mut scene = holed_at(two(Far::Tailstock, vec![lathe("turned", |_| ()), hole_of(13.0)]), [37.0, 7.0]);
+    assert_eq!(stems(&scene).len(), 1);
     let was = crate::turn::key(&scene.p, 1);
     scene.p.steps[0].cut_overrides.insert("t-endmill".into(), crate::project::CutOverride { feed: Some(0.0), ..Default::default() });
     assert!(of(&scene, "turned").is_err());
-    assert_eq!(of_necks(&scene), [""; 0]);
+    assert_eq!(stems(&scene), [""; 0]);
     assert_ne!(crate::turn::key(&scene.p, 1), was);
 }
 

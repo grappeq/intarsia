@@ -342,33 +342,36 @@ fn a_square_bar_comes_out_round() {
     }
 }
 
-/// With the far end held a neck of the step's own thickness stands past the part,
+/// With the far end held a stem half as thick as the part beside it stands past the part,
 /// and the bar behind it as it was. No tip goes to the axis.
 #[test]
-fn a_held_far_end_keeps_its_neck() {
-    for (far, neck) in [(Far::Tailstock, 2.0), (Far::Chuck(3.0), 3.4)] {
-        let scene = test_scene(far, |task| task.neck = neck);
+fn a_held_far_end_keeps_its_stem() {
+    let stem = outline(&turned(&test_part(), 90)).furthest(LOW + 58.0 - 2.0 * R, LOW + 58.0) / 2.0;
+    for far in [Far::Tailstock, Far::Chuck(3.0)] {
+        let scene = test_scene(far, |_| ());
         let file = built(&scene, "x");
         let moves = moves_of(&scene.p, &file, 1);
         let lowest = moves.iter().map(|m| m.stroke.to[2]).fold(f64::INFINITY, f64::min);
-        assert!((lowest - neck / 2.0).abs() < 0.0011, "{lowest}");
+        assert!((lowest - stem).abs() < 0.0061, "{lowest} {stem}");
         assert_eq!(file.means.to_the_axis, None);
         let (stock, problems) = cut_as_built(&scene, &file, CELL);
         assert_eq!(problems, []);
-        let [most, least] = stands(&stock, LOW + 60.0, LOW + 60.7);
-        assert!(least >= neck / 2.0 - 0.001 && most < neck / 2.0 + 0.11, "{most} {least}");
-        assert!(stands(&stock, LOW, 85.0)[1] >= neck / 2.0 - 0.001);
-        assert_eq!(stands(&stock, LOW + 62.5, 86.0), [7.0, 7.0]);
-        // The dome ends in the neck and is not cut into.
+        let [most, least] = stands(&stock, LOW + 58.0, LOW + 59.5);
+        assert!(least >= stem - 0.001 && most < stem + 0.11, "{most} {least} {stem}");
+        assert!(stands(&stock, LOW, 85.0)[1] >= stem - 0.001);
+        // No further past the part than the mill is wide.
+        assert_eq!(stands(&stock, LOW + 58.0 + 2.0 * R, 86.0), [7.0, 7.0]);
+        // The dome ends in the stem and is not cut into.
         assert!(furthest_under(&stock, &outline(&turned(&test_part(), 90)).grown(0.2)).0 < OFF);
-        assert!(!file.warnings.iter().any(|w| w.contains("neck")), "{:?}", file.warnings);
+        assert!(!file.warnings.iter().any(|w| w.contains("stem")), "{:?}", file.warnings);
     }
-    // No room for a mill between the part and what holds the bar.
+    // No room for a mill beside the part before what holds the bar: it goes as far as it may.
     let mut close = Scene::bar_of(BarShape::Round, Far::Tailstock, [LOW + 60.5, 14.0]).with(&turned(&test_part(), 36), LOW, [0.0; 2]).steps(vec![lathe("x", |_| ())]);
     close.p.machine.axis.as_mut().unwrap().clearance = Some(0.5);
     let file = built(&close, "x");
-    // 60.5 less 0.5 and the radius up to a hundredth, against 58.2 and the radius.
-    assert!(file.warnings.iter().any(|w| w.starts_with("No neck is cut at the far end of \"part1.step\": what holds the bar there is 1.38 mm too near")), "{:?}", file.warnings);
+    let furthest = moves_of(&close.p, &file, 1).iter().map(|m| m.stroke.from[0]).fold(0.0, f64::max);
+    assert!(furthest + R <= LOW + 60.0 + 0.001 && furthest + R > LOW + 59.9, "{furthest}");
+    assert!(file.warnings.iter().all(|w| !w.contains("far end")), "{:?}", file.warnings);
 }
 
 /// Another part past the free end, beside a held one, or before the part is not
@@ -381,7 +384,7 @@ fn another_part_in_the_way_refuses_the_step() {
         Scene::bar_of(BarShape::Round, far, [100.0, 14.0]).with(&long, 30.0, [0.0; 2]).with(&ring, at, [0.0; 2]).steps(vec![lathe("x", change)])
     };
     let says = "\"part2.step\" is in the way: this step would cut it as it turns \"part1.step\". Move one of them along the bar, or turn a shorter stretch.";
-    for (far, at, refused) in [(Far::Free, 90.0, true), (Far::Tailstock, 90.0, false), (Far::Tailstock, 64.0, true), (Far::Tailstock, 64.3, false), (Far::Free, 21.5, true), (Far::Tailstock, 20.8, false), (Far::Tailstock, 22.0, true)] {
+    for (far, at, refused) in [(Far::Free, 90.0, true), (Far::Tailstock, 90.0, false), (Far::Tailstock, 63.1, true), (Far::Tailstock, 63.2, false), (Far::Free, 21.5, true), (Far::Tailstock, 20.8, false), (Far::Tailstock, 22.0, true)] {
         let scene = two(far, at, &|_| ());
         let why = build_listed(&scene.p, "x", Part::Pocket, None, None, &scene.parts).map(|_| ());
         assert_eq!(why, if refused { Err(vec![says.to_string()]) } else { Ok(()) }, "{at}");
@@ -431,21 +434,19 @@ fn a_stretch_is_kept_to() {
 }
 
 /// A stem half as thick as the part beside it stays under a low end that is a
-/// dome, and none thinner than the neck.
+/// dome.
 #[test]
 fn the_low_end_keeps_its_stem() {
     let mut dome: Vec<[f64; 2]> = (0..=16).map(|i| std::f64::consts::FRAC_PI_2 * f64::from(i) / 16.0).map(|t| [5.0 - 5.0 * t.cos(), 5.0 * t.sin()]).collect();
     dome.push([20.0, 5.0]);
-    for (neck, stem) in [(2.0, 0.0), (6.4, 3.2)] {
-        let scene = scene_of(&turned(&dome, 60), Far::Free, lathe("x", |task| task.neck = neck));
-        let file = built(&scene, "x");
-        let (stock, _) = cut_as_built(&scene, &file, CELL);
-        // Within a mill's width of the end the part is 4.655 from the axis.
-        let stem = f64::max(stem, 4.655 / 2.0);
-        assert!(stands(&stock, 0.0, LOW + 0.5)[1] >= stem - 0.02, "{:?}", stands(&stock, 0.0, LOW + 0.5));
-        let lowest = moves_of(&scene.p, &file, 1).iter().filter(|m| m.stroke.to[0] < LOW + 5.0).map(|m| m.stroke.to[2]).fold(f64::INFINITY, f64::min);
-        assert!(lowest >= stem - 0.02, "{lowest}");
-    }
+    let scene = scene_of(&turned(&dome, 60), Far::Free, lathe("x", |_| ()));
+    let file = built(&scene, "x");
+    let (stock, _) = cut_as_built(&scene, &file, CELL);
+    // Within a mill's width of the end the part is 4.655 from the axis.
+    let stem = 4.655 / 2.0;
+    assert!(stands(&stock, 0.0, LOW + 0.5)[1] >= stem - 0.02, "{:?}", stands(&stock, 0.0, LOW + 0.5));
+    let lowest = moves_of(&scene.p, &file, 1).iter().filter(|m| m.stroke.to[0] < LOW + 5.0).map(|m| m.stroke.to[2]).fold(f64::INFINITY, f64::min);
+    assert!(lowest >= stem - 0.02, "{lowest}");
 }
 
 /// Built twice the file is the same, and it keeps to a low angle after each pass.

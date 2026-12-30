@@ -262,17 +262,18 @@ fn a_stretch_is_finished_to_its_ends() {
     assert!(file.left_standing.is_empty(), "{:?}", file.left_standing);
 }
 
-/// The neck of a held end stands as thick as it was asked, and the dome is finished
-/// down to it. None of it is said as left.
+/// The stem at a held far end stands half as thick as the part beside it, and the dome is
+/// finished down to it. None of it is said as left.
 #[test]
-fn a_held_end_keeps_its_neck() {
-    for (far, neck) in [(Far::Tailstock, 2.0), (Far::Chuck(3.0), 3.4)] {
-        let scene = test_scene(far, |task| (task.neck, task.from) = (neck, Some(34.0)));
+fn a_held_end_keeps_its_stem() {
+    let stem = whole_part().furthest(LOW + 58.0 - 2.0 * R, LOW + 58.0) / 2.0;
+    for far in [Far::Tailstock, Far::Chuck(3.0)] {
+        let scene = test_scene(far, |task| task.from = Some(34.0));
         let file = whole(&scene, "x");
         let (stock, problems) = cut_as_built(&scene, &file, CELL);
         assert_eq!(problems, []);
-        let [most, least] = stands(&stock, LOW + 58.0, LOW + 60.7);
-        assert!(least >= neck / 2.0 - UNDER && most < neck / 2.0 + 0.11, "{most} {least}");
+        let [most, least] = stands(&stock, LOW + 58.0, LOW + 59.5);
+        assert!(least >= stem - UNDER && most < stem + 0.11, "{most} {least} {stem}");
         assert!(furthest_under(&stock, &whole_part()).0 < 0.003);
         assert!(stands(&stock, LOW + 57.0, LOW + 57.1)[0] < whole_part().at(LOW + 57.0) + 0.04);
         assert!(file.left_standing.iter().all(|place| place.from < 41.0), "{:?}", file.left_standing);
