@@ -34,7 +34,7 @@ export async function fillThumbs(projects: readonly db.ProjectSummary[]): Promis
   let any = false;
   for (const p of projects) {
     if (p.thumb !== undefined || tried.has(p.id)) continue;
-    // The core does one thing at a time: long work the user waits for goes first, and the rest is drawn another time.
+    // While long work the user waits for goes on, the rest is drawn another time.
     if (tasks.get().some((t) => t.heavy)) break;
     tried.add(p.id);
     try {
