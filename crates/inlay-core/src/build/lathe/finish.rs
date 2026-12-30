@@ -23,6 +23,7 @@ use super::along::{Along, Stop};
 use super::at_once::Bar;
 use super::limits::Limits;
 use super::rough::{PAST, SKIN};
+use crate::geom::length;
 use crate::lathe::{left_over, FlatMill, Heights, Outline};
 use crate::tools::CuttingSettings;
 
@@ -323,7 +324,7 @@ impl Finish<'_> {
             let own = shortest(mill, self.ridge).unwrap_or(0.0);
             own.max(shortest(self.on_the_axis(), self.ridge).unwrap_or(0.0))
         };
-        let turns = along.hypot(up) / way.min(stepover).max(1e-3);
+        let turns = length(along, up) / way.min(stepover).max(1e-3);
         turns.max(-up / self.cutting.stepdown)
     }
 }

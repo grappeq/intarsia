@@ -5,7 +5,7 @@ use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::simplify::SimplifyShape;
 use i_overlay::float::single::SingleFloatOverlay;
 
-use super::{ring_area, Region, Ring};
+use super::{length, ring_area, Region, Ring};
 
 /// Merges regions into separate, non-overlapping regions. Regions that touch
 /// or overlap become one.
@@ -95,7 +95,7 @@ fn is_scrap(ring: &Ring) -> bool {
     let around: f64 = (0..ring.len())
         .map(|i| {
             let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-            (a[0] - b[0]).hypot(a[1] - b[1])
+            length(a[0] - b[0], a[1] - b[1])
         })
         .sum();
     area <= SCRAP_AREA || area < SCRAP_WIDTH * around

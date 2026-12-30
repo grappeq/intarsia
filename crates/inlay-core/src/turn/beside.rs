@@ -17,6 +17,7 @@
 use super::seen_from::SeenFrom;
 use super::shapes::face_of;
 use crate::axis::{Angle, BarShape};
+use crate::geom::length;
 use crate::project::{DesignRegion, Feature, FeatureKind, PlacedModel, Project, Step, Task};
 
 /// Whether what `step` cuts of the shapes it holds is kept off the other
@@ -50,7 +51,7 @@ pub(super) fn stands(placed: &PlacedModel, first: [f64; 3], shape: BarShape) -> 
     let (low, high) = (placed.lift, placed.lift + placed.size[2]);
     let inside = match shape {
         BarShape::Rectangular => front >= 0.0 && back <= first[1] && low >= 0.0 && high <= first[2],
-        BarShape::Round => [front, back].iter().all(|y| [low, high].iter().all(|z| (y - first[1] / 2.0).hypot(z - first[2] / 2.0) <= first[2] / 2.0)),
+        BarShape::Round => [front, back].iter().all(|y| [low, high].iter().all(|z| length(y - first[1] / 2.0, z - first[2] / 2.0) <= first[2] / 2.0)),
     };
     inside.then_some(true)
 }

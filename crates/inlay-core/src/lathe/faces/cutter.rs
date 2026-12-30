@@ -9,6 +9,7 @@
 
 use super::tip::{Stand, Tip, Within, TOUCH};
 use super::Turned;
+use crate::geom::length;
 use crate::holes::{cross, norm};
 use crate::model::Triangle;
 use crate::sim::{Shank, ToolProfile};
@@ -55,7 +56,7 @@ impl Tip {
             let half = [0, 1, 2].map(|k| (high[k] - low[k]) / 2.0);
             let wide = half[1] * turned.cos.abs() + half[2] * turned.sin.abs() + TOUCH;
             let up = half[1] * turned.sin.abs() + half[2] * turned.cos.abs() + TOUCH;
-            let off = ((middle[0] - along).abs() - half[0]).max(0.0).hypot((middle[1].abs() - wide).max(0.0));
+            let off = length(((middle[0] - along).abs() - half[0]).max(0.0), (middle[1].abs() - wide).max(0.0));
             Some((at, middle[2] + up - mill.height(off)?))
         };
         let mut best: Option<f64> = None;
@@ -94,9 +95,9 @@ fn on_the_plane(mill: &ToolProfile, t: &Triangle) -> Option<f64> {
         return None;
     }
     let slope = [-n[0] / n[2], -n[1] / n[2]];
-    let steep = slope[0].hypot(slope[1]);
+    let steep = length(slope[0], slope[1]);
     let r = if mill.ball > 0.0 {
-        (mill.ball * steep / steep.hypot(1.0)).min(mill.radius)
+        (mill.ball * steep / length(steep, 1.0)).min(mill.radius)
     } else if steep < mill.slope {
         mill.tip_radius
     } else {
@@ -108,15 +109,15 @@ fn on_the_plane(mill: &ToolProfile, t: &Triangle) -> Option<f64> {
         return None;
     }
     let z = t[0][2] + slope[0] * (at[0] - t[0][0]) + slope[1] * (at[1] - t[0][1]);
-    Some(z.min(t[0][2].max(t[1][2]).max(t[2][2])) - mill.height(at[0].hypot(at[1]))?)
+    Some(z.min(t[0][2].max(t[1][2]).max(t[2][2])) - mill.height(length(at[0], at[1]))?)
 }
 
 /// Where it rests on an edge, or on one end of it.
 fn on_the_edge(mill: &ToolProfile, a: P3, b: P3) -> Option<f64> {
     let (low, high) = if a[2] <= b[2] { (a, b) } else { (b, a) };
-    let long = (high[0] - low[0]).hypot(high[1] - low[1]);
+    let long = length(high[0] - low[0], high[1] - low[1]);
     if long <= UPRIGHT {
-        return Some(high[2] - mill.height(high[0].hypot(high[1]))?);
+        return Some(high[2] - mill.height(length(high[0], high[1]))?);
     }
     let way = [(high[0] - low[0]) / long, (high[1] - low[1]) / long];
     let steep = (high[2] - low[2]) / long;
@@ -130,7 +131,7 @@ fn on_the_edge(mill: &ToolProfile, a: P3, b: P3) -> Option<f64> {
         return None;
     }
     let top = if mill.ball > 0.0 {
-        left(mill.ball) * steep / steep.hypot(1.0)
+        left(mill.ball) * steep / length(steep, 1.0)
     } else if steep == 0.0 {
         0.0
     } else if steep < mill.slope {
@@ -140,5 +141,5 @@ fn on_the_edge(mill: &ToolProfile, a: P3, b: P3) -> Option<f64> {
         rim
     };
     let at = top.clamp(from, to);
-    Some((low[2] + steep * (at - first)).min(high[2]) - mill.height(at.hypot(beside))?)
+    Some((low[2] + steep * (at - first)).min(high[2]) - mill.height(length(at, beside))?)
 }

@@ -18,6 +18,7 @@
 
 use super::from_flat::{followed, Line};
 use super::{out, Around};
+use crate::geom::length;
 use crate::views::walk::View;
 use crate::views::Shape;
 
@@ -102,7 +103,7 @@ fn across(mut points: Vec<[f64; 2]>) -> f64 {
         while turn(a, b, hull[(far + 1) % count]) > turn(a, b, hull[far]) {
             far = (far + 1) % count;
         }
-        least = least.min(turn(a, b, hull[far]) / (b[0] - a[0]).hypot(b[1] - a[1]));
+        least = least.min(turn(a, b, hull[far]) / length(b[0] - a[0], b[1] - a[1]));
     }
     least
 }

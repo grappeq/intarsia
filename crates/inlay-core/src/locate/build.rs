@@ -6,7 +6,7 @@
 
 use super::{centre, next_turn, said, side_origin, Locate, With, SAME};
 use crate::build::{build_lying, Built, OnStock, Part};
-use crate::geom::Point;
+use crate::geom::{length, Point};
 use crate::parts::Parts;
 use crate::project::{DesignRegion, DrillDepth, OriginZ, Project, Setup, Task};
 use crate::tools::ToolKind;
@@ -119,7 +119,7 @@ fn rewritten(
     }
     let mut holes: Vec<Point> = Vec::new();
     for c in centres {
-        if holes.iter().all(|o| (o[0] - c[0]).hypot(o[1] - c[1]) > 2.0 * SAME) {
+        if holes.iter().all(|o| length(o[0] - c[0], o[1] - c[1]) > 2.0 * SAME) {
             holes.push(c);
         }
     }

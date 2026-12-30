@@ -20,7 +20,7 @@ use usvg::tiny_skia_path::{PathSegment, Point as SkPoint};
 
 use super::join::{join, joinable, Joinable, JOIN_GAP};
 use crate::geom::boolean::difference;
-use crate::geom::{distance, ring_area, Point, Region, Ring};
+use crate::geom::{distance, length, ring_area, Point, Region, Ring};
 use crate::project::{Design, DesignRegion, Layer};
 
 /// SVG user units are CSS pixels: 96 per inch.
@@ -608,7 +608,7 @@ fn finish(current: &mut Ring, close_command: bool, rings: &mut Vec<(Ring, bool)>
 fn flatten_quad(p0: Point, p1: Point, p2: Point, out: &mut Ring) {
     // Distance from an evenly split quadratic to its chords is at most d / (4 n²),
     // where d is the length of the second difference.
-    let d = (p0[0] - 2.0 * p1[0] + p2[0]).hypot(p0[1] - 2.0 * p1[1] + p2[1]);
+    let d = length(p0[0] - 2.0 * p1[0] + p2[0], p0[1] - 2.0 * p1[1] + p2[1]);
     let n = (d / (4.0 * FLATTEN_TOLERANCE)).sqrt().ceil().max(1.0) as usize;
     for i in 1..=n {
         let t = i as f64 / n as f64;
@@ -622,8 +622,8 @@ fn flatten_quad(p0: Point, p1: Point, p2: Point, out: &mut Ring) {
 
 fn flatten_cubic(p0: Point, p1: Point, p2: Point, p3: Point, out: &mut Ring) {
     // Same bound for a cubic: at most 3 d / (4 n²), with d the larger second difference.
-    let d1 = (p0[0] - 2.0 * p1[0] + p2[0]).hypot(p0[1] - 2.0 * p1[1] + p2[1]);
-    let d2 = (p1[0] - 2.0 * p2[0] + p3[0]).hypot(p1[1] - 2.0 * p2[1] + p3[1]);
+    let d1 = length(p0[0] - 2.0 * p1[0] + p2[0], p0[1] - 2.0 * p1[1] + p2[1]);
+    let d2 = length(p1[0] - 2.0 * p2[0] + p3[0], p1[1] - 2.0 * p2[1] + p3[1]);
     let n = (3.0 * d1.max(d2) / (4.0 * FLATTEN_TOLERANCE))
         .sqrt()
         .ceil()

@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 
 use super::{winding, SAME};
+use crate::geom::length;
 use crate::holes::{norm, unit, z_range, FaceKind, PartFace, Placing, Reading, UPRIGHT};
 use crate::model::{Triangle, LEVEL};
 use crate::toolpath::P3;
@@ -107,7 +108,7 @@ impl<'a> Leaning<'a> {
 
         let axis = face.axis.map(|a| unit(placing.direction(a)));
         match (face.kind, axis) {
-            (FaceKind::Cone | FaceKind::Torus, Some(d)) => most = most.max(d[0].hypot(d[1]).min(1.0).asin()),
+            (FaceKind::Cone | FaceKind::Torus, Some(d)) => most = most.max(length(d[0], d[1]).min(1.0).asin()),
             (FaceKind::Cylinder, Some(d)) => {
                 most = most.max(d[2].abs().min(1.0).asin());
                 if let (Some(at), Some(r)) = (face.at.map(|a| placing.point(a)), face.radius) {
@@ -165,7 +166,7 @@ impl<'a> Leaning<'a> {
         });
         if norm(sum) > 1e-12 {
             let n = unit(sum);
-            most = most.max(n[0].hypot(n[1]).min(1.0).asin());
+            most = most.max(length(n[0], n[1]).min(1.0).asin());
         }
         (most > within).then_some(Lean { by: most, an_edge: !flat.is_empty() && !wall.is_empty() })
     }

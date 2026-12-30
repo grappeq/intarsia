@@ -12,6 +12,7 @@
 
 use super::Cuts;
 use crate::gcode::Segment;
+use crate::geom::length;
 use crate::sim::ToolProfile;
 
 /// How far into the part a cut goes that is on the part, mm.
@@ -137,7 +138,7 @@ pub(super) fn from_the_part(cuts: &Cuts, [from, to]: [f64; 2], radius: f64) -> b
     // Nearer the axis than the stem's face, anywhere in the place.
     let into = |place: usize, low: f64| {
         let y = ((place as f64 + 0.5 - across as f64).abs() - 0.5) * CELL;
-        y.hypot(low.max(0.0)) < radius
+        length(y, low.max(0.0)) < radius
     };
     // The cut that reaches each place of a row from the part: how low it came there, and in
     // which place it was in the part.

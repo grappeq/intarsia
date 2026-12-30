@@ -16,6 +16,7 @@
 use std::collections::HashSet;
 
 use super::chain::{along, envelope, joined, pieces, steps, values, At, Which};
+use crate::geom::length;
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -171,7 +172,7 @@ pub(super) fn corners(points: &[At]) -> Vec<Corner> {
         let [a, b] = [[kept[i - 1], kept[i]], [kept[i], kept[i + 1]]].map(|[p, q]| (q[1] - p[1]).atan2(q[0] - p[0]));
         b - a
     };
-    let long = |i: usize| (kept[i + 1][0] - kept[i][0]).hypot(kept[i + 1][1] - kept[i][1]);
+    let long = |i: usize| length(kept[i + 1][0] - kept[i][0], kept[i + 1][1] - kept[i][1]);
     let last = kept.len().saturating_sub(1);
     // A bend of a rounding cut into chords: the rounding that would stand there is
     // nowhere further from the chords than a reader's may be. 0 for any other.
@@ -223,7 +224,7 @@ fn thinned(points: &[At], near: f64) -> Vec<At> {
         let square = dx * dx + dr * dr;
         let far = |p: &At| {
             let t = if square > 0.0 { (((p[0] - x0) * dx + (p[1] - r0) * dr) / square).clamp(0.0, 1.0) } else { 0.0 };
-            (p[0] - x0 - t * dx).hypot(p[1] - r0 - t * dr)
+            length(p[0] - x0 - t * dx, p[1] - r0 - t * dr)
         };
         let most = (a + 1..b).map(|i| (i, far(&points[i]))).fold((a, near), |most, at| if at.1 > most.1 { at } else { most });
         if most.0 > a {
@@ -235,7 +236,7 @@ fn thinned(points: &[At], near: f64) -> Vec<At> {
 }
 
 fn out_of(p: P3) -> f64 {
-    p[1].hypot(p[2])
+    length(p[1], p[2])
 }
 
 /// The triangles with places along the bar that are one drawn together, to the
@@ -260,17 +261,17 @@ pub(super) fn settled(triangles: &[Triangle]) -> Vec<Triangle> {
 /// The radius along an edge as chords, none more than [`SAG`] over the curve.
 fn chords(p: P3, q: P3, lines: &mut Vec<[At; 2]>) {
     let (dy, dz) = (q[1] - p[1], q[2] - p[2]);
-    let long = dy.hypot(dz);
+    let long = length(dy, dz);
     if long == 0.0 {
         lines.push([[p[0], out_of(p)], [q[0], out_of(q)]]);
         return;
     }
     // Seen along the bar the edge is a line at `near` from the axis. The radius
-    // `w` along it from its nearest point is hypot(near, w).
+    // `w` along it from its nearest point is length(near, w).
     let start = (p[1] * dy + p[2] * dz) / long;
     let near = (p[1] * dz - p[2] * dy).abs() / long;
     let end = start + long;
-    let radius = |w: f64| near.hypot(w);
+    let radius = |w: f64| length(near, w);
     let place = |w: f64| p[0] + (q[0] - p[0]) * ((w - start) / long);
     let mut open = vec![([start, out_of(p)], [end, out_of(q)])];
     while let Some((a, b)) = open.pop() {

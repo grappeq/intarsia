@@ -28,6 +28,7 @@ use super::reached::{OFF, STAYS};
 use super::tip::{Stand, Tip};
 use super::way::{height_at, lowest_at, places_of, up, Place, Way, HIGHER, UP};
 use super::{Face, Turned};
+use crate::geom::length;
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -632,8 +633,8 @@ impl Sweep {
         // How far across from the mill's middle it is, and how much is left of it.
         let off = |angle: f64| Turned::to(angle).of(at)[1] - self.across(angle);
         let left = |angle: f64| {
-            let aside = (beside.hypot(off(angle)) - self.radius).max(0.0);
-            lowest_at(&self.way, angle).map_or(f64::INFINITY, |height| aside.hypot((height - Turned::to(angle).of(at)[2]).max(0.0)))
+            let aside = (length(beside, off(angle)) - self.radius).max(0.0);
+            lowest_at(&self.way, angle).map_or(f64::INFINITY, |height| length(aside, (height - Turned::to(angle).of(at)[2]).max(0.0)))
         };
         let own = spot.angle.clamp(from, to);
         let mut least = left(own);

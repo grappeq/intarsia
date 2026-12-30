@@ -11,7 +11,7 @@ use super::{skin::RimPoint, No};
 use crate::geom::boolean::union;
 use crate::geom::medial::medial_axis;
 use crate::geom::simplify::simplify_ring;
-use crate::geom::{distance, ring_area, Point, Region, Ring};
+use crate::geom::{distance, length, ring_area, Point, Region, Ring};
 use crate::import::join::thin;
 
 /// How far the points left out of the rim, and of the middle, may lie off it.
@@ -120,7 +120,7 @@ fn run_on(rim: &mut Vec<(Point, bool)>, way: f64) -> Option<[Point; 2]> {
     let long = distance(a, b);
     let back = [walked(rim.iter().map(|p| p.0), long / 4.0), walked(rim.iter().rev().map(|p| p.0), long / 4.0)];
     let on = [0, 1].map(|i| a[i] + b[i] - back[0][i] - back[1][i]);
-    let by = long / on[0].hypot(on[1]);
+    let by = long / length(on[0], on[1]);
     rim[0].1 = false;
     rim.extend([b, a].map(|p| ([p[0] + on[0] * by, p[1] + on[1] * by], false)));
     Some([a, b])

@@ -13,6 +13,7 @@
 //! [`crate::axis`]'s to say.
 
 use super::Holder;
+use crate::geom::length;
 use crate::toolpath::P3;
 
 /// How much nearer than what is kept a pass may be and still keep it, mm: a
@@ -68,8 +69,8 @@ impl Place {
     /// How near the place is to a point of the cylinder's underside `along`
     /// towards its end and `across` towards its middle, or straight over it.
     fn from_point(&self, s: Stand, along: f64, across: f64) -> f64 {
-        let round = (s.beside - across).max(0.0).hypot(s.over) - self.radius;
-        (s.past - along).max(0.0).hypot(round.max(0.0))
+        let round = length((s.beside - across).max(0.0), s.over) - self.radius;
+        length((s.past - along).max(0.0), round.max(0.0))
     }
 
     /// The angle round a cylinder of `radius` of the point of it nearest the

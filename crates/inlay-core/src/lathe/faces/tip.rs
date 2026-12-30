@@ -15,6 +15,7 @@
 //!   opened.
 
 use super::Turned;
+use crate::geom::length;
 use crate::holes::{cross, norm};
 use crate::model::Triangle;
 use crate::toolpath::P3;
@@ -330,7 +331,7 @@ fn between([first, last]: [f64; 2], half: f64) -> f64 {
         return ends;
     }
     let (up, across) = ((first + last) / (2.0 * cos), (last - first) / (2.0 * sin));
-    if across.atan2(up).abs() <= half { ends.max(up.hypot(across)) } else { ends }
+    if across.atan2(up).abs() <= half { ends.max(length(up, across)) } else { ends }
 }
 
 /// How far across the bar and up what of a triangle is in a stretch along it goes. None where
@@ -377,7 +378,7 @@ impl Under {
         let n = cross(to(t[1]), to(t[2]));
         if n[2].abs() > UPRIGHT * norm(n) {
             let slope = [-n[0] / n[2], -n[1] / n[2]];
-            let steep = slope[0].hypot(slope[1]);
+            let steep = length(slope[0], slope[1]);
             let furthest = |k: usize, [low, high]: [f64; 2]| (if slope[k] > 0.0 { high } else { low }) + if steep > 0.0 { self.radius * slope[k] / steep } else { 0.0 };
             let p = [furthest(0, self.x), furthest(1, self.y)];
             if holds(t, p, n[2] > 0.0) {
@@ -435,8 +436,8 @@ fn in_the_box(a: P3, b: P3, x: [f64; 2], y: [f64; 2]) -> Option<[f64; 2]> {
 
 fn in_the_disc(a: P3, b: P3, middle: [f64; 2], radius: f64) -> Option<[f64; 2]> {
     let (off, way) = ([a[0] - middle[0], a[1] - middle[1]], [b[0] - a[0], b[1] - a[1]]);
-    let long = way[0].hypot(way[1]);
-    let whole = || (off[0].hypot(off[1]) <= radius).then_some([0.0, 1.0]);
+    let long = length(way[0], way[1]);
+    let whole = || (length(off[0], off[1]) <= radius).then_some([0.0, 1.0]);
     if long < 1e-12 {
         return whole();
     }
@@ -460,6 +461,6 @@ fn holds(t: &Triangle, p: [f64; 2], to_the_left: bool) -> bool {
         let (a, b) = (t[k], t[(k + 1) % 3]);
         let way = [b[0] - a[0], b[1] - a[1]];
         let side = way[0] * (p[1] - a[1]) - way[1] * (p[0] - a[0]);
-        (if to_the_left { side } else { -side }) >= -TOUCH * way[0].hypot(way[1])
+        (if to_the_left { side } else { -side }) >= -TOUCH * length(way[0], way[1])
     })
 }

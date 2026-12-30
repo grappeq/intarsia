@@ -21,7 +21,7 @@
 //! step cut.
 
 use crate::against::{Grid, ModelMap};
-use crate::geom::{point_segment_distance, Point, Region};
+use crate::geom::{length, point_segment_distance, Point, Region};
 use crate::heights::{capital, list_of_shapes, plain_cut, shape_cuts, shapes_named, PlainCut};
 use crate::project::{FeatureKind, Project, Side, Step, Task};
 use crate::sim::HeightMap;
@@ -407,7 +407,7 @@ impl Asked {
             for iy in range(ring.at[1], grid.start[1], grid.ny) {
                 for ix in range(ring.at[0], grid.start[0], grid.nx) {
                     let [x, y] = grid.centre(ix, iy);
-                    let off = (x - ring.at[0]).hypot(y - ring.at[1]);
+                    let off = length(x - ring.at[0], y - ring.at[1]);
                     if off <= ring.inner || off > ring.outer {
                         continue;
                     }

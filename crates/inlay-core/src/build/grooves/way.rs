@@ -11,6 +11,7 @@
 use std::f64::consts::TAU;
 
 use super::super::turned_path::thousandth;
+use crate::geom::length;
 use crate::grooves::Groove;
 use crate::lathe::faces::{Cutter, Stand, Tip};
 use crate::lathe::Outline;
@@ -93,7 +94,7 @@ impl<'a> Course<'a> {
         let at = |x: f64| outline.at(x) - groove.depth;
         let all = &groove.middle;
         let radius = at((all[0][0] + all[all.len() - 1][0]) / 2.0).max(0.0);
-        let far = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]).hypot((b[1] - a[1]) * radius);
+        let far = |a: [f64; 2], b: [f64; 2]| length(b[0] - a[0], (b[1] - a[1]) * radius);
         let long: f64 = all.windows(2).map(|w| far(w[0], w[1])).sum();
         let count = (long / APART).ceil().max(1.0);
         let (mut middle, mut gone) = (vec![all[0]], 0.0);
@@ -157,7 +158,7 @@ impl<'a> Course<'a> {
     pub(super) fn goes(&self, i: usize) -> [f64; 2] {
         let wide = (self.groove.width / APART).ceil() as usize;
         let [a, b] = [self.middle[i.saturating_sub(wide)], self.middle[(i + wide).min(self.middle.len() - 1)]];
-        let long = (b[0] - a[0]).hypot((b[1] - a[1]) * self.radius);
+        let long = length(b[0] - a[0], (b[1] - a[1]) * self.radius);
         [(b[0] - a[0]) / long, (b[1] - a[1]) / long]
     }
 
@@ -323,5 +324,5 @@ impl<'a> Course<'a> {
 
 /// How far it is from one place of a way to another at `radius` from the axis, mm.
 pub(super) fn far(a: &Place, b: &Place, radius: f64) -> f64 {
-    (b.x - a.x).hypot((b.angle - a.angle) / 360.0 * TAU * radius)
+    length(b.x - a.x, (b.angle - a.angle) / 360.0 * TAU * radius)
 }

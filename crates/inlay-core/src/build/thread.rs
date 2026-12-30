@@ -1,3 +1,4 @@
+use crate::geom::length;
 use super::*;
 
 /// How a thread step's holes are threaded, beside its tool.
@@ -62,7 +63,7 @@ pub(super) fn hole_in_stock(map: &HeightMap, at: Point, radius: f64, start: f64,
     for iy in range(at[1], map.start[1], map.ny) {
         for ix in range(at[0], map.start[0], map.nx) {
             let [x, y] = map.centre(ix, iy);
-            let off = (x - at[0]).hypot(y - at[1]);
+            let off = length(x - at[0], y - at[1]);
             if off <= radius {
                 cells.push((-(map.at(ix, iy) as f64), off));
             }

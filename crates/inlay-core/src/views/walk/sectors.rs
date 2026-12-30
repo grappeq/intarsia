@@ -19,6 +19,7 @@
 use super::rules::{Shape, NEAR};
 use super::{turn, SLIVER};
 use crate::around::Around;
+use crate::geom::length;
 use crate::views::Shape as Section;
 
 /// How far from the axis material may stand in each sector between two lines
@@ -131,7 +132,7 @@ impl<'a> Seen<'a> {
     pub(super) fn ask(&self, middle: [f64; 2]) -> (Span, f32) {
         let r = self.sectors.cell / 2.0;
         let [u, v] = middle.map(|at| (at.abs() - r).max(0.0));
-        (self.over(middle, r - SLIVER), (u.hypot(v) + SLIVER) as f32)
+        (self.over(middle, r - SLIVER), (length(u, v) + SLIVER) as f32)
     }
 
     /// Whether the round stock says all of a box is gone, `ask`ed for it.

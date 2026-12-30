@@ -23,6 +23,7 @@
 
 use super::Lying;
 use crate::axis::{Angle, BarShape};
+use crate::geom::length;
 use crate::holes::{PartFace, Placing};
 use crate::model::{extent, Triangle};
 use crate::project::PlacedModel;
@@ -139,7 +140,7 @@ pub(crate) fn stood(triangles: &[Triangle], faces: Option<&[PartFace]>, placed: 
 fn inside([_, y, z]: P3, size: [f64; 3], shape: BarShape) -> bool {
     match shape {
         BarShape::Rectangular => [(y, size[1]), (z, size[2])].iter().all(|&(v, most)| v >= -INSIDE && v <= most + INSIDE),
-        BarShape::Round => (y - size[1] / 2.0).hypot(z - size[2] / 2.0) <= size[2] / 2.0 + INSIDE,
+        BarShape::Round => length(y - size[1] / 2.0, z - size[2] / 2.0) <= size[2] / 2.0 + INSIDE,
     }
 }
 
@@ -151,7 +152,7 @@ fn off_level(triangles: &[Triangle], placing: &Placing, angle: Angle) -> f64 {
     for [a, b, c] in triangles {
         let side = |p: &P3| [0, 1, 2].map(|k| p[k] - a[k]);
         let [x, y, z] = placing.direction(crate::holes::cross(side(b), side(c)));
-        let across = y.hypot(z);
+        let across = length(y, z);
         let off = off(y, z, angle);
         if across > 0.0 && off.abs() <= ROUNDED && x.abs() <= across * ROUNDED.to_radians() {
             sum = [sum[0] + y, sum[1] + z];

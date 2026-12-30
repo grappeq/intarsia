@@ -12,7 +12,7 @@ mod tests;
 
 use std::f64::consts::TAU;
 
-use crate::geom::{distance, point_segment_distance, Point};
+use crate::geom::{distance, length, point_segment_distance, Point};
 use crate::holes::{cross, dot};
 use crate::model::Triangle;
 use crate::toolpath::P3;
@@ -147,13 +147,13 @@ fn off_axis(part: &[Triangle]) -> f64 {
         let far = furthest.iter().max_by(|p, q| distance(**p, middle).total_cmp(&distance(**q, middle)));
         far.map_or(middle, |far| [0, 1].map(|k| middle[k] + (far[k] - middle[k]) / f64::from(step)))
     });
-    middle[0].hypot(middle[1])
+    length(middle[0], middle[1])
 }
 
 impl Groove {
     /// Whether a point of the part, at whatever depth, lies in the groove.
     pub fn holds(&self, point: P3) -> bool {
-        let radius = point[1].hypot(point[2]);
+        let radius = length(point[1], point[2]);
         let angle = point[2].atan2(point[1]);
         self.middle.windows(2).any(|w| {
             let near = at(w, ((point[0] - w[0][0]) / (w[1][0] - w[0][0])).clamp(0.0, 1.0))[1];

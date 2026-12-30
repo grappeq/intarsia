@@ -3,6 +3,7 @@
 //! sees it, with what the other side has cut beneath.
 
 use super::{located, said, Hole, Located};
+use crate::geom::length;
 use crate::project::Project;
 use crate::sim::{ProblemKind, SimProblem};
 use crate::timeline::Workpiece;
@@ -53,7 +54,7 @@ fn wall(stock: &Workpiece, size: [f64; 3], hole: &Hole) -> Wall {
     for iy in y0..y1.min(map.ny) {
         for ix in x0..x1.min(map.nx) {
             let [cx, cy] = map.centre(ix, iy);
-            let off = (cx - x).hypot(cy - y);
+            let off = length(cx - x, cy - y);
             let z = map.at(ix, iy);
             if off <= (r - cell).max(cell / 2.0) {
                 inside = inside.max(z);

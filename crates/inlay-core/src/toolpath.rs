@@ -4,6 +4,7 @@
 //! Coordinates are work coordinates in mm: X/Y from the stock's
 //! bottom-left corner, Z0 on the stock's top face, Z up.
 
+use crate::geom::length;
 use crate::tools::Tool;
 
 pub type P3 = [f64; 3];
@@ -313,7 +314,7 @@ impl PathBuilder {
         let Some(from) = self.position else {
             return;
         };
-        if (from[0] - to[0]).hypot(from[1] - to[1]) < 1e-9 {
+        if length(from[0] - to[0], from[1] - to[1]) < 1e-9 {
             return;
         }
         self.moves.push(Move::Arc {

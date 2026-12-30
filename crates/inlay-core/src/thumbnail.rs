@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use crate::geom::{Point, Ring};
+use crate::geom::{length, Point, Ring};
 use crate::project::Design;
 
 /// The longer side of the picture's box.
@@ -95,7 +95,7 @@ fn line_path(lines: &[Vec<Point>], step: f64) -> (String, usize) {
         let mut kept: Vec<Point> = Vec::new();
         for p in line.iter().filter(|p| p[0].is_finite() && p[1].is_finite()) {
             match kept.last() {
-                Some(last) if (p[0] - last[0]).hypot(p[1] - last[1]) < step => {}
+                Some(last) if length(p[0] - last[0], p[1] - last[1]) < step => {}
                 _ => kept.push(*p),
             }
         }
@@ -158,14 +158,14 @@ fn thin(ring: &[Point], step: f64) -> Vec<Point> {
             continue;
         }
         match kept.last() {
-            Some(last) if (p[0] - last[0]).hypot(p[1] - last[1]) < step => {}
+            Some(last) if length(p[0] - last[0], p[1] - last[1]) < step => {}
             _ => kept.push(*p),
         }
     }
     // The ring closes on its first point: a last one on top of it adds nothing.
     while kept.len() > 1 {
         let (first, last) = (kept[0], kept[kept.len() - 1]);
-        if (first[0] - last[0]).hypot(first[1] - last[1]) < step {
+        if length(first[0] - last[0], first[1] - last[1]) < step {
             kept.pop();
         } else {
             break;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::geom::length;
 use crate::ops::chamfer::{self, EdgePlan, EdgeSpec};
 
 /// One edge of a chamfer tied to the model, as its bit goes round it.
@@ -326,7 +327,7 @@ fn left_in_corners(
                 // from its side than from the other.
                 let into = |from: Point, to: Point| {
                     let e = [to[0] - from[0], to[1] - from[1]];
-                    let l = e[0].hypot(e[1]).max(1e-12);
+                    let l = length(e[0], e[1]).max(1e-12);
                     let left = (e[0] * (p[1] - from[1]) - e[1] * (p[0] - from[0])) / l;
                     // The material is on the left of a ring that goes round
                     // counter-clockwise for an outside edge, on its right

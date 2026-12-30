@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 
 use super::HeightMap;
+use crate::geom::length;
 use crate::toolpath::P3;
 use crate::tools::Tool;
 
@@ -257,7 +258,7 @@ fn nearest_to_block(map: &HeightMap, block: [usize; 2], from: P3, to: P3) -> f64
     let off = [from[0] - middle[0], from[1] - middle[1]];
     let a = along[0] * along[0] + along[1] * along[1];
     let t = if a > 0.0 { (-(off[0] * along[0] + off[1] * along[1]) / a).clamp(0.0, 1.0) } else { 0.0 };
-    let away = (off[0] + t * along[0]).hypot(off[1] + t * along[1]);
+    let away = length(off[0] + t * along[0], off[1] + t * along[1]);
     away - (BLOCK - 1) as f64 / 2.0 * map.cell * std::f64::consts::SQRT_2 - 1e-6
 }
 

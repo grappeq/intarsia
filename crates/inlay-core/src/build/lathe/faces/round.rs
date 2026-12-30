@@ -25,6 +25,7 @@ use super::depths::{most_over, places, Dry, Goes, Into, Line};
 use super::stock::{At, Standing};
 use super::taken::Pose;
 use super::OnFaces;
+use crate::geom::length;
 use crate::lathe::faces::{flat_and_curved, height_at, Cut, Group, Place, Rocked, Rocking, Spot, Stop, Sweep, STAYS};
 use crate::project::Project;
 
@@ -367,7 +368,7 @@ impl Go<'_, '_> {
         let takes = self.bar.holds(next.radius, self.mill.row.stepdown, &moves)?;
         // As fast as what is furthest out under the mill may go.
         let stands = takes.max(self.job.task.allowance + MORE);
-        let furthest = (was.abs().max(across.abs()) + next.radius).hypot(over + stands).min(self.sweeps);
+        let furthest = length(was.abs().max(across.abs()) + next.radius, over + stands).min(self.sweeps);
         let round = (from - to).abs().to_radians() * furthest > (across - was).abs();
         for two in way.windows(2) {
             let [[.., before], [along, across, height, angle]] = [two[0], two[1]];
@@ -423,7 +424,7 @@ impl Goes for OnSweep<'_> {
         for [[was, beside, _], [angle, across, height]] in turning(self.sweep, [self.angle, self.path.height()], [angle, z]) {
             // No material under the mill is further out than under its rim, as high as it stands,
             // nor than the bar.
-            let furthest = (across.abs().max(beside.abs()) + self.sweep.radius).hypot(height.max(self.path.height()) + self.stands).min(self.sweeps);
+            let furthest = length(across.abs().max(beside.abs()) + self.sweep.radius, height.max(self.path.height()) + self.stands).min(self.sweeps);
             self.path.sweep(self.sweep.along, height, across, angle, furthest, angle != was);
         }
         self.angle = angle;

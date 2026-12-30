@@ -10,6 +10,7 @@
 //! under its wings, so a line may come out and in again: it is followed
 //! inwards by steps that can not pass its surface.
 
+use crate::geom::length;
 use crate::sim::ToolProfile;
 use crate::toolpath::P3;
 use crate::views::walk::SLIVER;
@@ -87,7 +88,7 @@ impl Body {
         let circle = |v: f64| (sweeps * sweeps - v * v).max(0.0).sqrt();
         let mut all: Vec<[f64; 2]> = Vec::with_capacity(8);
         let mut corner = |u: f64, v: f64| {
-            if u >= low - LEVEL && u <= high + LEVEL && v >= floor - LEVEL && u.hypot(v) <= sweeps + LEVEL {
+            if u >= low - LEVEL && u <= high + LEVEL && v >= floor - LEVEL && length(u, v) <= sweeps + LEVEL {
                 all.push([u, v]);
             }
         };

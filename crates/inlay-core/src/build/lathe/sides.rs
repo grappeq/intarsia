@@ -9,6 +9,7 @@
 
 use super::stretch;
 use crate::build::turning_tasks::OnTheAxis;
+use crate::geom::length;
 use crate::lathe::faces::Faces;
 use crate::lathe::Outline;
 use crate::model::Triangle;
@@ -59,7 +60,7 @@ impl TurnedSides {
     /// side.
     pub(crate) fn come_to(&self, [x, y, z]: P3) -> bool {
         let within = self.stretches.iter().any(|[from, to]| (from - BESIDE..=to + BESIDE).contains(&x));
-        within && (y - self.axis[0]).hypot(z - self.axis[1]) >= self.outline.at(x - BESIDE).min(self.outline.at(x + BESIDE)) - WITHIN
+        within && length(y - self.axis[0], z - self.axis[1]) >= self.outline.at(x - BESIDE).min(self.outline.at(x + BESIDE)) - WITHIN
     }
 }
 

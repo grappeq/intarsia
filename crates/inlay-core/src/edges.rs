@@ -86,7 +86,7 @@
 
 use crate::geom::boolean::{difference, intersection, union};
 use crate::geom::offset::total_area;
-use crate::geom::{distance, Point, Region, Ring};
+use crate::geom::{distance, length, Point, Region, Ring};
 use crate::holes::{cross, dot, norm, unit, z_range, FaceKind, Reading, UPRIGHT};
 use crate::model::Triangle;
 use crate::progress::{self, Stage};
@@ -376,7 +376,7 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
                 (Some(d), Some(at), Some(big), Some(r)) if up(&d) => {
                     let centre = |p: P3| {
                         let w = [p[0] - at[0], p[1] - at[1]];
-                        let l = w[0].hypot(w[1]).max(1e-12);
+                        let l = length(w[0], w[1]).max(1e-12);
                         [at[0] + w[0] / l * big, at[1] + w[1] / l * big, at[2]]
                     };
                     convex(&centre).then_some(Shaped::Rounding(r))
@@ -954,7 +954,7 @@ fn plain_edges(reading: &Reading) -> Vec<Edge> {
             continue;
         }
         let h = [n[0], n[1]];
-        let hl = h[0].hypot(h[1]);
+        let hl = length(h[0], h[1]);
         if hl < 1e-12 {
             continue;
         }
@@ -1181,7 +1181,7 @@ fn ends_as_an_edge(reading: &Reading, triangles: &[(Triangle, P3, f64)], top: f6
     let (mut feet, mut tops) = (Vec::new(), Vec::new());
     for (t, n, _) in triangles {
         let h = [n[0], n[1]];
-        let l = h[0].hypot(h[1]);
+        let l = length(h[0], h[1]);
         // The middles of the triangle's sides along its foot or its top,
         // a hair into the triangle: a corner of it may be a corner of the
         // part, where a point beside it is beside another face, and a side
@@ -1190,7 +1190,7 @@ fn ends_as_an_edge(reading: &Reading, triangles: &[(Triangle, P3, f64)], top: f6
             let (a, b, o) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
             let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
             let toward = [o[0] - m[0], o[1] - m[1]];
-            let pull = 0.001 / toward[0].hypot(toward[1]).max(0.001);
+            let pull = 0.001 / length(toward[0], toward[1]).max(0.001);
             let p = [m[0] + toward[0] * pull, m[1] + toward[1] * pull, m[2]];
             if a[2].max(b[2]) <= floor + SAME && l > 0.1 {
                 feet.push((p, [h[0] / l, h[1] / l]));
@@ -1205,7 +1205,7 @@ fn ends_as_an_edge(reading: &Reading, triangles: &[(Triangle, P3, f64)], top: f6
         for p in t.iter().filter(|p| p[2] >= top - SAME) {
             if t.iter().filter(|q| q[2] >= top - SAME).count() == 1 {
                 let toward = [c[0] - p[0], c[1] - p[1]];
-                let pull = 0.001 / toward[0].hypot(toward[1]).max(0.001);
+                let pull = 0.001 / length(toward[0], toward[1]).max(0.001);
                 tops.push(([p[0] + toward[0] * pull, p[1] + toward[1] * pull, p[2]], None));
             }
         }
@@ -1250,7 +1250,7 @@ fn side_of(band: &Region, triangles: &[(Triangle, P3, f64)], width: f64) -> Opti
     let within = |c: Point| c[0] >= low[0] && c[0] <= high[0] && c[1] >= low[1] && c[1] <= high[1];
     for (t, n, _) in triangles {
         let h = [n[0], n[1]];
-        let l = h[0].hypot(h[1]);
+        let l = length(h[0], h[1]);
         if l < 0.1 {
             continue;
         }
@@ -1410,7 +1410,7 @@ fn unslit(region: &Region) -> Option<Region> {
             let back = (0..n).find(|&i| {
                 let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
                 let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
-                let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+                let (lu, lv) = (length(u[0], u[1]), length(v[0], v[1]));
                 // A point on its neighbour, or one the ring turns back at.
                 lu <= SLIT || lv <= SLIT || ((u[0] * v[1] - u[1] * v[0]).abs() <= SLIT * lu.max(lv) && u[0] * v[0] + u[1] * v[1] < 0.0)
             });
@@ -1563,7 +1563,7 @@ fn along_part(
         .collect();
     let (mut out, mut all) = (0usize, 0usize);
     for (t, n, _) in &mine {
-        let l = n[0].hypot(n[1]);
+        let l = length(n[0], n[1]);
         if l < 0.1 {
             continue;
         }
@@ -1764,7 +1764,7 @@ impl Stretch {
             }
             let to = point_along(points, at + chord);
             let along = [to[0] - from[0], to[1] - from[1]];
-            let l = along[0].hypot(along[1]);
+            let l = length(along[0], along[1]);
             (l > 0.0).then(|| (end, [along[0] / l, along[1] / l]))
         };
         let back: Vec<Point> = self.points.iter().rev().copied().collect();

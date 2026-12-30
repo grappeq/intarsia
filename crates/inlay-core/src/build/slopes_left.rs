@@ -12,6 +12,7 @@
 //! pocket does. In a corner sharper than that it leaves more, which is told
 //! of as left in the face's sharp corners.
 
+use crate::geom::length;
 use super::*;
 
 /// A sloped or curved face a pocket down to the part is held to, as what is
@@ -270,7 +271,7 @@ fn sharp_corners(area: &[Region], r: f64) -> Vec<Region> {
             let wound = crate::geom::ring_area(ring).signum();
             let inside = if k == 0 { wound } else { -wound };
             let far = |i: usize, step: usize| -> Option<Point> {
-                (1..n).map(|m| ring[(i + m * step) % n]).find(|q| (q[0] - ring[i][0]).hypot(q[1] - ring[i][1]) > SPARE)
+                (1..n).map(|m| ring[(i + m * step) % n]).find(|q| length(q[0] - ring[i][0], q[1] - ring[i][1]) > SPARE)
             };
             for i in 0..n {
                 let v = ring[i];
@@ -306,7 +307,7 @@ fn sharp_corners(area: &[Region], r: f64) -> Vec<Region> {
 
 /// `v` of length 1.
 fn unit(v: Point) -> Point {
-    let l = v[0].hypot(v[1]);
+    let l = length(v[0], v[1]);
     [v[0] / l, v[1] / l]
 }
 

@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 use crate::axis::Angle;
+use crate::geom::length;
 
 /// What brings a direction up, as [`brought_up`] finds it. The angle of one
 /// that no turn brings straight up has a name of its own, so that it is not
@@ -55,7 +56,7 @@ pub fn brought_up(at: Angle, d: [f64; 3]) -> Result<BroughtUp, String> {
         return Err("A direction has a length, and is three numbers: none is given.".into());
     }
     let [x, y, z] = d.map(|v| v / most);
-    let degrees_off = (x.abs().atan2(y.hypot(z)).to_degrees() * 1000.0).round() / 1000.0;
+    let degrees_off = (x.abs().atan2(length(y, z)).to_degrees() * 1000.0).round() / 1000.0;
     if degrees_off >= 90.0 {
         return Err(ALONG_THE_BAR.into());
     }

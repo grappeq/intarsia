@@ -28,7 +28,7 @@ use super::{lyings, Lying};
 use crate::axis::{over_the_edges, widest};
 use crate::build::Built;
 use crate::geom::boolean::intersection;
-use crate::geom::{point_segment_distance, Point, Region};
+use crate::geom::{length, point_segment_distance, Point, Region};
 use crate::project::{DesignRegion, PlacedModel, Project};
 use crate::tools::Tool;
 
@@ -150,7 +150,7 @@ fn goes_into(file: &Built, piece: Piece, page: Page, but: &[Region], by: &mut Op
             return false;
         }
         // One that goes straight down or level is as low as its end all along.
-        let level = (from[2] - to[2]).abs() < 1e-9 || (from[0] - to[0]).hypot(from[1] - to[1]) < 1e-9;
+        let level = (from[2] - to[2]).abs() < 1e-9 || length(from[0] - to[0], from[1] - to[1]) < 1e-9;
         let parts = if level { 1 } else { (s.length() / APART).ceil().max(1.0) as usize };
         let at = |k: usize| [0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * k as f64 / parts as f64);
         (0..parts).any(|k| {

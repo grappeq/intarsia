@@ -7,6 +7,7 @@ use super::round::turning;
 use super::taken::{Pose, Stands};
 use super::super::super::num;
 use crate::around::{Around, Stroke};
+use crate::geom::length;
 use crate::lathe::faces::Sweep;
 use crate::project::Project;
 use crate::sim::ToolProfile;
@@ -115,7 +116,7 @@ impl Standing {
     /// How much stood over a place of the part on the way out from the axis before any cut, less
     /// than nothing where the bar did not go so far out.
     pub(super) fn was_over(&self, [_, y, z]: P3) -> f64 {
-        self.shape.roof_over(y.atan2(z).to_degrees(), 0.0, 0.0) - y.hypot(z)
+        self.shape.roof_over(y.atan2(z).to_degrees(), 0.0, 0.0) - length(y, z)
     }
 
     /// A height clear of all of it.

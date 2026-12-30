@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
+use crate::geom::length;
 use crate::model::Triangle;
 
 /// How straight along the bar a face lies, mm: its corners seen along the bar
@@ -48,11 +49,11 @@ pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64
     // The largest: of all with as much of the turn as counts.
     let of = |at: [f64; 2]| pairs.iter().filter(move |(middle, ..)| near(*middle, at, NEAR));
     let whole = pairs.iter().filter(|(at, radius, _)| of(*at).filter(|(_, r, _)| (r - radius).abs() < NEAR).map(|(.., turn)| turn).sum::<f64>() >= SHARE * TAU);
-    whole.reduce(|most, one| if one.1 > most.1 + NEAR { one } else { most }).map(|([y, z], ..)| y.hypot(*z))
+    whole.reduce(|most, one| if one.1 > most.1 + NEAR { one } else { most }).map(|([y, z], ..)| length(*y, *z))
 }
 
 fn near(a: [f64; 2], b: [f64; 2], within: f64) -> bool {
-    (a[0] - b[0]).hypot(a[1] - b[1]) < within
+    length(a[0] - b[0], a[1] - b[1]) < within
 }
 
 /// A triangle that lies along the bar as it is seen from the bar's end: a line,
@@ -64,7 +65,7 @@ fn face(t: &Triangle, from: f64, to: f64) -> Option<[[f64; 2]; 2]> {
         return None;
     }
     let seen = t.map(|p| [p[1], p[2]]);
-    let far = |i: usize, j: usize| (seen[i][0] - seen[j][0]).hypot(seen[i][1] - seen[j][1]);
+    let far = |i: usize, j: usize| length(seen[i][0] - seen[j][0], seen[i][1] - seen[j][1]);
     let (i, j) = [(0, 1), (1, 2), (2, 0)].into_iter().reduce(|a, b| if far(b.0, b.1) > far(a.0, a.1) { b } else { a })?;
     let (long, k) = (far(i, j), 3 - i - j);
     if long < ONE {
@@ -102,6 +103,6 @@ fn middle(p: [f64; 2], s: [f64; 2], q: [f64; 2]) -> Option<([f64; 2], f64, f64)>
     // Where the lines square to both in their middles meet.
     let share = ((b[0] + a[0]) * b[0] + (b[1] + a[1]) * b[1]) / (2.0 * cross);
     let at = [p[0] + a[0] / 2.0 - a[1] * share, p[1] + a[1] / 2.0 + a[0] * share];
-    let radius = (at[0] - s[0]).hypot(at[1] - s[1]);
+    let radius = length(at[0] - s[0], at[1] - s[1]);
     Some((at, radius, bend))
 }

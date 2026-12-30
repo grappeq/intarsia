@@ -8,6 +8,7 @@
 
 use super::walk::{Rectangle, Section};
 use crate::axis::BarShape;
+use crate::geom::length;
 use crate::project::Project;
 
 /// The section of a bar, its middle on the axis. Sizes in mm.
@@ -42,7 +43,7 @@ impl Shape {
     /// round one.
     pub fn swept(&self) -> f64 {
         match *self {
-            Shape::Rectangular { deep, thick } => deep.hypot(thick),
+            Shape::Rectangular { deep, thick } => length(deep, thick),
             Shape::Round { diameter } => diameter,
         }
     }

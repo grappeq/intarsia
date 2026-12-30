@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
 use crate::finish::less;
+use crate::geom::length;
 use crate::holes::{cross, dot, norm};
 use crate::lathe::Outline;
 use crate::model::Triangle;
@@ -117,7 +118,7 @@ impl Skin<'_> {
         // the land over it.
         let seen = |([px, y, z, under], _): (Deep, bool)| {
             let (beside, out) = (z * cos - y * sin, y * cos + z * sin);
-            let land = out * (1.0 + under / y.hypot(z));
+            let land = out * (1.0 + under / length(y, z));
             if round { [px - x, beside, out, land] } else { [beside, px, out, land] }
         };
         let mut across: Vec<[f64; 4]> = Vec::new();
@@ -137,13 +138,13 @@ impl Skin<'_> {
     /// what goes on along the bar past the piece, or deeper than it, as a hole does.
     pub fn walls(&self, piece: &Piece) -> Vec<usize> {
         let (from, to) = self.along(piece);
-        let floor = piece.triangles.iter().flat_map(|(t, _)| self.triangles[*t]).map(|p| p[1].hypot(p[2])).fold(f64::MAX, f64::min);
+        let floor = piece.triangles.iter().flat_map(|(t, _)| self.triangles[*t]).map(|p| length(p[1], p[2])).fold(f64::MAX, f64::min);
         let is_wall = |t: usize| {
             let corners = &self.triangles[t];
             let across = corners.iter().all(|p| (p[0] - corners[0][0]).abs() < HAIR);
             let [before, after] = [-HAIR, HAIR].map(|by| self.outline.at(corners[0][0] + by));
             !looks_out(corners) && !(across && (after - before).abs() >= UNDER)
-                && corners.iter().all(|p| p[0] > from - HAIR && p[0] < to + HAIR && p[1].hypot(p[2]) > floor - HAIR)
+                && corners.iter().all(|p| p[0] > from - HAIR && p[0] < to + HAIR && length(p[1], p[2]) > floor - HAIR)
         };
         let past = |t: usize| [0, 1, 2].map(|k| self.joined[3 * t + k]);
         let mut open: Vec<usize> = piece.triangles.iter().flat_map(|(t, _)| past(*t)).filter(|side| self.climbs(*side)).map(|side| side / 3).collect();
@@ -175,7 +176,7 @@ impl Skin<'_> {
         let mut sides: Vec<Option<[RimPoint; 2]>> = Vec::new();
         let mut single = HashMap::new();
         for (t, angles) in triangles {
-            let ring: Vec<RimPoint> = self.cut_off(*t).into_iter().map(|([x, y, z, _], open)| ([x, angle([x, y, z], angles[0]), y.hypot(z)], open)).collect();
+            let ring: Vec<RimPoint> = self.cut_off(*t).into_iter().map(|([x, y, z, _], open)| ([x, angle([x, y, z], angles[0]), length(y, z)], open)).collect();
             for (i, from) in ring.iter().enumerate() {
                 let to = ring[(i + 1) % ring.len()];
                 if let Some(other) = single.remove(&[key(to.0), key(from.0)]) {
@@ -277,7 +278,7 @@ fn under_the_land(t: &Triangle, outline: &Outline) -> Option<[f64; 3]> {
         } else {
             before
         };
-        land - p[1].hypot(p[2])
+        land - length(p[1], p[2])
     });
     under.iter().any(|depth| *depth > UNDER).then_some(under)
 }

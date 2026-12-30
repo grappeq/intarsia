@@ -30,6 +30,7 @@
 
 use super::sectors::{Seen, Span};
 use super::{turn, Bar, Section, Turned, View};
+use crate::geom::length;
 use crate::sim::THROUGH;
 
 /// How far under a surface material begins, mm.
@@ -202,7 +203,7 @@ impl<'a, S: Section> Rules<'a, S> {
             }
             if self.asks.len() == asks + self.views.len() {
                 self.own.push((p[1] - self.high + NEAR) as f32);
-                self.round_asks.extend(self.round.map(|round| (round.row_at(p), (p[0].hypot(p[1]) + NEAR) as f32)));
+                self.round_asks.extend(self.round.map(|round| (round.row_at(p), (length(p[0], p[1]) + NEAR) as f32)));
             } else {
                 self.asks.truncate(asks);
             }

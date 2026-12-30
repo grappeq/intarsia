@@ -33,6 +33,7 @@ use super::part_off::SLOT;
 use super::turning_tasks::{part_of, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::gcode::Segment;
+use crate::geom::length;
 use crate::parts::Parts;
 use crate::project::{Project, Task};
 
@@ -245,7 +246,7 @@ fn nearest([a, b]: [[f64; 3]; 2], over: [f64; 2], wide: f64) -> Option<f64> {
         let [x, y, z] = at(t);
         let beside = (over[0] - x).max(x - over[1]).max(0.0);
         let half = (wide * wide - beside * beside).max(0.0).sqrt();
-        (y.abs() - half).max(0.0).hypot(z.max(0.0))
+        length((y.abs() - half).max(0.0), z.max(0.0))
     };
     // It bows down between the ends of the way at the most: its lowest is closed in on.
     let least = near(from).min(near(to));

@@ -21,6 +21,7 @@
 //!   either ([`Under`]).
 
 use crate::axis::{against_material, module_of, Angle, InFile};
+use crate::geom::length;
 use crate::project::{Project, Setup};
 use crate::toolpath::{Move, PathBuilder, P3};
 use crate::tools::{CuttingSettings, Tool};
@@ -110,13 +111,13 @@ impl Under {
         // With the tip under the axis the material goes round below that too.
         places.extend([[front, -round(front)], [back, -round(back)]]);
         places.extend([-round(low), round(low)].map(|y| [y.clamp(front, back), low]));
-        let own = across.hypot(up);
+        let own = length(across, up);
         if own > 0.0 {
             let out = furthest * turned.signum() / own;
             places.push([-up * out, across * out]);
         }
-        let there = places.into_iter().filter(|[y, z]| (front..=back).contains(y) && *z >= low && y.hypot(*z) <= furthest + 1e-9);
-        there.map(|[y, z]| along.hypot(across + turned * z).hypot(up - turned * y)).fold(0.0, f64::max)
+        let there = places.into_iter().filter(|[y, z]| (front..=back).contains(y) && *z >= low && length(*y, *z) <= furthest + 1e-9);
+        there.map(|[y, z]| length(length(along, across + turned * z), up - turned * y)).fold(0.0, f64::max)
     }
 }
 
@@ -183,7 +184,7 @@ impl TurnedPath {
     /// never faster down than its plunge.
     pub(super) fn cut(&mut self, x: f64, height: f64) {
         let to = [thousandth(x), thousandth_up(height)];
-        let (way, down) = ((to[0] - self.at[0]).hypot(to[1] - self.at[1]), self.at[1] - to[1]);
+        let (way, down) = (length(to[0] - self.at[0], to[1] - self.at[1]), self.at[1] - to[1]);
         let mill = self.mill();
         let feed = if down > 0.0 { mill.feed.min(mill.plunge * way / down) } else { mill.feed };
         self.path.feed_to(self.place(to), feed);
@@ -233,7 +234,7 @@ impl TurnedPath {
     pub(super) fn straight(&mut self, x: f64, height: f64) {
         let to = [thousandth(x), thousandth_up(height)];
         let feed = if to[1] < self.at[1] { self.mill().plunge } else { self.mill().feed };
-        let minutes = (to[0] - self.at[0]).hypot(to[1] - self.at[1]) / feed;
+        let minutes = length(to[0] - self.at[0], to[1] - self.at[1]) / feed;
         self.count(to, minutes);
         self.path.feed_to(self.place(to), feed);
         self.at = to;
@@ -288,7 +289,7 @@ impl TurnedPath {
         let round = furthest.unwrap_or(to[1].max(self.at[1])).max(1e-3) * std::f64::consts::TAU;
         let rate = self.rate.min(feed / round * 360.0);
         let down = (self.at[1] - to[1]).max(0.0);
-        let way = (to[0] - self.at[0]).hypot(to[1] - self.at[1]).hypot(beside - self.beside);
+        let way = length(length(to[0] - self.at[0], to[1] - self.at[1]), beside - self.beside);
         let minutes = (degrees / rate).max(down / plunge).max(way / feed).max(least);
         if minutes <= 0.0 {
             return;

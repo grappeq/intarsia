@@ -16,6 +16,7 @@ use super::look::{turned_by, Piece};
 use super::reached::{places, OFF, STAYS};
 use super::tip::{Stand, Tip};
 use super::{Face, Turned};
+use crate::geom::length;
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -357,8 +358,8 @@ impl Cut {
         let (first, last) = (*first, *last);
         let by = |by: f64| {
             let x = (at[0] + by).clamp(first, last);
-            let beside = (aside.hypot(x - at[0]) - self.radius).max(0.0);
-            lowest_at(&self.way, x).map_or(f64::INFINITY, |height| beside.hypot((height - at[2]).max(0.0)))
+            let beside = (length(aside, x - at[0]) - self.radius).max(0.0);
+            lowest_at(&self.way, x).map_or(f64::INFINITY, |height| length(beside, (height - at[2]).max(0.0)))
         };
         let least = [0.0, half, -half, half + OFF, -half - OFF, half / 2.0, -half / 2.0].into_iter().map(by).fold(f64::INFINITY, f64::min);
         if least <= OFF {

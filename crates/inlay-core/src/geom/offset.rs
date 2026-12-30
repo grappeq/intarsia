@@ -8,7 +8,7 @@ use i_overlay::mesh::float::stroke::offset::StrokeOffset;
 use i_overlay::mesh::float::style::{LineCap, LineJoin, OutlineStyle, StrokeStyle};
 
 use super::boolean::union;
-use super::{ring_area, Point, Region, Ring};
+use super::{length, ring_area, Point, Region, Ring};
 
 /// Largest allowed gap between a true arc and the polyline that replaces it, in mm.
 pub const ARC_TOLERANCE: f64 = 0.005;
@@ -133,7 +133,7 @@ const SAME_POINT: f64 = 1e-6;
 /// long. A point the ring goes on through, or turns at by any angle that
 /// leaves room between its legs, stays, and so does every other ring.
 pub(crate) fn without_spikes(mut ring: Ring) -> Ring {
-    let far = |p: Point, q: Point| (p[0] - q[0]).hypot(p[1] - q[1]) > SAME_POINT;
+    let far = |p: Point, q: Point| length(p[0] - q[0], p[1] - q[1]) > SAME_POINT;
     loop {
         let n = ring.len();
         if n < 3 {
@@ -155,7 +155,7 @@ pub(crate) fn without_spikes(mut ring: Ring) -> Ring {
             }
             let b = ring[(i + tip) % n];
             let (to_a, to_b) = ([a[0] - v[0], a[1] - v[1]], [b[0] - v[0], b[1] - v[1]]);
-            let (la, lb) = (to_a[0].hypot(to_a[1]), to_b[0].hypot(to_b[1]));
+            let (la, lb) = (length(to_a[0], to_a[1]), length(to_b[0], to_b[1]));
             if la < SPIKE_LEG || lb < SPIKE_LEG {
                 return None;
             }

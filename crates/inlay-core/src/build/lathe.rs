@@ -30,6 +30,7 @@ use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, parted_below, up, Lathe, OnTheAxis, SAME_PLACE};
 use super::{num, Built, Means};
 use crate::axis::{far_end_held, too_near_an_end};
+use crate::geom::length;
 use crate::lathe::{beside_the_axis, round_along, FlatMill, Outline};
 use crate::model::Triangle;
 use crate::parts::Parts;
@@ -247,7 +248,7 @@ pub(super) fn out_of_the_bar(project: &Project, placed: &PlacedModel, triangles:
     let [long, ..] = crate::views::size_of(project);
     let past = |[x, y, z]: [f64; 3]| {
         let across = match bar {
-            Shape::Round { diameter } => y.hypot(z) - diameter / 2.0,
+            Shape::Round { diameter } => length(y, z) - diameter / 2.0,
             Shape::Rectangular { deep, thick } => (y.abs() - deep / 2.0).max(z.abs() - thick / 2.0),
         };
         across.max(-x).max(x - long)

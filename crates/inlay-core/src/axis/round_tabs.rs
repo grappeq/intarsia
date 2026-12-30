@@ -14,7 +14,7 @@
 //! more than the tab holds. One that the bar does not reach at some place on
 //! the way across joins nothing, and holds nothing down.
 
-use crate::geom::Point;
+use crate::geom::{length, Point};
 use crate::project::Project;
 use crate::sim::THROUGH;
 use crate::views::Shape;
@@ -109,7 +109,7 @@ fn beside(line: &[Point], off: f64) -> Vec<Point> {
         .map(|i| {
             let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let long = dx.hypot(dy);
+            let long = length(dx, dy);
             let [x, y] = line[i];
             if long > 0.0 { [x - off * dy / long, y + off * dx / long] } else { [x, y] }
         })
@@ -124,7 +124,7 @@ pub(super) fn mean(line: &[Point], there: impl Fn(f64) -> f64) -> f64 {
     let (mut long, mut sum) = (0.0, 0.0);
     for w in line.windows(2) {
         let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-        let length = dx.hypot(dy);
+        let length = length(dx, dy);
         let n = (length / STRETCH).ceil().max(1.0);
         let mut last = there(w[0][1]);
         for k in 1..=n as usize {

@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 
 use super::refused::SAME;
 use super::{module_of, MachineAxis, Module};
+use crate::geom::length;
 use crate::project::Project;
 use crate::views::Shape;
 
@@ -250,7 +251,7 @@ impl Set {
             (1, Some(long - jaws.steps[before].out))
         };
         for (stretch, flat) in stretches.iter_mut().zip(flat).take(count) {
-            stretch.radius = flat.hypot(jaws.thick / 2.0);
+            stretch.radius = length(flat, jaws.thick / 2.0);
         }
         let readings = Readings { at: flat.map(|flat| 2.0 * flat), count };
         Some(Set { stretches, count, readings, most_in })

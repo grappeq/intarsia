@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::finish::path::off_line;
-use crate::geom::Point;
+use crate::geom::{length, Point};
 use crate::toolpath::P3;
 
 /// The stretches of a path, by where they are.
@@ -135,7 +135,7 @@ fn off_tool(point: P3, radius: f64, a: P3, b: P3) -> f64 {
         let t = t.clamp(0.0, 1.0);
         let off = [0, 1, 2].map(|i| w[i] - t * e[i]);
         // Above the ball's middle only how far it is to the side counts.
-        off[0].hypot(off[1]).hypot(off[2].min(0.0))
+        length(length(off[0], off[1]), off[2].min(0.0))
     };
     // It falls and then rises along the way: its least is where the ball is
     // nearest, where the axis is, or where the middle is as high as the point.

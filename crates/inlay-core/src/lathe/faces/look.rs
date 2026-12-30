@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use super::picked::{area, winding};
 use super::Turned;
+use crate::geom::length;
 use crate::holes::{norm, Solid};
 use crate::model::Triangle;
 use crate::toolpath::P3;
@@ -136,13 +137,13 @@ fn piece(triangle: &Triangle) -> Option<Piece> {
     let long = (0..3).map(|k| norm([0, 1, 2].map(|i| triangle[(k + 1) % 3][i] - triangle[k][i]))).fold(0.0, f64::max);
     let furthest = triangle.iter().flatten().fold(1.0, |most: f64, v| most.max(v.abs()));
     // How far the corner opposite its longest edge may be off, over how far that is.
-    let off = (furthest * SAID / (2.0 * area / long) / out[1].hypot(out[2]).max(LEANS)).to_degrees();
+    let off = (furthest * SAID / (2.0 * area / long) / length(out[1], out[2]).max(LEANS)).to_degrees();
     Some(Piece { triangle: *triangle, out, area, angle: angle_of(out), sure: off <= SURE })
 }
 
 /// The angle a normal is up at; None where it looks along the bar.
 fn angle_of(out: P3) -> Option<f64> {
-    (out[1].hypot(out[2]) >= LEANS).then(|| within_a_turn(out[1].atan2(out[2]).to_degrees()))
+    (length(out[1], out[2]) >= LEANS).then(|| within_a_turn(out[1].atan2(out[2]).to_degrees()))
 }
 
 /// An angle from 0 up to 360.

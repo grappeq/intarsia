@@ -88,8 +88,19 @@ pub fn ring_area(ring: &[Point]) -> f64 {
     twice / 2.0
 }
 
+/// The length of the vector `x`, `y`: `sqrt(x² + y²)`. In place of
+/// `f64::hypot`, which a page runs in software, with a fused multiply-add
+/// that WebAssembly has no instruction for, and so many times slower. The two
+/// differ by the last digits a `f64` holds at most; along an axis they are
+/// the same, and 0 for no length. What `hypot` is careful of beside that,
+/// lengths past 1e150 or under 1e-150, no drawing holds.
+#[inline]
+pub fn length(x: f64, y: f64) -> f64 {
+    (x * x + y * y).sqrt()
+}
+
 pub fn distance(a: Point, b: Point) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+    length(a[0] - b[0], a[1] - b[1])
 }
 
 pub fn point_segment_distance(p: Point, a: Point, b: Point) -> f64 {
@@ -340,6 +351,43 @@ mod tests {
             vec![rect_cw(4.0, 4.0, 6.0, 6.0)],
         );
         assert!((region.area() - 96.0).abs() < 1e-9);
+    }
+
+    /// If this fails, a page and the core's own tests work out other lengths.
+    #[test]
+    fn a_length_is_what_hypot_gives_to_the_last_digits() {
+        // Each figure from a thousandth of a micrometre to a kilometre, in
+        // every direction, with ones and tenths that no binary number holds.
+        let sizes: Vec<f64> = (-6..=6).flat_map(|n| [1.0, 0.3, 0.7123].map(|m| m * 10f64.powi(n))).collect();
+        for &size in &sizes {
+            for k in 0..720 {
+                let (y, x) = (k as f64 / 720.0 * std::f64::consts::TAU).sin_cos();
+                for (x, y) in [(size * x, size * y), (size * x, y), (x, size * y)] {
+                    let (ours, theirs) = (length(x, y), x.hypot(y));
+                    // Two roundings of ours and one of theirs, half a digit
+                    // each, and as much again for a hypot that is not exact.
+                    assert!((ours - theirs).abs() <= 2.0 * f64::EPSILON * theirs, "{x}, {y}: {ours} and {theirs}");
+                    assert_eq!(ours, length(-y, x), "{x}, {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_length_along_an_axis_is_exact_and_none_is_0() {
+        assert_eq!(length(0.0, 0.0), 0.0);
+        assert_eq!(length(-0.0, 0.0), 0.0);
+        assert_eq!(distance([12.3, 4.56], [12.3, 4.56]), 0.0);
+        for n in -9..=9 {
+            for v in [1.0, 0.1, 0.3, 3.175].map(|m| m * 10f64.powi(n)) {
+                assert_eq!([length(v, 0.0), length(-v, 0.0), length(0.0, v), length(0.0, -v)], [v; 4]);
+            }
+        }
+        for k in [1.0, 0.5, 0.125, 7.0, 1000.0] {
+            assert_eq!(length(3.0 * k, 4.0 * k), 5.0 * k);
+            assert_eq!(length(-20.0 * k, 21.0 * k), 29.0 * k);
+        }
+        assert_eq!(length(f64::INFINITY, 1.0), f64::INFINITY);
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! radius, and with room beside the wall.
 
 use crate::finish::surface::{facing, Surface};
+use crate::geom::length;
 use crate::model::{upright, Triangle};
 use crate::toolpath::P3;
 
@@ -22,7 +23,7 @@ pub fn walls<'a>(surface: &Surface<'a>) -> Vec<(&'a Triangle, P3)> {
         return Vec::new();
     }
     let level = |n: P3| {
-        let long = n[0].hypot(n[1]);
+        let long = length(n[0], n[1]);
         (long > 0.0).then(|| [n[0] / long, n[1] / long, 0.0])
     };
     surface.asked.part.iter().filter(|t| upright(t)).filter_map(|t| Some((t, level(facing(t)?)?))).collect()

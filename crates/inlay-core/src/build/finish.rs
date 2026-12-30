@@ -15,6 +15,7 @@ use crate::finish::left::{Left, Why};
 use crate::finish::passes::{self, lay, Asked, Kind, Pass, Refused, Way};
 use crate::finish::pick;
 use crate::finish_step::{Along, Finish};
+use crate::geom::length;
 use crate::model::{Model, Triangle};
 use crate::toolpath::P3;
 
@@ -205,7 +206,7 @@ fn going(from: P3, to: P3, feed: f64, plunge: f64) -> f64 {
     if down <= 0.0 {
         return feed;
     }
-    let long = distance([from[0], from[1]], [to[0], to[1]]).hypot(down);
+    let long = length(distance([from[0], from[1]], [to[0], to[1]]), down);
     feed.min((plunge * long / down).floor().max(plunge))
 }
 

@@ -31,6 +31,7 @@ use super::cubes::{axis_of, page_lie};
 use super::walk::Section;
 use super::Aside;
 use crate::against::Grid;
+use crate::geom::length;
 use crate::project::Project;
 use crate::sheet::Block;
 use crate::timeline::Workpiece;
@@ -119,7 +120,7 @@ impl Round {
         rows.map(|k| {
             let beside = nearest(block, axis, k);
             let layer = |m: usize| if from { m } else { lying.layers - 1 - m };
-            let first = (0..lying.layers).find(|&m| beside.hypot(nearest(block, up, layer(m))) < self.diameter / 2.0);
+            let first = (0..lying.layers).find(|&m| length(beside, nearest(block, up, layer(m))) < self.diameter / 2.0);
             lying.face(block.cell, first.unwrap_or(lying.layers)) as f32
         })
         .collect()

@@ -10,6 +10,7 @@
 
 use crate::finish::kernel::Kernel;
 use crate::finish::path::less;
+use crate::geom::length;
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -38,7 +39,7 @@ pub fn into(kernel: &Kernel, radius: f64, from: P3, to: P3, least: f64, mut each
     if deep(from, to).is_none() {
         return;
     }
-    let across = (to[0] - from[0]).hypot(to[1] - from[1]);
+    let across = length(to[0] - from[0], to[1] - from[1]);
     let on = |t: f64| [0, 1, 2].map(|i| from[i] + t * (to[i] - from[i]));
     let count = ((across + (to[2] - from[2]).abs()) / STRETCH).ceil().max(1.0) as usize;
     for k in 0..count {

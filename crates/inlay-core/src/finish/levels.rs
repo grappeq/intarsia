@@ -11,7 +11,7 @@ use crate::finish::grid::{Grid, Region};
 use crate::finish::passes::{Along, Refused, MOST_PLACES};
 use crate::finish::path::{between, slack};
 use crate::finish::surface::{Place, Surface};
-use crate::geom::{distance, Point};
+use crate::geom::{distance, length, Point};
 use crate::toolpath::P3;
 
 /// How far inside a region's lowest and highest place its passes keep, mm.
@@ -364,7 +364,7 @@ impl Level<'_> {
         // A curve that turns evenly lies this far off the stretch at most.
         let bend = [a.out, b.out].map(|out| {
             let along = out[0] * (b.at[0] - a.at[0]) + out[1] * (b.at[1] - a.at[1]);
-            along.abs() / out[0].hypot(out[1])
+            along.abs() / length(out[0], out[1])
         });
         let straight = bend[0].max(bend[1]) / 4.0 <= close;
         if deep > 0 && long > 1e-3 && !straight {

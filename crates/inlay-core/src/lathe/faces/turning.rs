@@ -10,6 +10,7 @@
 //! The places asked are at most 0.05 mm apart, so a fin of the part thinner than that can stand
 //! unseen between two of them under a sharp V.
 
+use crate::geom::length;
 use super::cutter::Cutter;
 use super::tip::Tip;
 
@@ -45,12 +46,12 @@ impl Tip {
     /// hair beside an upright step. One for each stretch in which something of the part is
     /// under the mill or its shank: where there is none, nothing is.
     pub fn heights_along(&self, cutter: &Cutter, way: &[[f64; 2]]) -> Vec<Turning> {
-        let reach = self.boxes.first().map_or(0.0, |all| all.low[1].abs().max(all.high[1].abs()).hypot(all.low[2].abs().max(all.high[2].abs())));
+        let reach = self.boxes.first().map_or(0.0, |all| length(all.low[1].abs().max(all.high[1].abs()), all.low[2].abs().max(all.high[2].abs())));
         let longest = LONGEST.min(cutter.profile.radius * SHARE).max(SHORTEST);
         let mut walk = Walk { tip: self, cutter, out: Vec::new(), on: false };
         for leg in way.windows(2) {
             let [a, b] = [leg[0], leg[1]];
-            let long = (b[0] - a[0]).hypot((b[1] - a[1]).to_radians() * reach);
+            let long = length(b[0] - a[0], (b[1] - a[1]).to_radians() * reach);
             let pieces = (long / longest).ceil();
             let mut from = walk.ask(a);
             for i in 1..=pieces as usize {

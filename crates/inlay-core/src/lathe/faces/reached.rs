@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use super::look::{Face, Piece};
 use super::tip::{Stand, Tip};
 use super::Turned;
+use crate::geom::length;
 use crate::model::Triangle;
 use crate::toolpath::P3;
 
@@ -117,9 +118,9 @@ impl Search<'_> {
         if !(self.along[0] <= middle[0] && middle[0] <= self.along[1]) {
             return f64::INFINITY;
         }
-        let beside = ((p[0] - middle[0]).hypot(p[1] - middle[1]) - self.radius).max(0.0);
+        let beside = (length(p[0] - middle[0], p[1] - middle[1]) - self.radius).max(0.0);
         let height = self.tip.height(angle, Stand::at(middle[0], middle[1], self.radius));
-        beside.hypot(height.map_or(0.0, |height| (height - p[2]).max(0.0)))
+        length(beside, height.map_or(0.0, |height| (height - p[2]).max(0.0)))
     }
 
     /// What stays at a place, `p` with the bar turned to `angle`, of a mill with its middle
@@ -129,12 +130,12 @@ impl Search<'_> {
         if !(self.along[0] <= middle[0] && middle[0] <= self.along[1]) {
             return f64::INFINITY;
         }
-        let beside = ((p[0] - middle[0]).hypot(p[1] - middle[1]) - self.radius).max(0.0);
+        let beside = (length(p[0] - middle[0], p[1] - middle[1]) - self.radius).max(0.0);
         if beside > enough {
             return beside;
         }
         let height = self.tip.height_up_to(angle, Stand::at(middle[0], middle[1], self.radius), p[2] + enough + 1e-9);
-        beside.hypot(height.map_or(0.0, |height| (height - p[2]).max(0.0)))
+        length(beside, height.map_or(0.0, |height| (height - p[2]).max(0.0)))
     }
 
     /// What stays at a place with the best way found to it, or nothing where one comes to it that
@@ -256,7 +257,7 @@ impl Search<'_> {
                     continue;
                 }
                 let off = [(by * b[1] - too * a[1]) / square, (too * a[0] - by * b[0]) / square];
-                if off[0].hypot(off[1]) <= self.radius + STAYS {
+                if length(off[0], off[1]) <= self.radius + STAYS {
                     out.push([at[0] + off[0], at[1] + off[1]]);
                 }
             }
@@ -301,7 +302,7 @@ fn stood(at: P3, way: [f64; 2], off: f64) -> [f64; 2] {
 
 /// Which way a direction goes seen from above; None of one straight up or down.
 fn level([x, y, _]: P3) -> Option<[f64; 2]> {
-    let long = x.hypot(y);
+    let long = length(x, y);
     (long > 1e-6).then(|| [x / long, y / long])
 }
 

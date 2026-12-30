@@ -1,6 +1,7 @@
 //! A flat mill standing over a bar that turns under it, and how low its tip may
 //! go over an outline.
 
+use crate::geom::length;
 use super::chain::{values, At};
 use super::groove;
 use super::outline::{corners, Outline};
@@ -51,7 +52,7 @@ impl FlatMill {
     /// middle, either way, over a whole turn with its tip `height` over the axis.
     /// None where the mill is not over the bar.
     pub fn leaves(&self, height: f64, along: f64) -> Option<f64> {
-        (along.abs() <= self.radius).then(|| height.max(0.0).hypot(self.gap(along)))
+        (along.abs() <= self.radius).then(|| length(height.max(0.0), self.gap(along)))
     }
 
     /// How far beside the axis the mill's rim stands at `along` from its middle: 0

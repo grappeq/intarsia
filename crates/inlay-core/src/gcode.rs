@@ -5,6 +5,7 @@
 //! interpreter therefore accepts exactly the dialect of [`crate::post::carvera`]
 //! and refuses anything else instead of guessing what it means.
 
+use crate::geom::length;
 use crate::toolpath::P3;
 
 mod back;
@@ -673,8 +674,8 @@ fn read(text: &str, origin: P3, travel: Option<f64>) -> Result<Interpreted, Gcod
             };
             let clockwise = code == 2;
             let centre = [x0 + i, y0 + j];
-            let r0 = i.hypot(j);
-            let r1 = (to[0] - centre[0]).hypot(to[1] - centre[1]);
+            let r0 = length(i, j);
+            let r1 = length(to[0] - centre[0], to[1] - centre[1]);
             if r0 < 1e-6 {
                 return Err(fail("arc with zero radius".into()));
             }

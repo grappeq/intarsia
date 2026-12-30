@@ -17,6 +17,7 @@ use super::super::turned_path::{thousandth_up, TurnedPath};
 use super::along::{Along, ONE};
 use super::at_once::Bar;
 use super::limits::Limits;
+use crate::geom::length;
 use crate::lathe::{FlatMill, Heights, Outline};
 use crate::tools::CuttingSettings;
 
@@ -121,7 +122,7 @@ impl Rough<'_> {
             // No way so short that the ridge is held: beside the axis it leaves one.
             advance.unwrap_or(self.mill.radius / 4.0).min(self.cutting.stepover)
         });
-        let turns = along.hypot(up) / way[0].min(way[1]);
+        let turns = length(along, up) / way[0].min(way[1]);
         turns.max(-up / self.cutting.stepdown)
     }
 }

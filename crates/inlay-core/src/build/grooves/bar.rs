@@ -11,6 +11,7 @@ use super::super::turning_tasks::OnTheAxis;
 use super::way::Place;
 use crate::around::{Around, Stroke};
 use crate::axis::InFile;
+use crate::geom::length;
 use crate::lathe::Outline;
 use crate::parts::Parts;
 use crate::project::Project;
@@ -93,7 +94,7 @@ fn on_the_stock(bar: &Around, corners: usize, profile: &ToolProfile, spare: f64,
             let half = (r * r - off * off).sqrt();
             let mut out = bar.at(*column, row).min(if sin.abs() * bar.sweeps() > half { half / sin.abs() } else { f64::INFINITY });
             // An underside is nowhere hollow, so that it rises to one highest place along a line.
-            let at = |out: f64| out * cos - profile.height((off.hypot(out * sin) - spare).clamp(0.0, profile.radius)).unwrap_or(0.0);
+            let at = |out: f64| out * cos - profile.height((length(*off, out * sin) - spare).clamp(0.0, profile.radius)).unwrap_or(0.0);
             let mut high = at(out);
             while out > TRIED && at(out - TRIED) > high {
                 out -= TRIED;

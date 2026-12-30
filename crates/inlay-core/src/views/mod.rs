@@ -86,6 +86,7 @@ use serde::Serialize;
 
 use crate::against::Window;
 use crate::gcode::Segment;
+use crate::geom::distance;
 use crate::project::Project;
 use crate::sheet::{cells_from, middle};
 use crate::sim::{self, HeightMap, ProblemKind, SimProblem, THROUGH};
@@ -793,7 +794,7 @@ fn off_the_move(s: &Segment, [x, y]: [f64; 2]) -> f64 {
     let (dx, dy) = (s.to[0] - s.from[0], s.to[1] - s.from[1]);
     let length = dx * dx + dy * dy;
     let t = if length > 0.0 { (((x - s.from[0]) * dx + (y - s.from[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-    (s.from[0] + t * dx - x).hypot(s.from[1] + t * dy - y)
+    distance([s.from[0] + t * dx, s.from[1] + t * dy], [x, y])
 }
 
 /// What is left between the sides over a rectangle of the stock.

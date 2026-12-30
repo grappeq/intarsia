@@ -18,6 +18,7 @@ use serde::Serialize;
 
 use super::Around;
 use crate::against::HAIR;
+use crate::geom::length;
 use crate::model::Triangle;
 
 /// Lines within this of the deepest, mm, are where it is deepest.
@@ -73,7 +74,7 @@ fn lay(triangle: &Triangle, like: &Around, out: &mut [f32]) {
             continue;
         };
         let (dy, dz) = (q[0] - p[0], q[1] - p[1]);
-        let furthest = p[0].hypot(p[1]).max(q[0].hypot(q[1]));
+        let furthest = length(p[0], p[1]).max(length(q[0], q[1]));
         let across = p[0] * dz - p[1] * dy;
         let step = 360.0 / rows as f64;
         let from = p[0].atan2(p[1]).to_degrees();

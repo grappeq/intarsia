@@ -39,6 +39,7 @@ use super::body::{Beside, Ray};
 use super::cutting::Gaps;
 use super::furthest::{Furthest, SIDE};
 use super::{out, Around, Body};
+use crate::geom::length;
 use crate::toolpath::P3;
 
 /// Fewer places than this are taken one by one.
@@ -174,7 +175,7 @@ impl<'a> Turning<'a> {
         let angles = places.iter().map(|(_, turned)| turned.rem_euclid(360.0).to_radians().sin_cos().into()).collect();
         let widest = (lowest / sweeps).acos().to_degrees() + 1e-4;
         let begins = evenly[1];
-        let edge = lowest.hypot((aside - (radius * radius - begins * begins).max(0.0).sqrt()).max(0.0)) - DIGITS;
+        let edge = length(lowest, (aside - (radius * radius - begins * begins).max(0.0).sqrt()).max(0.0)) - DIGITS;
         Some(Turning { body, places, angles, sweeps, y: first[1], turns, leans, climbs, lowest, widest, evenly, edge })
     }
 
@@ -285,7 +286,7 @@ impl<'a> Turning<'a> {
                 // The nearest the tool's middle comes to it.
                 let off = (middle - middle.clamp(along[0].min(along[1]), along[0].max(along[1]))).abs();
                 let side = (self.y.abs() - (radius * radius - off * off).max(0.0).sqrt()).max(0.0);
-                columns.push(Column { i, middle, stretches: begins..stretches.len(), reach: self.lowest.hypot(side) - DIGITS });
+                columns.push(Column { i, middle, stretches: begins..stretches.len(), reach: length(self.lowest, side) - DIGITS });
             }
         }
         (columns, stretches)

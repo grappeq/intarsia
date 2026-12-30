@@ -4,6 +4,7 @@
 
 use super::super::num;
 use super::way::{up, Course, Place};
+use crate::geom::length;
 use crate::sim::ToolProfile;
 
 /// What stays by no more than this and the ridge is not said, mm: grooves alike differ in depth by
@@ -128,7 +129,7 @@ fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: 
         let top = (out * out - y * y).max(0.0).sqrt();
         let stays = |high: f64| high < top && !legs.iter().any(|leg| is_cut(leg, [x, y, high], angle));
         // Flat pieces of a round floor lie under it between their edges.
-        let deeper = if *beside == 0.0 { *part < floor - SAID / 2.0 } else { part.hypot(y) < floor - LAND };
+        let deeper = if *beside == 0.0 { *part < floor - SAID / 2.0 } else { length(*part, y) < floor - LAND };
         let said = if !deeper && reached[0] < *beside && *beside < reached[1] { ridge } else { SAID };
         let mut stands = part + said;
         let is_left = stays(stands);
@@ -161,14 +162,14 @@ fn across(course: &Course, legs: &[Leg], (at, aside): ([f64; 2], Aside), stood: 
 /// Whether a mill takes a place of the bar as it stands turned to `angle`: asked where on its leg
 /// the mill's middle comes the nearest to it.
 fn is_cut((mill, [a, b]): &Leg, [x, across, high]: [f64; 3], angle: f64) -> bool {
-    let (out, up) = (across.hypot(high), angle + across.atan2(high).to_degrees());
+    let (out, up) = (length(across, high), angle + across.atan2(high).to_degrees());
     let off = |place: &Place| [place.x - x, (place.angle - up).to_radians() * out];
     let (from, to) = (off(a), off(b));
     let way = [to[0] - from[0], to[1] - from[1]];
     let square = way[0] * way[0] + way[1] * way[1];
     let share = if square > 0.0 { (-(from[0] * way[0] + from[1] * way[1]) / square).clamp(0.0, 1.0) } else { 0.0 };
     let (sin, cos) = ((from[1] + way[1] * share) / out.max(1e-9)).sin_cos();
-    let rises = mill.height((from[0] + way[0] * share).hypot(out * sin));
+    let rises = mill.height(length(from[0] + way[0] * share, out * sin));
     rises.is_some_and(|rises| out * cos >= a.low + (b.low - a.low) * share + rises)
 }
 

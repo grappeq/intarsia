@@ -21,7 +21,7 @@ use super::svg::{
     layers_named, only_used_layers, regions_between_outlines, ImportReport, SvgImport,
     FLATTEN_TOLERANCE,
 };
-use crate::geom::{distance, ring_area, Point, Ring};
+use crate::geom::{distance, length, ring_area, Point, Ring};
 use crate::project::{Design, DesignRegion};
 
 /// Board left around the drawing on every side, mm: a DXF file has no page.
@@ -280,7 +280,7 @@ fn entity(kind: &str, groups: &Groups, report: &mut ImportReport) -> Option<Curv
             let sweep = (to - from).rem_euclid(TAU);
             let full = sweep < 1e-9 || (TAU - sweep) < 1e-9;
             let sweep = if full { TAU } else { sweep };
-            let a = major[0].hypot(major[1]);
+            let a = length(major[0], major[1]);
             // Extrusion x major axis: the other way in a mirrored plane.
             let side = if number(groups, 230).is_some_and(|z| z < 0.0) {
                 -1.0

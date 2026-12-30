@@ -20,7 +20,7 @@
 //! that a map made for another thickness is never found for this one.
 
 use crate::model::{upright, Triangle, LEVEL};
-use crate::geom::Region;
+use crate::geom::{length, Region};
 use crate::project::{Feature, FeatureKind, HoleEnd, PlacedModel, Project};
 use serde::Serialize;
 
@@ -2018,7 +2018,7 @@ fn length_on(region: &Region, grid: Grid) -> f64 {
                 t0 = t0.max(a.min(b));
                 t1 = t1.min(a.max(b));
             }
-            (t1 - t0).max(0.0) * d[0].hypot(d[1])
+            (t1 - t0).max(0.0) * length(d[0], d[1])
         })
         .sum()
 }

@@ -2,6 +2,7 @@
 //! counted along. The post writes a cut's time by it and the reader takes the
 //! feed back out of that time by it, so that what is read is what was written.
 
+use crate::geom::length;
 use crate::toolpath::P3;
 
 /// Under this, mm, a move is taken as going nowhere across the axis. The file
@@ -24,9 +25,9 @@ pub fn against_material(from: P3, to: P3, turns: [f64; 2]) -> f64 {
     let [x, y, z] = [0, 1, 2].map(|k| to[k] - from[k]);
     let straight = x * x + y * y + z * z;
     let turned = (turns[1] - turns[0]).to_radians();
-    let across = y.hypot(z);
+    let across = length(y, z);
     if across < NOWHERE || turned == 0.0 {
-        let round = turned * from[1].hypot(from[2]);
+        let round = turned * length(from[1], from[2]);
         return (straight + round * round).sqrt();
     }
     // Along the line the tip takes across the axis, `s` is how far it is from
