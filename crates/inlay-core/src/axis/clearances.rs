@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use super::near_an_end::{any_off_the_ends, off_the_ends};
 use super::{reach, refused, said, BoundBy, FarEnd, ReachAsk, Tips};
-use crate::build::SLOT;
+use crate::build::{End, SLOT};
 use crate::project::{FeatureKind, Project, Step, Task};
 use crate::tools::{Tool, ToolKind};
 
@@ -178,14 +178,14 @@ fn cleared_round(project: &Project, step: &Step) -> f64 {
 /// one with `tool`, mm: the most any step of the project does with it. A contour, one
 /// not made yet too, takes the width of the bit and the finishing allowance its first
 /// passes stay off the part by, the step's own where it has one; a pocket on a part's
-/// outline what it clears round the part; and a parting off its slot, at the low end.
+/// outline what it clears round the part; and a parting off its slot, at the end it is of.
 fn beside(project: &Project, tool: &Tool) -> [f64; 2] {
     let with = || project.steps.iter().filter(|step| step.task.tool_ids().contains(&tool.id.as_str()));
     let contours = with().filter(|step| matches!(step.task, Task::Contour { .. })).filter_map(|step| step.setup);
     let allowance = contours.map(|setup| setup.finish_allowance).fold(project.setup.finish_allowance, f64::max);
     let round = with().map(|step| cleared_round(project, step)).fold(tool.diameter + allowance, f64::max);
-    let parts_off = with().any(|step| matches!(step.task, Task::PartOff(_)));
-    [if parts_off { round.max(SLOT * tool.diameter) } else { round }, round]
+    let parts_off = |end: End| with().any(|step| matches!(&step.task, Task::PartOff(off) if off.end == end));
+    [End::Chuck, End::Far].map(|end| if parts_off(end) { round.max(SLOT * tool.diameter) } else { round })
 }
 
 /// Where a part fits in a bar `long` long whose ends `tool` cuts round, its middle

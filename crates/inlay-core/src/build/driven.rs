@@ -3,14 +3,18 @@
 //! does. Asked of the moves of the step's own file, whatever it cuts: a part's
 //! shapes, drawn ones, a facing or a profile.
 //!
-//! - **Past the slot of a parting off**, and into the neck in it, the step is refused.
-//!   One that cut the bar right through leaves nothing to drive it: that is refused
+//! - **Past the slot of a parting off by the chuck**, and into the neck in it, the step is
+//!   refused. One that cut the bar right through leaves nothing to drive it: that is refused
 //!   before there is a file (`turning_tasks::parted_off`).
-//! - **Past the neck a lathe profile leaves** at a held far end, and into it, it is said
+//! - **Past the slot of one at a part's far end** that cut the bar right through the step is
+//!   refused: that piece is loose. So it is of the thin pin on it that the slot leaves next to
+//!   the axis ([`Slot::loose`]). The rest of the slot is air, and the part itself is cut on.
+//! - **Past the neck a lathe profile or a parting off leaves** at a held far end, and into it, it is said
 //!   how thick that is, and no more: it may have been set thick for this. Of the necks
 //!   that several profiles of one part leave the thinnest is said. A profile of the same
 //!   part cuts its own there and is told nothing, up to where the slot of that neck ends:
-//!   one that goes further turns bar that only the neck drives.
+//!   one that goes further turns bar that only the neck drives. So does the part's parting off
+//!   there. Into the neck of that one a profile below it is told that it cuts.
 //! - **Into the stem a lathe profile leaves** at its part's low end it is said the same way
 //!   ([`stems`]).
 //! - **A step that does not count as cut left none of these** ([`super::counts`]): asked
@@ -28,9 +32,9 @@ mod goes_on;
 mod stems;
 
 use super::counts::Counted;
-use super::lathe::{far_necks, hundredth, AtHand, FarNeck};
+use super::lathe::{by_the_box, far_necks, hundredth, parting::LAST, AtHand, FarNeck};
 use super::part_off::SLOT;
-use super::turning_tasks::{part_of, OnTheAxis, PartOff, SAME_PLACE};
+use super::turning_tasks::{part_of, End, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::gcode::Segment;
 use crate::geom::length;
@@ -58,7 +62,15 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
     let cuts = Cuts::of(&built);
     for (at, above) in project.steps[..index].iter().enumerate() {
         let Task::PartOff(off) = &above.task else { continue };
-        let Some([from, low]) = slot(project, off, &at_hand) else { continue };
+        let Some(slot) = slot(project, off, &at_hand) else { continue };
+        if off.end == End::Far {
+            let past = || cuts.come_into([slot.to, f64::INFINITY], sweeps) || cuts.come_into([slot.loose, slot.to], LAST);
+            if off.goes_through() && past() && counted.may_have_cut(at) {
+                return Err(vec![format!("\"{}\" above cuts the bar through, and this step cuts past its slot: that piece is loose. Move this step above it.", above.name)]);
+            }
+            continue;
+        }
+        let [from, low] = [slot.from, slot.to];
         let there = if cuts.come_into([low, f64::INFINITY], sweeps) {
             "cuts there"
         } else if cuts.come_into([from, low], off.neck / 2.0) {
@@ -105,12 +117,15 @@ fn said_of<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u3
 }
 
 /// What is said of the `cuts` of step `index` into and past the necks that the profiles
-/// above it leave at a held far end.
+/// and the partings off above it leave at a held far end.
 fn past_necks<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let project = counted.project;
     let sweeps = sweeps(project);
     // On picked faces a profile cuts no neck of its own.
-    let own = project.steps[index].task.all_round().map(|lathe| lathe.model);
+    let own = match &project.steps[index].task {
+        Task::PartOff(off) if off.end == End::Far => Some(off.model),
+        task => task.all_round().map(|lathe| lathe.model),
+    };
     let mut necks: Vec<FarNeck> = far_necks(counted, index, at_hand);
     let mut said = Vec::new();
     while let Some(first) = necks.first() {
@@ -128,7 +143,8 @@ struct At<'a, 'b> {
     cuts: &'a Cuts<'b>,
     /// How far the bar sweeps from its axis.
     sweeps: f64,
-    /// Whether they are a profile's of that same part, which cuts its own neck there.
+    /// Whether they are a profile's of that same part or its parting off, which cut a neck of
+    /// their own there.
     own: bool,
 }
 
@@ -155,7 +171,8 @@ fn of_the_necks(&At { cuts, sweeps, own }: &At, necks: &[FarNeck]) -> Option<Str
         }
     }
     let (across, from) = (num(thin.across), hundredth(thin.from));
-    if !own && cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
+    // A part is parted off there once: a profile below that leaves its neck as it is.
+    if (!own || first.parted) && cuts.come_into([thin.from, thin.to], thin.across / 2.0) {
         Some(format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar past it. Move this step above it."))
     } else if past || cuts.come_into([end, f64::INFINITY], sweeps) {
         Some(format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar there. Move this step above it."))
@@ -164,14 +181,33 @@ fn of_the_necks(&At { cuts, sweeps, own }: &At, necks: &[FarNeck]) -> Option<Str
     }
 }
 
-/// From where to where along the bar the slot of a parting off is; None of one whose
-/// part is not in the drawing. By the box round the part where `at_hand` does not give
-/// it: no part begins before that, so no cut past the slot is left out.
-pub(super) fn slot<'p>(project: &Project, off: &PartOff, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<[f64; 2]> {
+/// The slot of a parting off along the bar.
+pub(super) struct Slot {
+    pub(super) from: f64,
+    pub(super) to: f64,
+    /// From where on, at a part's far end, a cut right through leaves a thin pin on the bar
+    /// past it: the last depth goes down beside the part alone.
+    pub(super) loose: f64,
+}
+
+/// Where the slot of a parting off is; None of one whose part is not in the drawing. By the
+/// box round the part where `at_hand` does not give it: no part begins before that, and none
+/// ends before the first place where it may, so no cut past the slot is left out.
+pub(super) fn slot<'p>(project: &Project, off: &PartOff, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<Slot> {
     let placed = part_of(project, off.model)?;
-    let low = at_hand(placed.id).map_or_else(|| placed.bounds()[0], |part| part.ends[0]);
     let mill = project.tools.iter().find(|tool| Some(&tool.id) == off.tool_id.as_ref());
-    Some([low - SLOT * mill.map_or(0.0, |mill| mill.diameter), low])
+    let wide = mill.map_or(0.0, |mill| mill.diameter);
+    let part = at_hand(placed.id);
+    Some(match off.end {
+        End::Chuck => {
+            let low = part.map_or_else(|| placed.bounds()[0], |part| part.ends[0]);
+            Slot { from: low - SLOT * wide, to: low, loose: low }
+        }
+        End::Far => {
+            let high = part.map_or_else(|| by_the_box(placed)[1], |part| part.ends[1]);
+            Slot { from: high, to: high + SLOT * wide, loose: high + wide }
+        }
+    })
 }
 
 /// The cuts of a file, with the Y and the Z of the bar's axis in it.

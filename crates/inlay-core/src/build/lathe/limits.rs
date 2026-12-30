@@ -3,7 +3,7 @@
 //! the part's ends, and the other parts in the bar.
 
 use super::super::part_off::SLOT;
-use super::super::turning_tasks::{up, OnTheAxis, SAME_PLACE};
+use super::super::turning_tasks::{up, End, OnTheAxis, SAME_PLACE};
 use super::super::{num, Neck};
 use super::{at_the_end, hundredth, Lathe};
 use crate::axis::{far_end_held, off_the_ends};
@@ -62,14 +62,18 @@ pub(super) fn comes_to(outline: &Outline, radius: f64, from_the_high: bool) -> O
     Some(end)
 }
 
-/// The stem a profile leaves at the low end of the part to drive it by, until it is
+/// The stem a profile leaves at the low `end` of the part to drive it by, until it is
 /// parted off: how far along the bar it goes and its radius. The step keeps a
-/// `neck`, and its widest mill is `widest`.
-pub(super) fn stem(part: &OnTheAxis, neck: f64, widest: f64) -> [f64; 2] {
-    let [low_end, _] = part.ends;
-    let beside = part.outline.furthest(low_end, low_end + widest);
+/// `neck`, and its widest mill is `widest`. At the far end the same, mirrored: so much of a
+/// part a parting off finishes there.
+pub(super) fn stem(part: &OnTheAxis, end: End, neck: f64, widest: f64) -> [f64; 2] {
+    let [low_end, high_end] = part.ends;
+    let (at, beside) = match end {
+        End::Chuck => (low_end, part.outline.furthest(low_end, low_end + widest)),
+        End::Far => (high_end, part.outline.furthest(high_end - widest, high_end)),
+    };
     let stem = neck.max(beside) / 2.0;
-    [comes_to(&part.outline, stem, false).unwrap_or(low_end), stem]
+    [comes_to(&part.outline, stem, end == End::Far).unwrap_or(at), stem]
 }
 
 /// How far along the bar the mills of a profile go: all that is known of it without the
@@ -138,7 +142,7 @@ impl Limits {
         let held = far_end_held(project);
 
         let mut holds = Vec::new();
-        let [end, stem] = stem(part, task.neck, widest);
+        let [end, stem] = stem(part, End::Chuck, task.neck, widest);
         holds.push(Outline::bar(-FAR, end, stem));
         let neck = task.neck / 2.0;
         let mut stays = None;

@@ -170,7 +170,7 @@ fn a_file_of_version_31_with_both_steps_goes_round() {
 fn what_is_left_out_is_the_default() {
     let read = |json: &str| serde_json::from_str::<Task>(json).unwrap();
     assert_eq!(read(r#"{"type":"lathe","model":4}"#), Task::Lathe(Lathe { model: 4, from: None, to: None, clearing_tool_ids: vec![], allowance: 0.2, ridge: 0.02, neck: 2.0, faces: None }));
-    assert_eq!(read(r#"{"type":"part_off","model":4}"#), Task::PartOff(PartOff { model: 4, tool_id: None, neck: 2.0 }));
+    assert_eq!(read(r#"{"type":"part_off","model":4}"#), Task::PartOff(PartOff { model: 4, tool_id: None, neck: 2.0, end: Default::default() }));
 }
 
 /// A file of version 29 or 30 is read as it was, and written with the new number.

@@ -67,7 +67,7 @@ fn a_neck_stands_at_the_square_end_face() {
         assert_eq!(stands(&stock, 0.0, LOW - 1.25 * width - CELL), [7.0; 2]);
         assert!(stands(&stock, LOW - 1.25 * width, LOW)[0] < neck / 2.0 + 0.6);
         assert_eq!(into(&part, &stock), None);
-        assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW }]);
+        assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW, end: End::Chuck }]);
         // The bar past the part stands: how far it sticks out is said, and nothing else.
         assert!(file.warnings.iter().all(|line| line.starts_with("The bar sticks out ")) && file.left_standing.is_empty(), "{:?}", file.warnings);
         assert!(file.before.contains(&format!("The part hangs on a neck of {} mm. Stop the spindle, then saw it.", num(neck))), "{:?}", file.before);
@@ -136,7 +136,7 @@ fn right_through_the_bar_is_through() {
         let held = cut(&scene.p, &file, &moves[..last], round_bar(CELL)).0;
         assert!(stands(&held, 0.0, BAR[0])[1] >= 0.5 - UNDER, "{:?}", stands(&held, 0.0, BAR[0]));
         assert!(moves[last..].iter().any(|m| !m.rapid));
-        assert_eq!(file.parted[0], Parted { model: 1, neck: 0.0, at: LOW });
+        assert_eq!(file.parted[0], Parted { model: 1, neck: 0.0, at: LOW, end: End::Chuck });
         assert!(file.before.iter().any(|line| line == "\"part1.step\" is cut free, 16 mm from the jaws' tips: only the bar's far end holds it then."), "{:?}", file.before);
     }
     assert_eq!(scene_of(&turned(&test_part(), 36), Far::Free, off(0.0)).why("x"), [NOTHING_HOLDS]);
@@ -388,7 +388,7 @@ fn one_list(far: Far, neck: f64) {
     }
     assert!(t.files.len() == 1 && t.files[0].complete && t.files[0].errors.is_empty(), "{:?}", t.files.iter().map(|f| &f.errors).collect::<Vec<_>>());
     let file = t.files[0].built.as_ref().unwrap();
-    assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW }]);
+    assert_eq!(file.parted, [Parted { model: 1, neck, at: LOW, end: End::Chuck }]);
     assert!(file.before.iter().any(|line| line.starts_with(if neck > 0.0 { "x: The part hangs on a neck of " } else { "x: \"part1.step\" is cut free" })), "{:?}", file.before);
 
     let bar = Around::uncut(Shape::Round { diameter: BAR[1] }, 48.0, CELL);

@@ -4,9 +4,10 @@
 use serde::Serialize;
 
 use super::counts::Counted;
-use super::lathe::{AtHand, hundredth, out_of_the_bar, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, told_apart, Profile};
+use super::driven::slot;
+use super::lathe::{AtHand, hundredth, others_within, out_of_the_bar, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, told_apart, Profile};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::{flat_mills, OnTheAxis, PartOff, SAME_PLACE};
+use super::turning_tasks::{flat_mills, End, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::axis::{far_end_held, too_near_an_end};
 use crate::parts::Parts;
@@ -20,6 +21,9 @@ pub(crate) const SLOT: f64 = 1.25;
 /// What refuses a cut right through with nothing to hold the part.
 pub const NOTHING_HOLDS: &str = "Nothing holds the part once it is cut free. Leave a neck.";
 
+/// What refuses parting off at a far end that nothing holds.
+pub const NOTHING_AT_THE_FAR_END: &str = "Nothing holds the bar's far end, so there is nothing to part this end off from: a lathe profile turns the bar past it away. Hold the bar's far end, or part off at the end by the chuck.";
+
 /// Of the neck's section, what has to join the part for nothing to be said, and
 /// what counts as none.
 const JOINS: f64 = 0.9;
@@ -31,16 +35,26 @@ const NONE: f64 = 0.01;
 pub struct Parted {
     /// The placed part's id among the drawing's models.
     pub model: u32,
-    /// How thick the neck is, mm across. 0: the part is free.
+    /// How thick the neck is, mm across. 0: the part is free at that end.
     pub neck: f64,
     /// Where the neck meets the part or the part is cut free, mm along the bar from
     /// the jaws' tips.
     pub at: f64,
+    /// At which of the part's ends; left out for the one by the chuck.
+    #[serde(skip_serializing_if = "End::is_the_chucks")]
+    pub end: End,
 }
 
 impl Parted {
     /// What the operator is to know before the file is run.
     fn said(&self, name: &str) -> String {
+        if self.end == End::Far {
+            return if self.neck > 0.0 {
+                format!("\"{name}\" hangs on a neck of {} mm at its far end, {} mm from the jaws' tips. Stop the spindle, then saw it.", num(self.neck), hundredth(self.at))
+            } else {
+                format!("\"{name}\" is cut free at its far end, {} mm from the jaws' tips: only the chuck holds it then, and the bar past it is loose.", hundredth(self.at))
+            };
+        }
         if self.neck > 0.0 {
             format!("The part hangs on a neck of {} mm. Stop the spindle, then saw it.", num(self.neck))
         } else {
@@ -51,52 +65,79 @@ impl Parted {
 
 /// What refuses the step that can be said without the part's triangles: its
 /// mill, a part that would come free, and where the part's `ends` along the
-/// bar are known its slot, which lies in the waste at the low one.
+/// bar are known its slot, which lies in the waste past the one it is of.
 pub(super) fn refusals(project: &Project, task: &PartOff, ends: Option<[f64; 2]>) -> Vec<String> {
     let mills = match flat_mills(project, &Task::PartOff(task.clone()), task.tool_id.as_slice()) {
         Ok(mills) => mills,
         Err(why) => return why,
     };
     let mut errors = Vec::new();
-    if task.neck == 0.0 && !far_end_held(project) {
-        errors.push(NOTHING_HOLDS.to_string());
+    if !far_end_held(project) {
+        match task.end {
+            End::Far => return vec![NOTHING_AT_THE_FAR_END.to_string()],
+            End::Chuck if task.goes_through() => errors.push(NOTHING_HOLDS.to_string()),
+            End::Chuck => {}
+        }
     }
-    if let (Some([low, _]), Some(mill)) = (ends, mills.first()) {
-        errors.extend(too_near_an_end(project, &mills, [low - SLOT * mill.diameter, low], "The slot at the part's low end"));
+    if let (Some(ends), Some(mill)) = (ends, mills.first()) {
+        errors.extend(too_near_an_end(project, &mills, parting::slot(ends, task.end, mill), &format!("The slot at the part's {} end", task.end.said())));
     }
     errors
 }
 
+/// The steps above step `index` that cut the bar through at a part's far end: where it then
+/// ends, and the step's name. Those that may count as cut: of a bar cut off more is said.
+fn cut_off<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<(f64, &'a str)> {
+    let project = counted.project;
+    let of = |at: usize| {
+        let Task::PartOff(off) = &project.steps[at].task else { return None };
+        let through = off.end == End::Far && off.goes_through() && counted.may_have_cut(at);
+        through.then(|| slot(project, off, at_hand)).flatten().map(|slot| (slot.from, project.steps[at].name.as_str()))
+    };
+    (0..index).filter_map(of).collect()
+}
+
+/// The one of them nearest the chuck: where the bar ends as step `index` finds it. None where
+/// none cut it.
+pub(super) fn cut_off_at<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<(f64, &'a str)> {
+    cut_off(counted, index, at_hand).into_iter().reduce(|least, one| if one.0 < least.0 { one } else { least })
+}
+
 /// What refuses the step below the `profiles` once the part `placed` is at hand as
 /// `part`, all of it, or what is to be said of the neck all the same.
-fn checked(counted: &Counted, profiles: &[Profile], task: &PartOff, placed: &PlacedModel, part: &OnTheAxis) -> Result<Vec<String>, Vec<String>> {
+fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &PartOff, placed: &PlacedModel, part: &'p OnTheAxis, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Result<Vec<String>, Vec<String>> {
     let project = counted.project;
     let mut errors = refusals(project, task, Some(part.ends));
     let mills = flat_mills(project, &Task::PartOff(task.clone()), task.tool_id.as_slice())?;
     let Some(mill) = mills.first() else { return Err(errors) };
-    let low = part.ends[0];
-    let to = parting::finishes_to(profiles, task, part, mill);
-    if errors.is_empty() {
-        errors.extend(too_near_an_end(project, &mills, [low - SLOT * mill.diameter, parting::reaches(low, mill, to)], "The part's low end"));
+    // Held at its far end, the bar holds nothing there once it was cut through further out.
+    if task.end == End::Chuck && task.goes_through() && errors.is_empty() && cut_off(counted, index, at_hand).iter().any(|(end, _)| *end > part.ends[0]) {
+        errors.push(NOTHING_HOLDS.to_string());
     }
-    let others = parting::in_the_slot(project, placed, low, mill, to).into_iter();
+    let end = task.end.said();
+    let to = parting::finishes_to(project, profiles, task, part, mill);
+    let reaches = parting::reaches(part.ends, task.end, mill, to);
+    if errors.is_empty() {
+        errors.extend(too_near_an_end(project, &mills, reaches, &format!("The part's {end} end")));
+    }
+    let others = others_within(project, placed, reaches).into_iter();
     errors.extend(others.map(|other| {
         let [other, own] = told_apart(other, placed);
-        format!("{other} is in the way: the slot at the low end of {own} would cut it. Move one of them along the bar.")
+        format!("{other} is in the way: the slot at the {end} end of {own} would cut it. Move one of them along the bar.")
     }));
     // It cuts the bar right for a part that is not all in it, and the part comes out short.
     let mut said: Vec<String> = out_of_the_bar(project, placed, &part.triangles, part.ends).into_iter().collect();
-    if task.neck > 0.0 {
+    if !task.goes_through() {
         // Asked again of those that count as cut, only where one of them all would refuse it.
         let mut above: Vec<&Profile> = profiles.iter().collect();
-        if parting::thinner_already(&above, task, part).is_some() {
+        if parting::thinner_already(project, &above, task, part).is_some() {
             above.retain(|profile| counted.is_cut(profile.at));
-            errors.extend(parting::thinner_already(&above, task, part));
+            errors.extend(parting::thinner_already(project, &above, task, part));
         }
-        let joins = parting::joined_share(part, task.neck);
+        let joins = parting::joined_share(part, task.end, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
         if joins < NONE {
-            errors.push(format!("The neck joins nothing: \"{}\" has no material within {} mm across at its low end.", placed.name, num(task.neck)));
+            errors.push(format!("The neck joins nothing: \"{}\" has no material within {} mm across at its {end} end.", placed.name, num(task.neck)));
         } else if joins < JOINS {
             said.push(format!("The neck joins \"{}\" over {} of its {} mm² only.", placed.name, hundredth(all * joins), hundredth(all)));
         }
@@ -114,14 +155,14 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     // again of what the list then found, it is the same step (`build/counts.rs`).
     let known_first = Counted { project, parts, not_cut: &[] };
     let profiles = standing(&known_first, index, &at_hand);
-    let mut warnings = checked(&known_first, &profiles, task, placed, part)?;
+    let mut warnings = checked(&known_first, index, &profiles, task, placed, part, &at_hand)?;
     let turned = Turned::of(project, index)?;
     let (mills, said, mut notes) = turned.mills(task.tool_id.as_slice())?;
     warnings.extend(said);
     let Some((mill, cutting)) = mills.first() else { return Err(vec!["Choose a flat end mill.".to_string()]) };
     let [long, ..] = crate::views::size_of(project);
-    let to = parting::finishes_to(&profiles, task, part, mill);
-    let parting = parting::Parting { part, mill, cutting, neck: task.neck, to, long, sweeps: turned.sweeps() };
+    let to = parting::finishes_to(project, &profiles, task, part, mill);
+    let parting = parting::Parting { part, mill, cutting, end: task.end, neck: task.thick(), past: task.past_the_axis(), to, long, sweeps: turned.sweeps() };
     if !parting.finds_any() {
         return Err(vec!["There is nothing to cut: the bar is no thicker than the neck.".to_string()]);
     }
@@ -131,16 +172,22 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     let left_standing = parting.cut(&mut path);
     let (moves, slowest) = path.finish();
     notes.extend(slowest.as_ref().map(slowest_said));
-    warnings.extend(standing_said(&left_standing, 1, task.neck));
+    warnings.extend(standing_said(&left_standing, 1, task.thick()));
     // The part alone on its neck is what a neck is for. Bar past it is not.
-    if task.neck > 0.0 {
-        let necked = [parting::necked(part.ends[0], mill, task.neck)];
-        let past = |ends: f64| if ends > part.ends[1] + SAME_PLACE { sticks_out(project, None, &necked, ends) } else { None };
-        let counted = Counted { project, parts, not_cut: not_run };
-        warnings.extend(sticks_out_past(&standing(&counted, index, &at_hand), &counted, long, |_, ends| past(ends)));
+    let slot = parting::slot(part.ends, task.end, mill);
+    let counted = Counted { project, parts, not_cut: not_run };
+    if !task.goes_through() {
+        let necked = [parting::necked(slot, task.neck)];
+        let freed = cut_off_at(&counted, index, &at_hand);
+        let hangs_to = slot[1].max(part.ends[1]);
+        let past = |ends: f64| if ends > hangs_to + SAME_PLACE { sticks_out(project, None, &necked, ends, freed.map(|(_, by)| by)) } else { None };
+        let ends = freed.map_or(long, |(end, _)| long.min(end));
+        warnings.extend(sticks_out_past(&standing(&counted, index, &at_hand), &counted, ends, |_, ends| past(ends)));
+    } else if let Some((_, by)) = cut_off(&counted, index, &at_hand).into_iter().filter(|(end, _)| task.end == End::Far && *end > slot[1]).reduce(|least, one| if one.0 < least.0 { one } else { least }) {
+        warnings.push(format!("\"{by}\" above cuts the bar through further out: nothing holds the piece between the two once this step cuts it off. Leave a neck."));
     }
-    let at = if task.neck > 0.0 { parting::meets(part, task.neck) } else { part.ends[0] };
-    let parted = Parted { model: task.model, neck: task.neck, at: (at * 1000.0).round() / 1000.0 };
+    let at = if task.goes_through() { parting::face(part.ends, task.end) } else { parting::meets(part, task.end, task.neck) };
+    let parted = Parted { model: task.model, neck: task.thick(), at: (at * 1000.0).round() / 1000.0, end: task.end };
     let tools = vec![ProgramTool { number, tool: (*mill).clone() }];
     turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name)], warnings, notes, left_standing, parted: Some(parted), means: parting::means(task, part, mill), as_laid: false, bar_turns: Vec::new() })
 }

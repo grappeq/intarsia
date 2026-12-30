@@ -49,6 +49,7 @@ mod lathe_ridges;
 mod lathe_roughed;
 mod part_off;
 mod part_off_cut;
+mod part_off_far;
 mod cut_through;
 mod counts;
 mod driven;

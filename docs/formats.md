@@ -1333,7 +1333,7 @@ its part. Lengths along the bar count from the part's low end, the one towards t
 A part whose surface has gaps, a side that one triangle only has, is read, and a step on faces of it is
 refused where it is built.
 
-`task` for a parting off: the slot that cuts a part off the bar at its low end, the bar turning.
+`task` for a parting off: the slot that cuts a part off the bar at one of its ends, the bar turning.
 Since version 31. It holds no shapes either.
 
 | Field | Meaning |
@@ -1341,7 +1341,8 @@ Since version 31. It holds no shapes either.
 | `type` | `part_off` |
 | `model` | The id of the placed part, as for a lathe profile. |
 | `toolId` | A flat end mill, or `null` when not chosen yet. |
-| `neck` | How thick the bar is left at the part's end face, mm across: 0.5 to 50, or 0, which cuts right through and is refused where nothing holds the bar's far end. Default 2. |
+| `neck` | How thick the bar is left at the part's end face, mm across: 0.5 to 50, or 0, which cuts right through and is refused where nothing holds the bar's far end. With `end` `far` also below 0 to -1: right through, the tip as many mm past the bar's axis beside the end face. Default 2. |
+| `end` | `far` for the part's end away from the chuck, which is refused where nothing holds the bar there. Missing, and not written, for `chuck`, the low end. |
 
 `task` for a cut along grooves: picked grooves that wind round a part, cut while the bar turns. Since
 version 34. It holds no shapes either. No lead, hand or number of starts is said: a groove is found in

@@ -18,7 +18,7 @@
 
 use super::super::counts::Counted;
 use super::super::lathe::{hundredth, low_stems, LowStem};
-use super::super::turning_tasks::OnTheAxis;
+use super::super::turning_tasks::{End, OnTheAxis};
 use super::{goes_on, Cuts};
 use crate::project::{Project, Task};
 
@@ -29,7 +29,7 @@ pub(super) fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_ha
     let task = &project.steps[index].task;
     let turns = task.cuts_while_turning();
     // A profile on picked faces cuts no stem of its own.
-    let own = task.turned_part().filter(|_| task.all_round().is_some() || matches!(task, Task::PartOff(_)));
+    let own = task.turned_part().filter(|_| task.all_round().is_some() || matches!(task, Task::PartOff(off) if off.end == End::Chuck));
     // Every one is asked by itself: none is taken for gone since another was cut thinner.
     let cut_into = low_stems(counted, index, at_hand).into_iter().filter(|stem| Some(stem.model) != own);
     let mut cut_into: Vec<(LowStem, f64)> = cut_into.filter_map(|stem| Some((into(project, cuts, &stem, !turns, at_hand)?, stem))).map(|(across, stem)| (stem, across)).collect();
@@ -64,7 +64,8 @@ fn into<'p>(project: &Project, cuts: &Cuts, stem: &LowStem, stands_still: bool, 
     said.then_some(across)
 }
 
-/// Whether a step above step `index` that counts as cut parts the part `model` off.
+/// Whether a step above step `index` that counts as cut parts the part `model` off by the
+/// chuck: at its far end parted off it still hangs on its stem.
 fn is_parted_off(counted: &Counted, index: usize, model: u32) -> bool {
-    (0..index).any(|at| matches!(&counted.project.steps[at].task, Task::PartOff(off) if off.model == model) && counted.is_cut(at))
+    (0..index).any(|at| matches!(&counted.project.steps[at].task, Task::PartOff(off) if off.model == model && off.end == End::Chuck) && counted.is_cut(at))
 }

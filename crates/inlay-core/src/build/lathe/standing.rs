@@ -97,10 +97,11 @@ pub(in super::super) fn said(places: &[LeftStanding], mills: usize, neck: f64) -
 /// Where the bar sticks out the furthest for its thickness, from the jaws to where it
 /// ends at `ends`, with nothing holding its far end. It is no thicker anywhere than
 /// each of `lefts`: what this step leaves and those above it. `name` is the part it
-/// ends with, where this step turns away all that is past it. Nothing up to five times
+/// ends with, where this step turns away all that is past it. A held far end holds nothing
+/// of a bar that the step called `freed_by` cut through before it. Nothing up to five times
 /// the thickness.
-pub(in super::super) fn sticks_out(project: &Project, name: Option<&str>, lefts: &[Outline], ends: f64) -> Option<String> {
-    if !project.base.held.on_axis() || crate::axis::far_end_held(project) {
+pub(in super::super) fn sticks_out(project: &Project, name: Option<&str>, lefts: &[Outline], ends: f64, freed_by: Option<&str>) -> Option<String> {
+    if !project.base.held.on_axis() || (crate::axis::far_end_held(project) && freed_by.is_none()) {
         return None;
     }
     let jaws = crate::axis::Tips::FREE_FROM;
@@ -111,5 +112,6 @@ pub(in super::super) fn sticks_out(project: &Project, name: Option<&str>, lefts:
     let slender = places.filter(|[_, radius]| *radius > 0.0).map(|[x, radius]| [ends - x, 2.0 * radius]);
     let [out, thick] = slender.reduce(|most, one| if one[0] * most[1] > most[0] * one[1] { one } else { most })?;
     let what = name.map_or("The bar".to_string(), |name| format!("\"{name}\""));
-    (out > SLENDER * thick).then(|| format!("{what} sticks out {} mm past where it is {} mm thick, with its far end free: over {} times as far. It may bend away from the mill. Hold the bar's far end.", hundredth(out), hundredth(thick), super::num(SLENDER)))
+    let [free, mend] = freed_by.map_or_else(|| ["free".to_string(), "Hold the bar's far end.".to_string()], |by| [format!("cut free by \"{by}\" above"), "Move this step above that one.".to_string()]);
+    (out > SLENDER * thick).then(|| format!("{what} sticks out {} mm past where it is {} mm thick, with its far end {free}: over {} times as far. It may bend away from the mill. {mend}", hundredth(out), hundredth(thick), super::num(SLENDER)))
 }

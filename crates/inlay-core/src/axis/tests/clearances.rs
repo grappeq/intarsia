@@ -171,7 +171,15 @@ fn the_ring_leaves_room_for_the_slot_of_a_parting_off() {
     assert_eq!((from, to), (14.5, 137.0));
     let refused = |low: f64| !too_near_an_end(&p, &[&mill], [low - crate::build::SLOT * 6.0, low], "The slot").is_empty();
     assert_eq!((refused(from), refused(from - 0.01)), (false, true));
-    assert_eq!(of(&p, Tool { id: "other".into(), ..mill }).part, one(13.0, 137.0));
+    assert_eq!(of(&p, Tool { id: "other".into(), ..mill.clone() }).part, one(13.0, 137.0));
+    // Of one at the far end it is there, and at the low end only where one is there too.
+    let far = serde_json::json!({ "type": "part_off", "model": 1, "toolId": mill.id, "end": "far" });
+    p.steps.push(step("far", Vec::new(), serde_json::from_value(far).unwrap()));
+    assert_eq!(of(&p, mill.clone()).part, one(14.5, 135.5));
+    p.steps.remove(p.steps.len() - 2);
+    assert_eq!(of(&p, mill.clone()).part, one(13.0, 135.5));
+    let refused = |high: f64| !too_near_an_end(&p, &[&mill], [high, high + crate::build::SLOT * 6.0], "The slot").is_empty();
+    assert_eq!((refused(135.5), refused(135.51)), (false, true));
 }
 
 /// An outline that ends at `from` and `to` in straight ends and is no rectangle.

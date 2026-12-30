@@ -15,7 +15,7 @@ pub(crate) mod sides;
 mod standing;
 
 pub use self::standing::LeftStanding;
-pub(super) use self::above::{far_necks, left_by, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
+pub(super) use self::above::{by_the_box, far_necks, left_by, low_stems, standing, sticks_out_past, AtHand, FarNeck, LowStem, Profile};
 pub(super) use self::at_once::{may_take_more, Bar};
 pub(super) use self::faces::{gaps_said, within};
 pub(super) use self::limits::{others_within, told_apart};
@@ -25,9 +25,10 @@ use self::finish::Finish;
 use self::limits::{comes_to, Limits};
 use self::rough::Rough;
 use super::counts::Counted;
+use super::part_off::cut_off_at;
 use super::turned_path::{thousandth_up, Slowest};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::{flat_mills, parted_below, up, Lathe, OnTheAxis, SAME_PLACE};
+use super::turning_tasks::{flat_mills, parted_below, up, End, Lathe, OnTheAxis, SAME_PLACE};
 use super::{num, Built, Means};
 use crate::axis::{far_end_held, too_near_an_end};
 use crate::geom::length;
@@ -134,10 +135,13 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     let profiles = standing(&counted, index, &at_hand);
     let [long, ..] = crate::views::size_of(project);
     let name = free.map(|_| placed.name.as_str());
-    of_it.warnings.extend(sticks_out_past(&profiles, &counted, long.min(free.unwrap_or(f64::INFINITY)), |cut, ends| {
+    // At a held far end the bar is free all the same where a step above cut it through.
+    let freed = cut_off_at(&counted, index, &at_hand);
+    let ends = freed.map_or(long, |(end, _)| long.min(end));
+    of_it.warnings.extend(sticks_out_past(&profiles, &counted, ends.min(free.unwrap_or(f64::INFINITY)), |cut, ends| {
         let mut lefts = above::left_by(project, cut, &at_hand, turned.sweeps());
         lefts.push(left.clone());
-        sticks_out(project, name, &lefts, ends)
+        sticks_out(project, name, &lefts, ends, freed.map(|(_, by)| by))
     }));
     turned.built(of_it)
 }
@@ -221,16 +225,16 @@ fn made<'a>(project: &'a Project, index: usize, task: &Lathe, placed: &PlacedMod
 }
 
 /// Where along the bar the part lies inside a neck of the step: at a held far end, and
-/// at the low one where the neck and not the part makes the stem and no parting off
-/// below clears it: one that does says itself what its neck covers. One that does not count
+/// at the low one where the neck and not the part makes the stem, and at neither where a
+/// parting off below clears that end: one that does says itself what its neck covers. One that does not count
 /// as cut clears nothing: the list says which, among those `not_run`. A stem of half
 /// the part's thickness is every profile's, and is not counted.
 fn covered(project: &Project, index: usize, task: &Lathe, part: &OnTheAxis, not_run: &[usize]) -> Vec<[f64; 2]> {
     let radius = task.neck / 2.0;
     let widest = task.clearing_tool_ids.iter().filter_map(|id| project.tools.iter().find(|tool| tool.id == *id)).map(|tool| tool.diameter).fold(0.0, f64::max);
-    let by_the_neck = limits::stem(part, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model, not_run);
+    let by_the_neck = limits::stem(part, End::Chuck, task.neck, widest)[1] <= radius && !parted_below(project, index, task.model, End::Chuck, not_run);
     let low = by_the_neck.then(|| comes_to(&part.outline, radius, false)).flatten().map(|to| [part.ends[0], to]);
-    let high = far_end_held(project).then(|| comes_to(&part.outline, radius, true)).flatten().map(|from| [from, part.ends[1]]);
+    let high = (far_end_held(project) && !parted_below(project, index, task.model, End::Far, not_run)).then(|| comes_to(&part.outline, radius, true)).flatten().map(|from| [from, part.ends[1]]);
     low.into_iter().chain(high).collect()
 }
 

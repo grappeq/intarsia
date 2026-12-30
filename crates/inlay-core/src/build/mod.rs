@@ -83,7 +83,7 @@ pub(crate) use self::mouths::may_run_out_into;
 mod grooves;
 pub use self::grooves::{listed, Grooves};
 mod turning_tasks;
-pub use self::turning_tasks::{Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
+pub use self::turning_tasks::{End, Lathe, PartOff, NEEDS_THE_AXIS, NO_PART};
 pub(crate) use self::turning_tasks::{key as turning_key, refusal as turning_refusal};
 pub(crate) mod lathe;
 pub(crate) use self::lathe::parting::THROUGH;

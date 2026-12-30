@@ -61,7 +61,7 @@ pub struct Lathe {
     pub faces: Option<Faces>,
 }
 
-/// The slot at a part's low end that cuts it off the bar.
+/// The slot at one of a part's ends that cuts it off the bar there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartOff {
@@ -71,9 +71,38 @@ pub struct PartOff {
     #[serde(default)]
     pub tool_id: Option<String>,
     /// How thick the bar is left at the part's end face, mm across. 0 is right
-    /// through.
+    /// through, and below 0, at the far end alone, right through with the tip as many
+    /// mm past the axis. Asked by [`PartOff::goes_through`] and the two beside it.
     #[serde(default = "default_neck")]
     pub neck: f64,
+    /// At which of the part's ends. A file that names none means the chuck's.
+    #[serde(default, skip_serializing_if = "End::is_the_chucks")]
+    pub end: End,
+}
+
+/// An end of a part in the bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum End {
+    /// The low one, towards the chuck that turns the bar.
+    #[default]
+    Chuck,
+    /// The one towards the bar's far end.
+    Far,
+}
+
+impl End {
+    pub(crate) fn is_the_chucks(&self) -> bool {
+        *self == End::Chuck
+    }
+
+    /// In words: "low" or "far".
+    pub(super) fn said(self) -> &'static str {
+        match self {
+            End::Chuck => "low",
+            End::Far => "far",
+        }
+    }
 }
 
 fn default_allowance() -> f64 {
@@ -90,6 +119,8 @@ fn default_neck() -> f64 {
 
 /// The least and the most a neck may be, mm across.
 const NECK: [f64; 2] = [0.5, 50.0];
+/// The furthest a cut right through at a far end goes past the axis, mm.
+const PAST_THE_AXIS: f64 = 1.0;
 
 fn within(value: f64, [low, high]: [f64; 2]) -> bool {
     value.is_finite() && (low..=high).contains(&value)
@@ -123,17 +154,33 @@ impl Lathe {
 }
 
 impl PartOff {
-    /// Of the part `model`, with no mill chosen.
+    /// Of the part `model` at its end by the chuck, with no mill chosen.
     pub fn new(model: u32) -> PartOff {
-        PartOff { model, tool_id: None, neck: default_neck() }
+        PartOff { model, tool_id: None, neck: default_neck(), end: End::Chuck }
     }
 
     /// Its numbers alone, as [`Lathe::validate`].
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.neck != 0.0 && !within(self.neck, NECK) {
-            return Err("the neck left by parting off must be 0, or from 0.5 to 50 mm".into());
+        match self.end {
+            End::Chuck if self.neck != 0.0 && !within(self.neck, NECK) => Err("the neck left by parting off must be 0, or from 0.5 to 50 mm. Below 0 it may be at the part's far end alone".into()),
+            End::Far if !within(self.neck, [-PAST_THE_AXIS, 0.0]) && !within(self.neck, NECK) => Err("the neck left by parting off at the far end must be from -1 to 0, or from 0.5 to 50 mm".into()),
+            _ => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Whether it cuts the bar in two, and leaves no neck.
+    pub(crate) fn goes_through(&self) -> bool {
+        self.neck <= 0.0
+    }
+
+    /// How thick the neck is that it leaves, mm across: 0 for right through.
+    pub(crate) fn thick(&self) -> f64 {
+        if self.goes_through() { 0.0 } else { self.neck }
+    }
+
+    /// How far past the axis its tip is to go, mm.
+    pub(crate) fn past_the_axis(&self) -> f64 {
+        if self.neck < 0.0 { -self.neck } else { 0.0 }
     }
 }
 
@@ -225,7 +272,7 @@ pub(crate) fn refusal(project: &Project, index: usize) -> Option<String> {
 /// turns the bar in its cuts, by what it leaves to drive the bar ([`super::driven`]),
 /// how far the bar then sticks out, and the stem that a parting off finishes and holds
 /// its neck against: all of that step, for its rows and its material say whether it gives
-/// a file ([`lathe::standing`]). Of a lathe profile also whether its part is parted off below.
+/// a file ([`lathe::standing`]). Of a lathe profile also at which ends its part is parted off below.
 pub(crate) fn key(project: &Project, index: usize) -> String {
     let step = &project.steps[index];
     if !step.task.cuts() {
@@ -233,14 +280,15 @@ pub(crate) fn key(project: &Project, index: usize) -> String {
     }
     let above = project.steps[..index].iter().filter(|above| !project.is_suppressed(above) && above.task.cuts_while_turning());
     let after: String = above.map(|above| format!("|after {}", serde_json::to_string(above).unwrap_or_default())).collect();
-    let below = step.task.all_round().is_some_and(|task| parted_below(project, index, task.model, &[]));
-    after + if below { "|parted off below" } else { "" }
+    let below = |end: End| step.task.all_round().is_some_and(|task| parted_below(project, index, task.model, end, &[]));
+    after + if below(End::Chuck) { "|parted off below" } else { "" } + if below(End::Far) { "|parted off at the far end below" } else { "" }
 }
 
-/// Whether a step below step `index` parts off the part `model`, as far as that is known of
-/// a step below ([`super::counts`]): those the list found not to count as cut are `not_run`.
-pub(super) fn parted_below(project: &Project, index: usize, model: u32, not_run: &[usize]) -> bool {
-    (index + 1..project.steps.len()).any(|at| matches!(&project.steps[at].task, Task::PartOff(off) if off.model == model) && may_be_cut(project, at, not_run))
+/// Whether a step below step `index` parts off the part `model` at its `end`, as far as that is
+/// known of a step below ([`super::counts`]): those the list found not to count as cut are
+/// `not_run`.
+pub(super) fn parted_below(project: &Project, index: usize, model: u32, end: End, not_run: &[usize]) -> bool {
+    (index + 1..project.steps.len()).any(|at| matches!(&project.steps[at].task, Task::PartOff(off) if off.model == model && off.end == end) && may_be_cut(project, at, not_run))
 }
 
 /// Builds a step of either kind: every reason it is not cut. `parts` holds the
@@ -308,18 +356,25 @@ pub(super) fn flat_mills<'a>(project: &'a Project, task: &Task, ids: &[String]) 
     if errors.is_empty() { Ok(mills) } else { Err(errors) }
 }
 
-/// Of step `index`, where it cuts a part that a step above it parted off, or any of
-/// a bar that one cut right through: the piece past the slot is loose then, and
+/// Of step `index`, where it cuts a part that a step above it parted off by the chuck, or
+/// any of a bar that one cut right through there: the piece past the slot is loose then, and
 /// nothing is to be cut beside it. In words.
+///
+/// Parted off at its far end a part is still driven by the chuck, and is cut on. It is not
+/// parted off there again. What else is cut there is asked of the moves ([`super::driven`]).
 fn parted_off(project: &Project, index: usize) -> Option<String> {
     let step = &project.steps[index];
     project.steps[..index].iter().filter(|above| !project.is_suppressed(above)).find_map(|above| {
         let Task::PartOff(off) = &above.task else { return None };
         let placed = part_of(project, off.model)?;
-        if !cuts_part(project, step, placed) {
-            return (off.neck == 0.0).then(|| format!("\"{}\" above cuts the bar in two, and nothing is cut after that: move this step above it.", above.name));
+        if off.end == End::Far {
+            let again = matches!(&step.task, Task::PartOff(own) if own.model == off.model && own.end == End::Far);
+            return again.then(|| format!("\"{}\" is parted off at its far end already, by \"{}\" above.", placed.name, above.name));
         }
-        Some(if matches!(step.task, Task::PartOff(_)) {
+        if !cuts_part(project, step, placed) {
+            return off.goes_through().then(|| format!("\"{}\" above cuts the bar in two, and nothing is cut after that: move this step above it.", above.name));
+        }
+        Some(if matches!(&step.task, Task::PartOff(own) if own.end == End::Chuck) {
             format!("\"{}\" is parted off already, by \"{}\" above.", placed.name, above.name)
         } else {
             format!("\"{}\" is parted off by \"{}\" above, and nothing of it is cut after that: move this step above it.", placed.name, above.name)
