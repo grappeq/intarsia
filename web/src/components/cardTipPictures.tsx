@@ -299,6 +299,18 @@ const PICTURES: Record<PictureName, (f: Figures) => ReactNode> = {
       {f.stock && <T x={24} y={125} anchor="start">{`material ${f.stock}`}</T>}
     </>
   ),
+  "too-high-lifted": (f) => (
+    <>
+      <rect className="S" x={20} y={50} width={240} height={60} />
+      <rect className="P" x={100} y={34} width={80} height={48} />
+      <rect className="H" x={100} y={34} width={80} height={16} />
+      {rise(140, 82, 110)}
+      <T x={140} y={24} look="hot">above the material</T>
+      <T x={140} y={70}>your part</T>
+      <T x={150} y={100} look="on" anchor="start">{f.lift ? `lifted ${f.lift}` : "lifted"}</T>
+      {f.stock && <T x={24} y={125} anchor="start">{`material ${f.stock}`}</T>}
+    </>
+  ),
   "past-edge": () => (
     <>
       <rect className="S" x={30} y={10} width={170} height={108} />

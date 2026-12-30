@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { undersideOf, shapesOf } from "./features";
 import { bottomShapes, plate, pocket, project, topShapes, turn } from "./testParts";
-import { cannotLayOver, unlaidWords, withUndersideUnlaid } from "./unlaid";
+import { fitsLowered, cannotLayOver, unlaidWords, withUndersideUnlaid } from "./unlaid";
 import { reducer, initial as start, type Action, type AppState } from "../state/store";
 import { vi } from "vitest";
 
@@ -64,5 +64,18 @@ describe("a part that cannot be laid on its other face", () => {
     const thin = reducer(state, { type: "editDrawing", update: (now) => ({ ...now, base: { ...now.base, thickness: 9 } }) });
     expect(undersideOf(thin.project.design!, 1).map((r) => [r.id, r.feature!.lost])).toEqual([[4, true]]);
     for (const region of thin.project.design!.regions) expect(region.feature!.floor).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("a part too high only for being lifted", () => {
+  it.each([
+    ["lifted and short enough", 10, 5, true],
+    ["lifted, as high as the material is thick", 12, 1, true],
+    ["lifted, and too high on the bottom as well", 14, 5, false],
+    ["too high by less than is shown", 12.0004, 1, false],
+    ["too high and not lifted", 14, 0, false],
+    ["lifted and inside the material", 8, 2, false],
+  ] as const)("%s", (_name, high, lift, fits) => {
+    expect(fitsLowered({ size: [10, 10, high], lift }, 12)).toBe(fits);
   });
 });

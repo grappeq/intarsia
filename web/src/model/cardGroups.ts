@@ -222,7 +222,10 @@ export function cardGroups(of: GroupsOf): CardGroups {
     groups.look.push({ ...stateRow("unchecked", "part-not-checked", "warn", of.card.text, of.card.title), source: { of: "unchecked", bring: of.card.bring } });
   }
   for (const check of of.sits) groups.look.push({ ...stateRow(`sits-${check.kind}`, SIT_KINDS[check.kind], check.refused ? "danger" : "warn", CHECK_MARKS[check.kind], check.text), figures: of.heights });
-  for (const mark of of.marks) (mark.quiet ? groups.details : groups.look).push(markRow(mark));
+  for (const mark of of.marks) {
+    const row = markRow(mark);
+    (mark.quiet ? groups.details : groups.look).push(row.help === "cannot-lay-over" ? { ...row, figures: { ...of.heights, ...row.figures } } : row);
+  }
 
   const later: CardRowData[] = [];
   const unchecked: CardRowData[] = [];

@@ -36,6 +36,7 @@ const NAMES: Record<PictureName, true> = {
   "left-drill": true,
   "left-edge": true,
   "too-high": true,
+  "too-high-lifted": true,
   "past-edge": true,
   lifted: true,
   lost: true,

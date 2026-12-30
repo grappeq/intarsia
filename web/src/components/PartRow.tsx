@@ -10,6 +10,7 @@ import type { JoinedTable } from "../model/between";
 import { cardGroups, type CardRowData } from "../model/cardGroups";
 import { partWhereRows, ringClickActions, type CardLine, type Go } from "../model/partCard";
 import { hasSlantTurn } from "../model/slant";
+import { fitsLowered } from "../model/unlaid";
 import { reachedAll, unreachedTotal } from "../model/unreachedRows";
 import { useUnreached } from "../model/useUnreached";
 import { runGo } from "./runGo";
@@ -98,7 +99,7 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
       high: `${fmt(mm(model.size[2]))} mm`,
       lift: (model.lift ?? 0) > 0 ? `${fmt(mm(model.lift!))} mm` : undefined,
       stock: `${fmt(mm(project.base.thickness))} mm`,
-      fitsLowered: (model.lift ?? 0) > 0 && mm(model.size[2]) <= mm(project.base.thickness),
+      fitsLowered: fitsLowered(model, project.base.thickness),
     },
   });
   const go = (to: Go) => runGo(to, { arranging, activeStepId }, dispatch, project.id);

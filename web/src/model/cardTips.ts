@@ -33,6 +33,7 @@ export type PictureName =
   | "left-drill"
   | "left-edge"
   | "too-high"
+  | "too-high-lifted"
   | "past-edge"
   | "lifted"
   | "lost"
@@ -175,6 +176,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
     small: lines(more.place, figures.seen && `${figures.seen}.`, more.extra),
     picture: more.picture && picture(more.picture),
   });
+  const lower = axis ? "lower the part, under Edit." : "press “Sit on the material's bottom” in Move's row, under Edit.";
   const writeAnew = "select the part under Edit, open “Its file ▾” above the drawing, and press “Write the shapes anew”.";
 
   switch (row.help) {
@@ -302,8 +304,8 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
     case "higher-than-stock":
       if (figures.fitsLowered) {
         return kept("Your part stands too high in the material", ["It is lifted off the bottom, so its top comes out above the material. Lowered, it would fit."], {
-          todo: axis ? "lower the part, under Edit." : "press “Sit on the material's bottom” in Move's row, under Edit.",
-          picture: "too-high",
+          todo: lower,
+          picture: "too-high-lifted",
         });
       }
       return kept("Your part is higher than the material", ["It does not fit: it stands higher than the material is thick."], {
@@ -311,6 +313,12 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
         picture: "too-high",
       });
     case "cannot-lay-over":
+      if (figures.fitsLowered) {
+        return kept("This part cannot be turned over", ["It is lifted off the bottom, so its top comes out above the material, and it cannot be laid on its other face. Lowered, it would fit."], {
+          todo: lower,
+          picture: "too-high-lifted",
+        });
+      }
       return kept("This part cannot be turned over", ["It stands higher than the material is thick, so it cannot be laid on its other face."], {
         todo: "use thicker material, or lay the part another way up so that it stands lower.",
         picture: "too-high",

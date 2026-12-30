@@ -19,6 +19,11 @@ export function cannotLayOver(model: Pick<PlacedModel, "lift" | "size">, thickne
   return lift + (model.size?.[2] ?? 0) > thickness + SLACK;
 }
 
+/** True for a part that stands higher than the material is thick only for being lifted: down on the bottom it would fit. */
+export function fitsLowered(model: Pick<PlacedModel, "lift" | "size">, thickness: number): boolean {
+  return cannotLayOver(model, thickness) && !cannotLayOver({ size: model.size, lift: 0 }, thickness);
+}
+
 /** Whether a part cannot be seen from `face` in the project's material: laid on its other face for the underside, stood on that edge for an edge. Never for the face first up. */
 export function cannotSee(model: Pick<PlacedModel, "at" | "size" | "turn" | "lift" | "tilt">, face: Face, project: Pick<Project, "design" | "base">): boolean {
   if (face === "top") return false;

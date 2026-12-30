@@ -177,6 +177,10 @@ describe("doubts and caveats", () => {
     expect(all(lifted)).not.toContain("thicker");
     expect(tip("higher-than-stock", { figures: { fitsLowered: true } }, true).todo).toBe("lower the part, under Edit.");
     expect(tip("higher-than-stock").todo).toContain("thicker");
+    expect(lifted.picture?.name).toBe("too-high-lifted");
+    const unlaid = tip("cannot-lay-over", { figures: { fitsLowered: true } });
+    expect(unlaid.todo).toBe(lifted.todo);
+    expect(all(unlaid)).not.toContain("thicker");
   });
 
   it("say of one clean side only that side", () => {
