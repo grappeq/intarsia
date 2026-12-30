@@ -1236,3 +1236,52 @@ Decided here unless the owner objects:
 - Passes go from the free end towards the chuck, climbing.
 - The spindle's speed stays the row's, and the step says how much slower than its feed it cuts.
 - A square or hexagonal stretch is turned to the circle of its corners, and said.
+
+# Parting off at either end
+
+**Decided by the owner on 2026-12-30**, on the page of pictures
+<https://claude.ai/artifact/TVkJEFXEtER56NFSuqfJ3c>: one end a step (1A). The far end takes a neck of
+0, and lower, so that the mill goes some way past the middle. Nothing under "Decided unless you
+object" there was objected to. Where this part and the one above differ, this one holds.
+
+## What it is
+
+- **A lathe profile cuts no neck.** At a held far end it leaves a stem by the rule of the low end:
+  half as thick as the outline beside it, its mills past the part by their radius at the most. A
+  free far end is as it was: the bar past the part is turned away.
+- **A parting off has an end** (`task.end`): `chuck`, the low end, which a file that names none
+  means, or `far`. The far one is the low one mirrored: the slot in the waste past the part, that
+  end's own rounding, its end face, and the neck.
+- **Offered at a held far end alone.** At a free one it is refused, in words.
+
+## The neck at the far end
+
+- Above 0 it is how thick the bar is left, 0.5 to 50 mm. **0 is right through.**
+- **Below 0, down to -1, it is right through and the tip goes that many mm past the axis**, so that
+  an error in the height leaves no pip. -0.2 is 0.2 mm past the middle.
+- The tip goes past the axis only in the slot, beside the part's end face. Along the point of a
+  rounded end it stops at the axis as now: there the part itself is under the mill.
+- A number below 0 is for the far end alone. At the end by the chuck it is refused.
+
+## What holds the part, and the order
+
+- **The far end is parted first**, since the chuck drives the bar through the low end. After a
+  parting off by the chuck, one at the far end of the same part is refused, as any cut of it is.
+- **The far end may always be cut through**: the stem or the bar by the chuck still holds.
+- **By the chuck, right through is refused** where the far end is free, and also where a step above
+  cut the bar through anywhere further out: nothing would hold the part.
+- After a far end with a neck, a step on the part itself is allowed. One past the neck or into it is
+  warned of, as past a profile's neck before.
+- After a far end cut through, a step on the part is allowed and the bar counts as sticking out
+  from there. A step that cuts past the slot is refused: that piece is loose.
+
+## Older files
+
+- The project file goes to version 35. A lathe profile's `neck` is dropped as it is read, and the
+  page says so once. More material stays on the bar than before, never less.
+
+## The pieces
+
+1. The core: parting off at the far end, its checks and its order.
+2. The core: the profile without a neck, the stem at a held far end, version 35.
+3. The page, the agent's commands and the guide: the End choice, the field gone.
