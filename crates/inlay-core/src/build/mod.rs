@@ -525,6 +525,9 @@ pub struct ToolStats {
     pub minutes: f64,
     /// Its shape, as the simulation has it: how wide it cuts at any depth.
     pub profile: crate::sim::ToolProfile,
+    /// Where it widens above its flutes to a shank wider than it cuts. None where it does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shank: Option<crate::sim::Shank>,
 }
 
 /// Builds the pocket file for a step.
@@ -1743,6 +1746,7 @@ fn written(program: &Program, machine: &Machine, name: &str, frames: &Frames) ->
                         + interpreted.dwell_minutes(Some(t.number))
                         + frames.turn_minutes(&interpreted, Some(t.number)),
                     profile: crate::sim::ToolProfile::of(&t.tool),
+                    shank: crate::sim::Shank::of(&t.tool),
                 }
             })
             .collect(),

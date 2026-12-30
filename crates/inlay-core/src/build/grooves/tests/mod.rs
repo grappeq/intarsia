@@ -2,6 +2,7 @@
 //! bar ([`judged`], [`cuts`]), what refuses it and what it says ([`said`]), and
 //! the list its grooves are picked from ([`listed`]).
 
+mod bar_angles;
 mod cuts;
 mod judged;
 mod listed;

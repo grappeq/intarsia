@@ -1618,7 +1618,8 @@ export interface BuildStats {
   toolChangeMinutes: number;
   /** What each tool does, in the order they are loaded. */
   /** `toolId`: the id of the project's tool it is; of two that are the same bit under one number, the first used. */
-  perTool: { number: number; toolId: string; name: string; cuttingLength: number; minutes: number; profile: ToolProfile }[];
+  /** `shank`: where the tool widens above its flutes, `from` mm above its tip, to a shank wider than it cuts. Missing where it does not, and from an older core. */
+  perTool: { number: number; toolId: string; name: string; cuttingLength: number; minutes: number; profile: ToolProfile; shank?: { from: number; diameter: number } }[];
 }
 
 /**
@@ -1845,6 +1846,12 @@ export interface PocketPreview {
   heights: Float32Array;
   /** Tool path: x0 y0 z0 x1 y1 z1 rapid tool line, per straight piece, in the order they are cut. */
   path: Float32Array;
+  /**
+   * How far the bar is turned at the start and at the end of each piece of `path`, degrees: two numbers a piece, in its order. The
+   * machine's sign is not in them, and at 90 the back face is up. They wind on past one turn, below 0 too, and go back by whole turns where the file
+   * calls them off. Missing for a step that does not turn the bar in its cuts or between them, and from an older core.
+   */
+  turned?: Float32Array;
 }
 
 /** One entry of the list, as it went when the stock was taken through the list. */
@@ -1881,6 +1888,12 @@ export interface TimelineStep {
   stats: BuildStats | null;
   /** The step's stretch of its file as a tool path, as in a preview, with the file's lines and tool numbers. Empty without a file. */
   path: Float32Array;
+  /**
+   * How far the bar is turned at the start and at the end of each piece of `path`, degrees: two numbers a piece, in its order. The
+   * machine's sign is not in them, and at 90 the back face is up. They wind on past one turn, below 0 too, and go back by whole turns where the file
+   * calls them off. Missing for a step that does not turn the bar in its cuts or between them, and from an older core.
+   */
+  turned?: Float32Array;
   /** The step is tied to the model: what it cuts into a part is a check among its warnings. Missing from an older core. */
   tied?: boolean;
   /** Each part checked, in the order of the drawing's models: what the stock holds over it after this step, and what this step cut into it. Missing from an older core. */

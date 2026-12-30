@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use inlay_core::around::Shown;
+use inlay_core::around::{BarAngles, Shown};
 use inlay_core::project::Project;
 use inlay_core::timeline::{by_the_list, from_the_list, Against, FromTheList};
 use serde_json::{json, Value};
@@ -18,6 +18,9 @@ pub(crate) struct Listed {
     simulated_cell: f64,
     against: Vec<Against>,
     round: Option<Rc<Shown>>,
+    /// What the angles in its file hang on, and the step they are asked of.
+    pub(crate) bar: Option<BarAngles>,
+    pub(crate) step_id: String,
 }
 
 impl Listed {
@@ -35,7 +38,7 @@ impl Listed {
 pub(crate) fn preview(project: &Project, step_id: &str) -> Option<Result<PocketPreview, Vec<String>>> {
     let parts = parts_for(&*by_the_list(project, step_id)?);
     let shown = TIMELINE.with(|kept| MODEL_MAPS.with(|maps| from_the_list(project, step_id, &mut kept.borrow_mut(), Some(&maps.borrow()), &parts)))?;
-    Some(shown.map(|FromTheList { preview, simulated_cell, against, round }| PocketPreview { preview: Rc::new(preview), gate: Gate::of(project), listed: Some(Listed { simulated_cell, against, round }) }))
+    Some(shown.map(|FromTheList { preview, simulated_cell, against, round }| PocketPreview { preview: Rc::new(preview), gate: Gate::of(project), listed: Some(Listed { simulated_cell, against, round, bar: BarAngles::of(project), step_id: step_id.to_string() }) }))
 }
 
 #[wasm_bindgen]

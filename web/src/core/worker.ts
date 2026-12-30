@@ -4,6 +4,7 @@
 import { asLostNow } from "../model/lostSaid";
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createAngleCalls } from "./angleCalls";
+import { turnedInList, turnedOf } from "./barAngles";
 import { createPace } from "./calls";
 import { turnedOutlineOf } from "./turnedOutline";
 import { rangeOf } from "../model/bodies";
@@ -153,7 +154,8 @@ const api: CoreApi = {
     if (part === "pocket" && shownFromList(project, stepId)) giveModelMaps(project, given);
     const preview = wasm.previewPart(JSON.stringify(project), stepId, part);
     try {
-      return { ...JSON.parse(preview.info), heights: preview.heights, path: preview.path, ...roundOfPreview(preview) };
+      const path = preview.path;
+      return { ...JSON.parse(preview.info), heights: preview.heights, path, ...turnedOf(preview.turned, path), ...roundOfPreview(preview) };
     } finally {
       preview.free();
     }
@@ -187,7 +189,10 @@ const api: CoreApi = {
     const info = JSON.parse(timeline.info);
     return {
       ...info,
-      steps: info.steps.map((step: object, i: number) => ({ ...step, path: timeline.path(i) })),
+      steps: info.steps.map((step: object, i: number) => {
+        const path = timeline.path(i);
+        return { ...step, path, ...turnedInList(timeline, i, path) };
+      }),
       snapshots: snapshotsOf(timeline as unknown as TimelineSnapshots, info.steps.length),
     };
   },

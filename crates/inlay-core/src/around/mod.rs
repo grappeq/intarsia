@@ -34,6 +34,7 @@ use crate::toolpath::P3;
 use crate::views::walk::SLIVER;
 use crate::views::Shape;
 
+mod bar_angles;
 mod body;
 mod corners;
 mod cutting;
@@ -48,6 +49,10 @@ mod shown;
 mod stroke;
 mod thin;
 
+pub use bar_angles::BarAngles;
+pub(crate) use bar_angles::{stroke_of, turns_the_bar};
+#[cfg(test)]
+pub(crate) use bar_angles::tests as bar_angles_tests;
 pub use body::Body;
 pub use cutting::Cutting;
 pub use left::{left_on, LeftRound, RoundLeft};

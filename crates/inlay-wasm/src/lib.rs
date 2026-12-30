@@ -4,6 +4,7 @@
 //! TypeScript types are in `web/src/core/types.ts`.
 
 mod axis;
+mod bar_angles;
 mod clearances;
 mod directions;
 mod edge_maps;
@@ -35,6 +36,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use inlay_core::around::BarAngles;
 use inlay_core::build;
 use inlay_core::feeds;
 use inlay_core::import::{dxf, svg};
@@ -812,12 +814,14 @@ pub struct StockTimeline {
     /// the 4th axis its angle.
     sides: Vec<sides::SideOfStep>,
     gate: Gate,
+    /// None on the bed.
+    bar: Option<BarAngles>,
 }
 
 impl StockTimeline {
     /// The timeline of `project`, as it is handed to the page.
     fn of(timeline: inlay_core::timeline::Timeline, project: &Project) -> StockTimeline {
-        StockTimeline { timeline, sides: sides::sides_of(project), gate: Gate::of(project) }
+        StockTimeline { timeline, sides: sides::sides_of(project), gate: Gate::of(project), bar: BarAngles::of(project) }
     }
 }
 

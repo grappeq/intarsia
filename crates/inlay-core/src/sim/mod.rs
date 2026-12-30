@@ -305,7 +305,8 @@ impl HeightMap {
 
 /// Where a tool widens above its flutes to a shank wider than it cuts:
 /// `from` above its tip up, it is `diameter` wide.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Shank {
     /// From the tip to where the tool widens, mm.
     pub from: f64,

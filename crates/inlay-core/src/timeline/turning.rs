@@ -27,8 +27,8 @@ use std::rc::Rc;
 
 use serde::Serialize;
 
-use super::{Pass, Snapshot, StepRun, Stretch, Window, Workpiece};
-use crate::around::{self, CutRound, RoundLeft, RoundMove, Shown, Stroke};
+use super::{Pass, Snapshot, StepRun, Stretch, Timeline, Window, Workpiece};
+use crate::around::{self, BarAngles, CutRound, RoundLeft, RoundMove, Shown, Stroke};
 use crate::axis::{module_of, turns_between, InFile};
 use crate::build::Built;
 use crate::gcode::{Interpreted, Segment};
@@ -39,7 +39,7 @@ use crate::tools::Tool;
 /// Whether a stretch of moves is for the round stock of `stock`. `between`: whether its
 /// step turns the bar between its cuts ([`turns_between`]).
 fn turns(stock: &Workpiece, segments: &[Segment], between: bool) -> bool {
-    (between || segments.iter().any(|s| s.turns.is_some())) && stock.laid_from_the_axis()
+    around::turns_the_bar(segments, between) && stock.laid_from_the_axis()
 }
 
 /// The moves of step `index`, `segments` of the file read as `file`, as the
@@ -53,8 +53,7 @@ fn moves_of(project: &Project, index: usize, segments: &[Segment], file: &Interp
     let moves = segments.iter().map(|s| {
         // Every move of a file on the axis has an angle said before it: the
         // file is refused otherwise.
-        let stands = s.turns.map_or_else(|| file.said_before(s.line).map(|(a, _)| a), |turns| Some(turns[0]))?;
-        let stroke = Stroke { from: at(s.from), to: at(s.to), ..Stroke::of(s, stands, a_sign) };
+        let stroke = Stroke { from: at(s.from), to: at(s.to), ..around::stroke_of(s, file, a_sign)? };
         Some(RoundMove { stroke, rapid: s.rapid, feed: s.feed, tool: s.tool, line: s.line })
     });
     Some((moves.collect::<Option<Vec<_>>>()?, axis.turn_rate()))
@@ -298,6 +297,30 @@ impl<'a> Turned<'a> {
 /// What a step says of a part whose lines round the bar are not at hand.
 fn not_checked(name: &str) -> String {
     format!("What this step cuts while the bar turns is not checked against the part \"{name}\".")
+}
+
+impl Timeline {
+    /// The angles the bar is turned to over the moves of step `step`, its stretch of the
+    /// file it is cut by, as [`BarAngles::turned`] gives them: that file may hold steps
+    /// before it, and says the angles. `bar` is of the project the list is of. Empty for
+    /// a step with no such moves.
+    pub fn turned(&self, bar: &BarAngles, step: usize) -> Vec<[f64; 2]> {
+        let Some(went) = self.steps.get(step) else { return Vec::new() };
+        // Steps that could not be joined were cut each from its own file.
+        let joined = went.file.and_then(|file| self.files.get(file)?.built.as_ref());
+        let file = joined.or_else(|| went.part.as_deref()?.as_ref().ok());
+        file.map(|file| bar.turned(&went.step_id, &went.segments, &file.interpreted)).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+impl Timeline {
+    /// The angles the round stock is cut with by step `index`.
+    pub(crate) fn cut_at(&self, project: &Project, index: usize) -> Vec<[f64; 2]> {
+        let went = &self.steps[index];
+        let file = self.files[went.file.unwrap()].built.as_ref().unwrap();
+        moves_of(project, index, &went.segments, &file.interpreted).unwrap().0.iter().map(|m| m.stroke.turned).collect()
+    }
 }
 
 /// What is said of cuts that ask the axis to turn faster than `rate` degrees a
