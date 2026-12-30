@@ -66,6 +66,8 @@ mod kept_off;
 pub(crate) use self::kept_off::kept_off;
 use self::down_to_part::*;
 mod slopes_left;
+mod tied_notes;
+pub(crate) use self::tied_notes::noted_now;
 mod inlay_vcarve;
 use self::inlay_vcarve::*;
 mod inlay_flat;
@@ -77,6 +79,7 @@ pub use self::pocket::*;
 mod tied;
 use self::tied::*;
 mod mouths;
+pub(crate) use self::mouths::may_run_out_into;
 mod grooves;
 pub use self::grooves::{listed, Grooves};
 mod turning_tasks;
@@ -726,18 +729,7 @@ pub(crate) fn build_lying(
     // cuts each shape from where to where the model says, and never to the
     // depths typed into it. Finishing to the model has none typed into it.
     let refused = crate::heights::refusals(project, step);
-    let cuts = match (&step.from_model, &step.task) {
-        (
-            Some(_),
-            Task::Pocket { .. }
-            | Task::Contour { .. }
-            | Task::Chamfer { .. }
-            | Task::Drill { .. }
-            | Task::Thread { .. }
-            | Task::Finish(_),
-        ) => Some(crate::heights::shape_cuts(project, step)?),
-        _ => None,
-    };
+    let cuts = tied_notes::tied_cuts(project, step)?;
     if !refused.is_empty() {
         return Err(refused);
     }
@@ -1521,25 +1513,9 @@ pub(crate) fn build_lying(
         // What the step cuts otherwise than when it was last generated, for
         // the user to see: not a fault.
         notes: {
-            let mut notes = notes;
-            if let Some(changed) = cuts
-                .as_ref()
-                .and_then(|cuts| crate::heights::since_built(project, step, cuts))
-            {
-                notes.push(changed);
-            }
-            if let Some(unused) = cuts
-                .as_ref()
-                .and_then(|cuts| crate::heights::leave_not_applied(project, step, cuts))
-            {
-                notes.push(unused);
-            }
-            if let Some(short) = cuts
-                .as_ref()
-                .and_then(|cuts| crate::heights::cut_short(step, cuts))
-            {
-                notes.push(short);
-            }
+            let (changed, others) = tied_notes::tied_notes(project, step, cuts.as_deref());
+            notes.extend(changed);
+            notes.extend(others);
             notes
         },
         program,

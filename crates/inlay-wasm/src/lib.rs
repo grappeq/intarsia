@@ -707,7 +707,8 @@ fn preview_of(
     if let Some(preview) = kept {
         return Ok(preview);
     }
-    let preview = Rc::new(build::preview_given(project, step_id, part, parts)?);
+    // The file itself is taken from the list, where it has made it, and is there for the list.
+    let preview = Rc::new(TIMELINE.with(|kept| inlay_core::timeline::own_preview(project, step_id, part, kept, parts))?);
     KEPT.with(|k| {
         let mut k = k.borrow_mut();
         k.retain(|e| e.part != part);
@@ -1467,6 +1468,8 @@ impl ModelAreas {
     }
 }
 
+#[cfg(test)]
+mod made_once;
 #[cfg(test)]
 mod walls;
 

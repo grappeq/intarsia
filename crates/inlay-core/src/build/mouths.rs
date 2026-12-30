@@ -273,6 +273,20 @@ pub(super) fn clears_shapes(step: &Step) -> bool {
     matches!(step.task, Task::Pocket { .. }) && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
 }
 
+/// The places in the list of the pockets above step `index` that its own cuts may hang on: a
+/// piece of a split area that it cuts runs out into what they clear, where their files can be
+/// made. None for a step that cuts no such piece.
+pub(crate) fn may_run_out_into(project: &Project, index: usize) -> Vec<usize> {
+    let step = &project.steps[index];
+    let pieces = |r: &crate::project::DesignRegion| {
+        step.region_ids.contains(&r.id) && r.feature.as_ref().is_some_and(|f| f.areas.iter().any(|a| whole_of(&a.key).is_some()))
+    };
+    if !clears_shapes(step) || !project.design.iter().flat_map(|d| &d.regions).any(pieces) {
+        return Vec::new();
+    }
+    (0..index).filter(|&at| !project.steps[at].suppressed && clears_shapes(&project.steps[at])).collect()
+}
+
 /// The shapes of the part `model`, but its outlines, that the pocket `s`
 /// clears, as [`cleared_shapes`] has them: nothing where
 /// [`crate::heights::shape_cuts`] refuses it or it has no end mill known.

@@ -31,6 +31,7 @@ mod output;
 mod general;
 mod pieces;
 mod mouths;
+pub(crate) use self::mouths::floor_then_notch;
 mod open_ring;
 mod turned;
 mod turning_tasks;

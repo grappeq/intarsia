@@ -30,7 +30,8 @@
 
 use std::rc::Rc;
 
-use super::{hash_of, is_rest, own_part_key, Pass, StepRun, StockFile};
+use super::made_once::file_key;
+use super::{hash_of, Pass, StepRun, StockFile};
 use crate::build::counts::{counts_as_cut, in_the_stock};
 use crate::build::{self, Built};
 use crate::progress::{self, Stage};
@@ -58,18 +59,7 @@ fn as_if_cut(names: &[&str]) -> String {
 impl Pass<'_> {
     /// What the file of step `index` is kept by.
     pub(super) fn build_key(&self, index: usize) -> u64 {
-        let step = &self.project.steps[index];
-        // A facing that takes something from the list hangs on what the
-        // step's own key hangs on; any other part on itself alone.
-        let listed = matches!(step.task, Task::Facing { above_auto: true, .. } | Task::Facing { margin_auto: true, .. });
-        let word = crate::turn::part_key(self.project, index);
-        // A pocket or a contour built on the stock hangs on it, which hangs on every step
-        // above it, as its key does.
-        if listed || is_rest(&step.task) || self.stands[index] {
-            hash_of(self.keys[index], &[&word])
-        } else {
-            own_part_key(self.base, &self.texts[index], &word, self.at_hand[index].as_deref())
-        }
+        file_key(self.project, index, (self.base, self.texts, self.at_hand, self.keys), self.stands[index])
     }
 
     /// Once all of the list is cut: has the steps below one whose file is not to be run say

@@ -277,6 +277,19 @@ fn faced_after_glue() -> Project {
     p
 }
 
+/// The projects of `golden_builds`, each with its name, and with the parts at hand where the
+/// build has them.
+pub(crate) fn golden_projects() -> Vec<(&'static str, Project, Parts)> {
+    let with_parts = |(name, project, golden): (&'static str, Project, Golden)| {
+        let parts = match &golden {
+            Golden::Given(_, part) | Golden::Listed(_, Some(part)) => golden_at_hand(&project, part),
+            _ => Parts::none(),
+        };
+        (name, project, parts)
+    };
+    golden_builds().into_iter().map(with_parts).collect()
+}
+
 /// Projects of drawn shapes that together take every path through the
 /// making of a file that stage 3 rewrites (a pocket's clearing with one
 /// end mill and with several, a contour, a chamfer and a drilling, each

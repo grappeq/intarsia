@@ -259,6 +259,9 @@ pub fn went_through(before: [f64; 2], then: f64) -> bool {
 /// rest.
 const NAMED: usize = 4;
 
+/// What the note of [`since_built`] begins with, and no other.
+pub(crate) const SINCE_BUILT: &str = "Since it was last generated: ";
+
 /// What a step tied to the model cuts otherwise than when it was last
 /// generated, in one note, each shape once in the step's order: "Since it
 /// was last generated: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1
@@ -315,7 +318,7 @@ pub fn since_built(project: &Project, step: &Step, cuts: &[ShapeCut]) -> Option<
     } else {
         String::new()
     };
-    Some(format!("Since it was last generated: {stock}{listed}."))
+    Some(format!("{SINCE_BUILT}{stock}{listed}."))
 }
 
 /// What of `named`, a shape or a level, is cut otherwise `now` than `before`:

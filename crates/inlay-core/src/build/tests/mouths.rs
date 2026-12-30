@@ -338,7 +338,7 @@ fn notch_carried(p: &Project) -> bool {
 
 /// The floor by step "a", the notch alone by step "b", in the notched part
 /// turned 0: the project, its outline's id and the notch's key.
-fn floor_then_notch() -> (Project, u32, String) {
+pub(crate) fn floor_then_notch() -> (Project, u32, String) {
     let (mut p, outline) = notched(0.0);
     p.steps = vec![tied_pocket("a", vec![outline], &["t-six"]), tied_pocket("b", vec![outline], &["t-endmill"])];
     tie_of(&mut p, "a").levels = [(outline, vec![key(&p, outline, FLOOR)])].into();

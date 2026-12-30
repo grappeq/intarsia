@@ -36,6 +36,7 @@ mod from_angle;
 mod from_the_list;
 mod in_a_run;
 mod lying;
+mod made_once;
 mod not_in_the_file;
 mod not_run;
 mod turning;
@@ -43,6 +44,7 @@ mod turning;
 use facing_into::By;
 pub use from_angle::{seen_at_angle, SeenAtAngle};
 pub use from_the_list::{by_the_list, from_the_list, FromTheList};
+pub use made_once::own_preview;
 
 /// Most cells per side of the stock as it is handed out for drawing. The
 /// steps are simulated on the finer grid a single file is simulated on.
@@ -686,6 +688,8 @@ impl Outcome {
 pub struct Cache {
     plugs: HashMap<u64, Rc<Result<Preview, Vec<String>>>>,
     builds: HashMap<u64, Rc<Result<Built, Vec<String>>>>,
+    /// The files previews of single steps made, for the list to take.
+    made: made_once::Made,
     outcomes: HashMap<u64, Outcome>,
     /// The fresh stock's snapshot and what it holds over each part checked,
     /// by the key of what it was checked against.
@@ -814,6 +818,7 @@ fn keys_of(project: &Project, parts: &Parts) -> Keys {
     // A step after a turn is cut as the material then lies.
     let texts: Vec<String> =
         project.steps.iter().enumerate().map(|(at, step)| text(step) + &crate::turn::key(project, at)).collect();
+    let texts = made_once::with_those_beside(project, texts);
     // Of a pocket that clears down to the part, which of its parts are at
     // hand; None for every other step.
     let at_hand: Vec<Option<String>> = project
@@ -941,7 +946,7 @@ fn taken_through(
         if !step.task.has_second_file() || project.is_suppressed(step) {
             continue;
         }
-        let key = hash_of(base, &[texts[index].as_str()]);
+        let key = made_once::plug_key(project, index, base, &texts[index]);
         used_plugs.insert(key);
         // Through a part of the list, only what is glued in there.
         let glued_in = |s: &Step| matches!(&s.task, Task::Glue { inlay_id } if *inlay_id == step.id);
@@ -951,10 +956,7 @@ fn taken_through(
         let plug = cache
             .plugs
             .entry(key)
-            .or_insert_with(|| {
-                progress::report(Stage::Plug, index, count);
-                Rc::new(build::preview(project, &step.id, Part::Plug))
-            })
+            .or_insert_with(|| cache.made.plug_or_built(project, index, key, count))
             .clone();
         plugs.insert(step.id.as_str(), plug);
     }
@@ -1003,7 +1005,7 @@ fn taken_through(
                 ))
     };
     if let Some(lost) =
-        (0..resume).find(|&i| on_the_stock(i) && !cache.builds.contains_key(&hash_of(keys[i], &[&crate::turn::part_key(project, i)])))
+        (0..resume).find(|&i| on_the_stock(i) && !cache.builds.contains_key(&hash_of(keys[i], &[&made_once::word(project, i)])))
     {
         resume = kept_before(lost);
     }
@@ -1177,7 +1179,7 @@ fn taken_through(
     // The files of the steps below, by either of the keys [`Pass::part`] may
     // keep them by.
     for index in count..of_all.len() {
-        let word = crate::turn::part_key(project, index);
+        let word = made_once::word(project, index);
         used_builds.insert(hash_of(of_all[index], &[&word]));
         used_builds.insert(own_part_key(base, &texts[index], &word, at_hand[index].as_deref()));
     }
@@ -1190,6 +1192,9 @@ fn taken_through(
     }
     cache.builds.retain(|key, _| used_builds.contains(key));
     cache.plugs.retain(|key, _| used_plugs.contains(key));
+    if count == of_all.len() {
+        cache.made.clear();
+    }
 
     let parts = project
         .steps
@@ -1946,9 +1951,8 @@ impl Pass<'_> {
             // A hair over, so that the first pass starts in the air.
             .map(|top| (top.max(0.0) * 100.0).ceil() / 100.0);
         if !self.cache.builds.contains_key(&key) || (listed && index >= self.resume) {
-            progress::report(Stage::Build, index, self.project.steps.len());
-            let built = build::build_given(self.project, &step.id, Part::Pocket, standing, None, self.parts);
-            self.cache.builds.insert(key, Rc::new(built));
+            let built = self.cache.made.file_or_built(self.project, index, key, standing, self.parts);
+            self.cache.builds.insert(key, built);
         }
         (self.cache.builds[&key].clone(), standing)
     }
