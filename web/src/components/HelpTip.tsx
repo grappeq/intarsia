@@ -86,6 +86,8 @@ export function Tip({ entry, mark: shown = "?", label, className = "help-mark" }
           ref={card}
           id={id}
           role="tooltip"
+          // A press on a card that can be scrolled leaves the focus on the mark: losing it would close the card.
+          onMouseDown={entry.body ? (e) => e.preventDefault() : undefined}
           className={entry.body ? "help-card card-tip" : `help-card${entry.picture ? " with-picture" : ""}${entry.stacked ? " stacked" : ""}`}
           style={place ? place : { left: 0, top: 0, visibility: "hidden" }}
         >

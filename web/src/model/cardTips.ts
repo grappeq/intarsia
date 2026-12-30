@@ -56,21 +56,12 @@ export interface TipContext {
   axis: boolean;
 }
 
-/** The most sentences of one note listed one by one. */
-export const MOST_NOTES = 5;
-
 const capital = (words: string) => words.replace(/^./, (c) => c.toUpperCase());
 
 /** "Deepest at …" is "thickest" for material left. */
 const thickest = (place: string | undefined) => (place === undefined ? undefined : capital(place.replace(/^deepest /, "thickest ")));
 
 const lines = (...all: (string | undefined)[]): string[] => all.filter((line): line is string => !!line);
-
-/** A core's note, one sentence to a line; at most `MOST_NOTES`, then how many more. */
-function listed(sentences: readonly string[]): string[] {
-  const more = sentences.length - MOST_NOTES;
-  return more > 0 ? [...sentences.slice(0, MOST_NOTES), `And ${more} more.`] : [...sentences];
-}
 
 /** Why a hole is not reached, by the core's sentence (`holes.rs`); "other" claims no reason. */
 export type HoleReason = "under" | "closed" | "covered" | "slant" | "other";
@@ -83,38 +74,49 @@ export function holeReason(sentence: string): HoleReason {
   return "other";
 }
 
-const HOLE_WORDS: Record<HoleReason, { title: string; sentence: string; picture: PictureName; todo?: (axis: boolean) => string }> = {
+/** `one` and `many` name the holes of a reason where there are holes of others beside them. */
+const HOLE_WORDS: Record<HoleReason, { title: string; sentence: string; picture: PictureName; one: string; many: string; todo?: (axis: boolean) => string }> = {
   under: {
     title: "This hole opens underneath",
     sentence: "It opens downward, under the part. The bit comes from above, so it cannot get in.",
     picture: "hole-under",
+    one: "opens underneath",
+    many: "open underneath",
     todo: () => "add a Turn step, so that the hole faces up, and cut it after the turn.",
   },
   closed: {
     title: "This hole is closed all round",
     sentence: "It lies inside the part, so no bit can get into it.",
     picture: "hole-closed",
+    one: "is closed all round",
+    many: "are closed all round",
     todo: () => "nothing by cutting. Check that the model is meant to have it.",
   },
   covered: {
     title: "Something is in the way",
     sentence: "Part of the model lies over this hole, so the bit cannot come straight down into all of it.",
     picture: "hole-covered",
+    one: "is covered in part",
+    many: "are covered in part",
     todo: () => "if the hole can be reached from another side, add a Turn step that brings that side up.",
   },
   slant: {
     title: "This hole is at a slant",
     sentence: "The bit goes straight down, and this hole does not.",
     picture: "hole-slant",
+    one: "is at a slant",
+    many: "are at a slant",
     todo: (axis) =>
       axis
         ? "if the hole leans across the bar, add a Turn step under “4th axis” that turns the bar until the hole points up, and cut it there."
-        : "turn the part with Rotate, under Edit, until the hole points straight up.",
+        : "if the hole opens straight out of a side of the part, add a Turn step that brings that side up. If not, turn the part with Rotate, under Edit, until the hole points straight up.",
   },
   other: {
     title: "A hole is not reached",
     sentence: "A bit coming from above does not cut it.",
     picture: "hole-other",
+    one: "is not cut from above",
+    many: "are not cut from above",
   },
 };
 
@@ -127,13 +129,20 @@ function holeTip(sentences: readonly string[], { axis }: TipContext): CardTip {
   const n = sentences.length;
   const many = n > 1;
   const mixed = count(most) < n;
+  // Of several reasons each has its own: what suits the most common may be wrong for another.
+  const each = [...new Set(reasons)]
+    .sort((a, b) => count(b) - count(a))
+    .flatMap((reason) => {
+      const todo = HOLE_WORDS[reason].todo?.(axis);
+      return todo ? [`${count(reason)} ${count(reason) === 1 ? HOLE_WORDS[reason].one : HOLE_WORDS[reason].many}: ${todo}`] : [];
+    });
   return {
     title: many ? `${n} holes are not reached` : words.title,
     sentences: many
       ? [mixed ? `The most common reason, for ${count(most)} of them, is shown.` : "All for the same reason.", `${words.title}. ${words.sentence}`]
       : [words.sentence],
-    todo: words.todo?.(axis),
-    small: listed(sentences),
+    todo: mixed ? each.join(" ") || undefined : words.todo?.(axis),
+    small: [...sentences],
     picture: { name: words.picture, figures: {} },
   };
 }
@@ -175,12 +184,12 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
       return {
         title: sentences.length > 1 ? "The bottoms of these holes are not known" : "The bottom of this hole is not known",
         sentences: ["The hole is open at its bottom, so the app gives no bottom for it."],
-        small: listed(sentences),
+        small: sentences,
         picture: picture("hole-bottom"),
       };
     case "cut-loose":
       return kept("Your part comes loose", [`${step} cuts your part free of the stock, and nothing holds it at the end of the list.`, "It is loose once cut, and the tool can throw it."], {
-        todo: figures.tabs ? "add tabs to that step before you run it." : "change that step, or leave tabs on a cut before it, so that something holds your part. Do it before you run it.",
+        todo: figures.tabs ? "check that this step leaves tabs, and that they are thick enough to hold your part, before you run it." : "change that step, or leave tabs on a cut before it, so that something holds your part. Do it before you run it.",
         picture: "cut-loose",
       });
     case "cut-into": {
@@ -234,7 +243,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
     case "left-sloped":
       return placed(
         "Material is left on slopes",
-        [`${capital(upTo)} still stands over sloped or curved faces.`, "A pocket down to the part cuts a slope like stairs. “Finish to the model” smooths them, except in corners too tight for its ball end mill."],
+        [`${capital(upTo)} still stands over sloped or curved faces.`, `A pocket down to the part cuts a slope like stairs.${axis ? "" : " “Finish to the model” smooths them, except in corners too tight for its ball end mill."}`],
         {
           todo: axis ? undefined : "clear with a pocket down to the part, then add “Finish to the model”.",
           picture: "slopes",
@@ -288,8 +297,15 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
     case "cut-free":
       return kept("Your part is cut off", ["The cut goes right through, so your part comes free."], { picture: "cut-free" });
     case "nothing-differs":
-      return { title: "Nothing differs from your part", sentences, small: [] };
+      // Of one side, its own words: another side may have something to say.
+      return { title: /^line-side\d+-clean$/.test(row.id) ? row.text : "Nothing differs from your part", sentences, small: [] };
     case "higher-than-stock":
+      if (figures.fitsLowered) {
+        return kept("Your part stands too high in the material", ["It is lifted off the bottom, so its top comes out above the material. Lowered, it would fit."], {
+          todo: axis ? "lower the part, under Edit." : "press “Sit on the material's bottom” in Move's row, under Edit.",
+          picture: "too-high",
+        });
+      }
       return kept("Your part is higher than the material", ["It does not fit: it stands higher than the material is thick."], {
         todo: "use thicker material, or lay the part another way up so that it stands lower.",
         picture: "too-high",
@@ -305,7 +321,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
         picture: "past-edge",
       });
     case "underside-not-cut":
-      return kept("Your part is lifted off the bottom", ["A cut through the material leaves that much under it, and its underside is not cut in this setup."], {
+      return kept("Your part is lifted off the bottom", ["A cut through the material leaves some of it under your part, and its underside is not cut in this setup."], {
         // On the bar a part is off the bottom as it lies on the axis: nothing is to be put down there.
         todo: axis ? "add a Turn step under “4th axis” that brings the underside up, and cut it there." : "if you did not mean that, press “Sit on the material's bottom” in Move's row, under Edit.",
         picture: "lifted",
@@ -313,7 +329,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
     case "lost-shapes": {
       const n = figures.count ?? 1;
       return kept("A step has lost shapes", [`${n} ${n === 1 ? "shape that a step uses is" : "shapes that a step uses are"} not in your part as it is now. Nothing cuts ${n === 1 ? "it" : "them"}.`], {
-        todo: "open that step, press “Take lost shapes out”, and pick the shapes again.",
+        todo: "open that step, take the lost shapes out of it, and pick the shapes again.",
         picture: "lost",
       });
     }
@@ -323,7 +339,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
         picture: "overhang",
       });
     case "uneven-bevel":
-      return { title: "This bevel is not even", sentences: ["A chamfer cuts a bevel or rounding along part of an edge only where it is one even strip. Where it is not, it is not cut."], small: [], picture: picture("bevel") };
+      return { title: "A bevel that is not even", sentences: ["A chamfer cuts a bevel or rounding along part of an edge only where it is one even strip. Here it is not, so it is not cut."], small: [], picture: picture("bevel") };
     case "faces-doubted":
       return kept("The file disagrees with itself", ["At a round wall the file's faces say one thing and its triangles another. The app believes the triangles."], {
         todo: "check that wall on your part before you cut.",
@@ -371,7 +387,7 @@ function groovesTip(figures: Figures): CardTip {
     title: one ? "Nothing cuts this groove yet" : "Nothing cuts these grooves yet",
     sentences: [`Your part has ${n} ${one ? "groove" : "grooves"} of one kind that no Grooves step in your list cuts.`],
     todo: "open a Grooves step, or add one under “4th axis”, and click them on the part. One step holds one kind of groove.",
-    small: figures.from !== undefined && figures.to !== undefined ? [`From ${figures.from} to ${figures.to} mm along the bar.`] : [],
+    small: figures.from !== undefined && figures.to !== undefined ? [`From ${figures.from} to ${figures.to} mm, measured along the bar from your part's end by the chuck.`] : [],
     picture: { name: "grooves", figures },
   };
 }

@@ -5,7 +5,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { ShapeJudged, SideChecked } from "../core/types";
 import { sideRows, stillJoinedRow, type Say } from "./between";
 import type { CardRowData, HelpKind } from "./cardGroups";
-import { cardTip, holeReason, MOST_NOTES, type CardTip } from "./cardTips";
+import { cardTip, holeReason, type CardTip } from "./cardTips";
 import { grooveLines } from "./grooves";
 import { noteMarks } from "./notes";
 import { heldOutlineRow, partWhereRows, type CardLine } from "./partCard";
@@ -121,11 +121,20 @@ describe("the tip of holes not reached", () => {
     expect(t.small).toEqual(list);
   });
 
-  it(`lists at most ${MOST_NOTES} holes, then how many more`, () => {
+  it("lists every hole, however many: each place is said nowhere else", () => {
     const list = Array.from({ length: 8 }, (_, i) => sentences.closed.replace("(46, 7)", `(${i}, 1)`));
     const t = tip("hole-not-reached", { title: list.join("\n") });
-    expect(t.small).toEqual([...list.slice(0, 5), "And 3 more."]);
+    expect(t.small).toEqual(list);
     expect(t.sentences[0]).toBe("All for the same reason.");
+  });
+
+  it("says what to do for each reason of several, not the most common one's for all", () => {
+    const t = tip("hole-not-reached", { title: [sentences.closed, sentences.closed, sentences.under].join("\n") });
+    expect(t.todo).toMatch(/^2 are closed all round: nothing by cutting\..* 1 opens underneath: add a Turn step/);
+  });
+
+  it("does not send a hole that opens out of a side to Rotate first", () => {
+    expect(tip("hole-not-reached", { title: sentences.slant.replace("30°", "90°") }).todo).toMatch(/^if the hole opens straight out of a side.*Turn step/);
   });
 
   it("says to turn the bar, not the part, for a slant on the 4th axis", () => {
@@ -162,9 +171,27 @@ describe("doubts and caveats", () => {
     expect(tip("underside-not-cut", {}, true).todo).toContain("Turn step");
   });
 
+  it("say to lower a part that is too high only for being lifted, and not to buy thicker material", () => {
+    const lifted = tip("higher-than-stock", { figures: { fitsLowered: true } });
+    expect(lifted.todo).toContain("Sit on the material's bottom");
+    expect(all(lifted)).not.toContain("thicker");
+    expect(tip("higher-than-stock", { figures: { fitsLowered: true } }, true).todo).toBe("lower the part, under Edit.");
+    expect(tip("higher-than-stock").todo).toContain("thicker");
+  });
+
+  it("say of one clean side only that side", () => {
+    expect(tip("nothing-differs", { id: "line-side2-clean", text: "Side 2 · As the part has it" }).title).toBe("Side 2 · As the part has it");
+    expect(tip("nothing-differs", { id: "line-none" }).title).toBe("Nothing differs from your part");
+  });
+
+  it("do not tell a step that may have tabs to add them", () => {
+    expect(tip("cut-loose", { figures: { tabs: true } }).todo).toContain("check that this step leaves tabs");
+  });
+
   it("say that Finish to the model is not built on the 4th axis, and name it on the bed", () => {
     expect(tip("left-sloped").todo).toContain("Finish to the model");
     expect(tip("left-sloped", {}, true).todo).toBeUndefined();
+    expect(tip("left-sloped", {}, true).sentences.join(" ")).not.toContain("Finish");
     expect(tip("left-sloped", {}, true).small.join(" ")).toContain("not built yet");
   });
 });
@@ -190,7 +217,7 @@ describe("the tips of the facts that are no line of the card", () => {
     const [line] = grooveLines(project as never, 1, { grooves: [groove, groove], cannot: [] } as never, null);
     const t = cardTip(row("grooves", { title: undefined, figures: line.figures }), { axis: true })!;
     expect(all(t)).toContain("2 grooves");
-    expect(t.small).toEqual(["From 0.8 to 100 mm along the bar."]);
+    expect(t.small).toEqual(["From 0.8 to 100 mm, measured along the bar from your part's end by the chuck."]);
     expect(t.picture?.figures).toMatchObject({ count: 2, from: "0.8", to: "100" });
   });
 

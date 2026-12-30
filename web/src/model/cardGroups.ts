@@ -82,6 +82,8 @@ export interface Figures {
   high?: string;
   lift?: string;
   stock?: string;
+  /** The part is too high only for being lifted: on the bottom it would fit. */
+  fitsLowered?: boolean;
   x?: string;
   y?: string;
 }
@@ -138,7 +140,7 @@ export interface GroupsOf {
   unreached: "missed" | "reached" | null;
   where: readonly WhereRow[];
   /** How the part stands in the material, for the pictures of what is said of how it sits. */
-  heights?: Pick<Figures, "high" | "lift" | "stock">;
+  heights?: Pick<Figures, "high" | "lift" | "stock" | "fitsLowered">;
 }
 
 const SIT_KINDS: Record<ModelCheck["kind"], HelpKind> = { tooHigh: "higher-than-stock", pastEdge: "past-edge", lifted: "underside-not-cut" };
