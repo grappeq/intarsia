@@ -8,7 +8,7 @@
 // it: on a server its file is renamed into the folder, in a browser the
 // folder is noted beside it.
 
-import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { core } from "../core/client";
 import { useFileActions } from "../state/files";
 import {
@@ -48,6 +48,7 @@ import { packed, packedText } from "../storage/modelFile";
 import { keptText, placeName } from "../storage/places";
 import { recall, remember } from "../storage/view";
 import { downloadBytes, downloadText, fileStem, pickTextFile } from "../util/files";
+import { menuPlace } from "../util/menuPlace";
 import { zipFiles } from "../util/zip";
 import { ProgressLine, Spinner, useTask, useTasks } from "./Progress";
 
@@ -73,6 +74,8 @@ export function ProjectsView() {
   const [naming, setNaming] = useState<Naming | null>(null);
   // The menu that is open, by a key of its own: one at a time.
   const [menu, setMenu] = useState<string | null>(null);
+  // Where in the window it was right-clicked open; null when its button opened it, and it hangs from the button.
+  const [menuAt, setMenuAt] = useState<Point | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   // Projects are being dragged: every folder they can be dropped on says so.
   const [dragging, setDragging] = useState(false);
@@ -161,6 +164,21 @@ export function ProjectsView() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // A menu at the pointer does not go along with the line it is for: it closes when the page is scrolled, though not when its own list is, and when the window takes another size.
+  useEffect(() => {
+    if (menu === null || !menuAt) return;
+    const away = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest(".menu-items"))) setMenu(null);
+    };
+    const resized = () => setMenu(null);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("resize", resized);
+    return () => {
+      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("resize", resized);
+    };
+  }, [menu, menuAt]);
 
   const onServer = home === "server";
   const here = scope.kind === "folder" ? scope.path : "";
@@ -418,12 +436,16 @@ export function ProjectsView() {
     },
   });
 
-  const toggle = (key: string) => setMenu(menu === key ? null : key);
-  /** A right click opens a line's own menu, not the browser's; in a name being typed it is the browser's. */
+  const toggle = (key: string) => {
+    setMenuAt(null);
+    setMenu(menu === key ? null : key);
+  };
+  /** A right click opens a line's own menu at the pointer, not the browser's; in a name being typed it is the browser's. */
   const contextMenu = (key: string) => (e: ReactMouseEvent) => {
     if (e.target instanceof HTMLInputElement) return;
     e.preventDefault();
     e.stopPropagation();
+    setMenuAt({ x: e.clientX, y: e.clientY });
     setMenu(key);
   };
   const allPicked = shown.length > 0 && shown.every((p) => picked.includes(p.id));
@@ -434,7 +456,7 @@ export function ProjectsView() {
     const key = `${where === "nav" ? "f" : "l"}:${path}`;
     const name = nameOf(path);
     return (
-      <Menu label={`More for the folder ${name}`} title="Rename, move or delete" open={menu === key || menu === `${key}:move`} onToggle={() => toggle(key)}>
+      <Menu label={`More for the folder ${name}`} title="Rename, move or delete" open={menu === key || menu === `${key}:move`} at={menuAt} onToggle={() => toggle(key)}>
         {menu === `${key}:move` ? (
           <FolderPick
             folders={folders.filter((other) => !within(other, path) && depthOf(other) + 1 + Math.max(0, ...folders.filter((f) => within(f, path)).map((f) => depthOf(f) - depthOf(path))) <= MAX_FOLDER_DEPTH)}
@@ -740,7 +762,7 @@ export function ProjectsView() {
                     {p.steps !== undefined && `${plural(p.steps, "step")} · `}
                     {new Date(p.modified).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                   </span>
-                  <Menu label={`More for ${name}`} title="Rename, copy, move, save or delete" open={menu === key || menu === `${key}:move`} onToggle={() => toggle(key)}>
+                  <Menu label={`More for ${name}`} title="Rename, copy, move, save or delete" open={menu === key || menu === `${key}:move`} at={menuAt} onToggle={() => toggle(key)}>
                     {menu === `${key}:move` ? (
                       <FolderPick folders={folders} current={p.folder} none="Unfiled" onPick={(folder) => void move([p.id], folder)} />
                     ) : (
@@ -821,8 +843,22 @@ function sameFolderOf(ids: string[], projects: db.ProjectSummary[]): string | un
   return folders.size === 1 ? [...folders][0] : undefined;
 }
 
-/** A button that opens a short list of actions: "⋯" unless it has a text. One is open at a time, which the view keeps. */
-function Menu(props: { label: string; title?: string; text?: string; open: boolean; onToggle: () => void; left?: boolean; children: ReactNode }) {
+/** A place in the window, in px. */
+type Point = { x: number; y: number };
+
+/** A button that opens a short list of actions: "⋯" unless it has a text. One is open at a time, which the view keeps. The list hangs from the button, or is `at` the place that was right-clicked. */
+function Menu(props: { label: string; title?: string; text?: string; open: boolean; at?: Point | null; onToggle: () => void; left?: boolean; children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null);
+  // After every draw: the folders to move to take another size than the actions they replace.
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    // Measured in the corner: near the window's right edge it would be squeezed narrow.
+    if (props.at) box.style.left = box.style.top = "0px";
+    const place = props.at && menuPlace(props.at, { width: box.offsetWidth, height: box.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+    box.style.left = place ? `${place.left}px` : "";
+    box.style.top = place ? `${place.top}px` : "";
+  });
   return (
     <details className={`menu pf-menu${props.text ? " worded" : ""}${props.left ? " left" : ""}`} open={props.open}>
       <summary
@@ -837,7 +873,8 @@ function Menu(props: { label: string; title?: string; text?: string; open: boole
         {props.text ?? "⋯"}
       </summary>
       {props.open && (
-        <div className="menu-items" role="menu">
+        // A right click on the menu itself neither moves it nor opens the browser's.
+        <div ref={list} className={`menu-items${props.at ? " context-menu" : ""}`} role="menu" onContextMenu={(e) => (e.preventDefault(), e.stopPropagation())}>
           {props.children}
         </div>
       )}
