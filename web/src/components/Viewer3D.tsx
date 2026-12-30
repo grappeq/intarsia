@@ -23,7 +23,7 @@ import { drawOnce } from "./drawOnce";
 import { buildMill, buildTurning, standMill } from "./turningBar";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
 import { lastCutOf, millStands, type MillStands } from "../model/millStands";
-import { angleWords, barAt, placeOnBar, standsAsAtEnd, turnTo, windOf } from "../model/woundPath";
+import { angleWords, barAt, placeOnBar, standsAsAtEnd, staysUp, turnTo, windOf } from "../model/woundPath";
 import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
@@ -224,8 +224,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const place = hand?.problem.at && (wind ? placeOnBar(wind, hand.piece, hand.problem.at) : hand.problem.at);
   // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
   const marks = useMemo(
-    () => (showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMovesOf(preview.path, upTo))) : NO_MARKS),
-    [showPath, showDimensions, preview, upTo],
+    () => (showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMovesOf(preview.path, upTo)), wind !== null) : NO_MARKS),
+    [showPath, showDimensions, preview, upTo, wind],
   );
 
   // The difference as it is drawn, and found again under the pointer; none where this point of the list has none.
@@ -274,7 +274,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   millNow.current = showTool ? mill : null;
   // The mill stands where the marker would, where it is drawn.
   const barTurned = wind ? barAt(wind, shownMoves) : 0;
-  const shown: ViewShown = { showPath, showRapids, hideStock, moves: shownMoves, place, turn: wind && showPath ? turnTo(wind, barTurned) : 0, mill: millNow.current !== null, marks };
+  // With no path shown the mill stands at the last cut, and the bar as it stood there. A place asked to be ringed is on the bar as it is drawn.
+  const turn = wind && !ringed ? turnTo(wind, showPath ? barTurned : barAt(wind, lastCut + 1)) : 0;
+  const shown: ViewShown = { showPath, showRapids, hideStock, moves: shownMoves, place, turn, mill: millNow.current !== null, marks };
   const shownNow = useRef(shown);
   shownNow.current = shown;
 
@@ -513,7 +515,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     const placeRings = () => {
       if (ringTags.length === 0) return;
       const { clientWidth: w, clientHeight: h } = el;
-      const down = (ringsOnNow.current || ringedNow.current !== null) && straightDown(camera.position.toArray(), controls.target.toArray());
+      const down = (ringsOnNow.current || ringedNow.current !== null) && straightDown(camera.position.toArray(), controls.target.toArray()) && staysUp(turns.rotation.x);
       for (const { ring, tag, at } of ringTags) {
         onBar.localToWorld(seen.copy(at)).project(camera);
         const inFront = down && ringVisible(ring, ringedNow.current, ringsOnNow.current) && seen.z > -1 && seen.z < 1;
@@ -539,7 +541,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
         if (inFront) tag.style.transform = `translate(${((seen.x + 1) / 2) * w}px, ${((1 - seen.y) / 2) * h}px) translate(-50%, -50%)`;
       }
     };
+    let turnedBefore = turns.rotation.x;
     const render = () => {
+      // The number under the pointer is of the bar as it stood.
+      if (turns.rotation.x !== turnedBefore) readout.style.display = "none";
+      turnedBefore = turns.rotation.x;
       lamp.intensity = sideOfCamera(camera.position.z, thickness) === "below" ? 1.6 : 0;
       renderer.render(scene, camera);
       placeLabels();
@@ -688,9 +694,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (!hand) return;
     setUpTo(hand.piece + 1 >= count ? null : hand.piece + 1);
     const at = hand.problem.at;
-    // The bar turns to where the move ends, so that its place is the tool's own; with no path shown the bar stays as it lies.
-    const lies = at && (wind && showPath ? at : place);
-    if (lies) aim.current([lies.x, lies.y, lies.bit]);
+    // The bar turns to where the move ends, so that its place is the tool's own.
+    if (at) aim.current([at.x, at.y, at.bit]);
     // Once for each move put in hand, and again where the view is made anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis, walls, turned, turnedColoured]);
@@ -698,7 +703,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   useEffect(() => {
     dressView(pathView.current, stockGroup.current, edges.current, preview.path, shownNow.current, turningGroup.current);
     redraw.current();
-  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured, mill, showTool]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, turn, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured, mill, showTool]);
 
   useEffect(() => {
     if (millMesh.current) standMill(millMesh.current, millNow.current);

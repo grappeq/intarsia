@@ -40,6 +40,9 @@ export function windOf(path: ArrayLike<number>, turned: ArrayLike<number> | unde
 /** The bar's angle at the end of the last of the first `moves` moves, and before the first where that begins, degrees. */
 export const barAt = ({ turned }: Wind, moves: number): number => turned[moves <= 0 ? 0 : Math.min(moves * 2, turned.length) - 1];
 
+/** Whether a place on the drawn bar's upper side is still on the upper side with the bar turned by `turn`, radians. */
+export const staysUp = (turn: number): boolean => Math.cos(turn) > 1e-6;
+
 /** How far the drawn bar is turned to stand at `degrees`, radians. */
 export const turnTo = ({ lie }: Wind, degrees: number): number => degrees * RAD - lie;
 

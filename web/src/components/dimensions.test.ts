@@ -56,6 +56,16 @@ describe("dimensionMarks", () => {
 });
 
 describe("pathReach and edgeMarks", () => {
+  it("says of a bar that turns only how far a cut is from its two ends", () => {
+    const cut = new Float32Array([20, 30, -1, 60, 40, -1, 0, 1, 1]);
+    const board = { width: 100, height: 80 };
+    expect(edgeMarks(board, pathReach(cut))).toHaveLength(4);
+    expect(edgeMarks(board, pathReach(cut), true).map((m) => [m.text, m.a[0], m.b[0]])).toEqual([
+      ["cut 20 to edge", 0, 20],
+      ["cut 40 to edge", 60, 100],
+    ]);
+  });
+
   // x0 y0 z0 x1 y1 z1 rapid tool line: a rapid from the corner, a plunge, two cuts, and a rapid away.
   const path = new Float32Array([
     0, 0, 5, 20, 30, 5, 1, 1, 1,

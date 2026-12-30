@@ -139,8 +139,9 @@ export function pathReach(path: Float32Array, tools: { number: number; profile: 
 /**
  * From each edge of the board to where the tools cut closest to it,
  * each line drawn at that place. An edge the cut reaches or crosses has none.
+ * `turning`: the bar turns under the tool, and only its two ends stay where they are: how far a cut is from its sides is not said.
  */
-export function edgeMarks(stock: { width: number; height: number }, reach: Reach | null): Mark[] {
+export function edgeMarks(stock: { width: number; height: number }, reach: Reach | null, turning = false): Mark[] {
   if (!reach) return [];
   const { width, height } = stock;
   const marks: Mark[] = [];
@@ -151,11 +152,11 @@ export function edgeMarks(stock: { width: number; height: number }, reach: Reach
   const [lx, ly] = [reach.left[0], within(reach.left[1], height)];
   add([0, ly, 0], [lx, ly, 0], lx);
   const [bx, by] = [within(reach.bottom[0], width), reach.bottom[1]];
-  add([bx, 0, 0], [bx, by, 0], by);
+  if (!turning) add([bx, 0, 0], [bx, by, 0], by);
   const [rx, ry] = [reach.right[0], within(reach.right[1], height)];
   add([rx, ry, 0], [width, ry, 0], width - rx);
   const [tx, ty] = [within(reach.top[0], width), reach.top[1]];
-  add([tx, ty, 0], [tx, height, 0], height - ty);
+  if (!turning) add([tx, ty, 0], [tx, height, 0], height - ty);
   return marks;
 }
 

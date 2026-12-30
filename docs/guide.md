@@ -2461,7 +2461,8 @@ Tick **Show tool path**, above the 3D view, to see where the tool goes:
 - With **Show dimensions** ticked as well, a line runs from each edge of the stock to
   where the moves drawn cut closest to it, as "cut … to edge". It measures to the tool's
   edge at the top of the stock, so a V-bit counts as wide as it is at its depth. An edge
-  the cut reaches has none.
+  the cut reaches has none. For a step that turns the bar, only the lines from its two ends are
+  drawn.
 
 ### Fit
 

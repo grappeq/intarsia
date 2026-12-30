@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PIECE } from "./pathLine";
-import { angleWords, barAt, BEND, LIFT, linesOf, linesShown, pathSets, placeOnBar, standsAsAtEnd, turnTo, windOf, type PathSet, type Wind } from "./woundPath";
+import { angleWords, barAt, BEND, LIFT, linesOf, linesShown, pathSets, placeOnBar, standsAsAtEnd, staysUp, turnTo, windOf, type PathSet, type Wind } from "./woundPath";
 
 const AXIS = { y: 10, z: -5 };
 const CEILING = 15;
@@ -207,6 +207,18 @@ describe("the slider", () => {
 
   it("says the angle from 0 to 359", () => {
     expect([0, -0, 214.4, 359.6, 360, 720, -90, -0.2, -360, -725].map(angleWords)).toEqual(["0°", "0°", "214°", "0°", "0°", "0°", "270°", "0°", "0°", "355°"]);
+  });
+
+  it("knows when a place on top has gone to the underside", () => {
+    expect([0, 80, -80, 90, 100, 180, 280, 360].map((degrees) => staysUp((degrees * Math.PI) / 180))).toEqual([true, true, true, false, false, false, true, true]);
+  });
+
+  it("brings each place of a path back under the tool on a bar drawn at a slant", () => {
+    const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const { path, wind } = wound([{ from: [0, 12, -1], to: [10, 12, -2], a: [30, 100] }], [1, 0, 0, 0, c, -s, 0, s, c].join(","));
+    const points = pointsOf(pathSets(path, NONE, CEILING, wind)[0]);
+    near(points[0], [0, 12, -1 + LIFT]);
+    near(turnedTo(wind, 100, points[points.length - 1]), [10, 12, -2 + LIFT]);
   });
 
   it("knows whether the bar stands at the end as at its last cut", () => {
