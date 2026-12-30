@@ -52,6 +52,14 @@ function AgainstSection({ against }: { against: NonNullable<ViewKeyProps["agains
   );
 }
 
+/** What the clearances say in words, as why no part fits: said with the key folded too. */
+const ClearancesLine = ({ shown }: { shown: Clearances }) =>
+  shown.layer?.line ? (
+    <p className="clearances-line" role="status">
+      {shown.layer.line}
+    </p>
+  ) : null;
+
 export function ViewKey({ against, clearances, path, folded, onFold }: ViewKeyProps) {
   const clear = clearances.offered && clearances.on;
   const lines = path && (path.tools.length > 0 || path.through);
@@ -62,7 +70,10 @@ export function ViewKey({ against, clearances, path, folded, onFold }: ViewKeyPr
         {folded ? "Open" : "Fold"}
       </button>
       {folded ? (
-        <h4>Colours</h4>
+        <>
+          <h4>Colours</h4>
+          {clear && <ClearancesLine shown={clearances} />}
+        </>
       ) : (
         <>
           {against && <AgainstSection against={against} />}
@@ -72,11 +83,7 @@ export function ViewKey({ against, clearances, path, folded, onFold }: ViewKeyPr
                 Clearances of <BitSelect shown={clearances} />
               </h4>
               {clearances.layer && clearances.layer.legend.length > 0 && <ClearancesLegend legend={clearances.layer.legend} />}
-              {clearances.layer?.line && (
-                <p className="clearances-line" role="status">
-                  {clearances.layer.line}
-                </p>
-              )}
+              <ClearancesLine shown={clearances} />
             </>
           )}
           {path && lines && (

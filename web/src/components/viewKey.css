@@ -21,7 +21,22 @@
   font-size: 13px;
 }
 .view-key.folded {
-  width: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  width: max-content;
+  max-width: min(220px, calc(100% - 16px));
+}
+.view-key.folded .view-key-fold {
+  order: 1;
+  float: none;
+}
+.view-key.folded .clearances-line {
+  order: 2;
+  flex-basis: 100%;
+}
+.view-key.folded h4 {
+  margin: 0;
 }
 .view-key h4 {
   margin: 7px 0 2px;

@@ -1705,8 +1705,8 @@ seen through the stock, the switch **Part**, starts off while the comparison is 
 plug or insert is coloured on its top. Under "Against the part" the key names the colours that
 are in the picture ("Material left", "Material left on slopes", "Cut into the part", "Cut as
 drawn"). "Cut into the part" is always listed, and reads "Cut into the part: none" where every
-cut was held against every part and none was found; where that cannot be said, as with a side
-not checked, it is listed without "none". Pointing at the stock, or tapping it, reads the
+cut was held against every part and none was found, not even one made as drawn; where that cannot
+be said, as with a side not checked or a project changed since, it is listed without "none". Pointing at the stock, or tapping it, reads the
 number there, "material left 0.30 mm" or "cut into the part 0.20 mm", also without the
 dimensions shown. On a stock whose colour is close to one of these, the app takes another
 colour for it that stands out, and the key shows the colours in use.

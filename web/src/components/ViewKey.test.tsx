@@ -69,6 +69,13 @@ describe("the key", () => {
     expect(key({ path: { ...path, rapids: false } })).not.toContain("In the air");
   });
 
+  it("folded still says why no part fits", () => {
+    const layer = { never: [], rings: [], lines: null, deep: [], labels: [], legend: ["never" as const], line: "Why not." };
+    const html = key({ clearances: clearances({ offered: true, on: true, layer }), folded: true });
+    expect(html).toContain("Why not.");
+    expect(html).not.toContain("Never cut");
+  });
+
   it("folded has its button and name alone", () => {
     const html = key({ path, folded: true });
     expect(html).toContain('aria-expanded="false">Open');

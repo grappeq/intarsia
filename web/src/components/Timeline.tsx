@@ -409,7 +409,8 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         lookFaces={choices.length > 0 ? { choices, chosen: typeof chosen === "number" && !faceView ? null : chosen, onChoose: setLooked } : undefined}
         ringed={ringedPlace}
         smallest={result.smallest}
-        everyCutChecked={everyCutChecked}
+        // Of a project that has changed since, nothing is said to be uncut.
+        everyCutChecked={everyCutChecked && !stale}
         scope={step ? `tl:${step.stepId}` : undefined}
       />
     </div>

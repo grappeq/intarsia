@@ -759,7 +759,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     tool: mill ? { on: showTool, set: setShowTool } : undefined,
   });
   // The colours of the difference are said while they are on the picture.
-  const coloured = onAgainst && againstOn && (turned ? turnedColoured : against || againstBelow);
+  const coloured = showStock && onAgainst && againstOn && (turned ? turnedColoured : against || againstBelow);
 
   return (
     <div className="viewer">
