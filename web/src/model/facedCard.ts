@@ -27,6 +27,7 @@ export function facedRow(
     tone: "check",
     text: `${side ? `${side.label} · ` : ""}Cut into by ${name !== undefined ? say.quoted(name) : "a facing"}: up to ${much}`,
     place: placeOf(where),
+    figures: { step: name !== undefined ? say.quoted(name, false) : undefined, by: "facing", amount: much },
     title: `${who} took ${much} out of the part${where}. The picture after that step shows it. The file is still given.`,
     go: say.toStep(faced.stepId),
   };

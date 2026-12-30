@@ -70,6 +70,7 @@ describe("material left on a side with an edge up", () => {
       place: "deepest at X 80.0 Y 5.0 mm on the front edge as it stands",
       title: "Seen from the front edge, material stands over the part by up to 20 mm, deepest at X 80.0 Y 5.0 mm on the front edge as it stands. The outline is not cut yet, so most of it is the stock around the part.",
       go: { to: "stock", at: 1, colours: false },
+      figures: { amount: "20 mm", seen: "Side 2, seen from the front edge" },
     });
   });
 
@@ -95,6 +96,7 @@ describe("material left on a side with an edge up", () => {
       place: expect.any(String),
       title: "A drill's point is a cone: it leaves this at the corner of the hole's flat floor. A flat end mill takes it.",
       go: { to: "stock", at: 1, colours: false },
+      figures: { amount: "1.47 mm", seen: "Side 2" },
     });
     // And with the outline not cut, the others are the uncut row.
     expect(rows([side(2, "front", [away, inHole])], project(), "notCut").map((l) => l.text)).toEqual(["Side 2 · Uncut over the edge: up to 20 mm", "Side 2 · Left by a drill's point: up to 1.47 mm"]);

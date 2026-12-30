@@ -24,6 +24,8 @@ import { useFileActions } from "../state/files";
 import { fmt } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { pickTextFiles } from "../util/files";
+import { cardTipEntry } from "./cardTipPictures";
+import { cardTip } from "../model/cardTips";
 import { Tip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 import { useWorkOut } from "./Timeline";
@@ -92,6 +94,11 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
     grooves,
     unreached: unreachedTotal(unreached, hasSlantTurn(project)) !== null ? "missed" : reachedAll(unreached) !== null ? "reached" : null,
     where: partWhereRows(model),
+    heights: {
+      high: `${fmt(mm(model.size[2]))} mm`,
+      lift: (model.lift ?? 0) > 0 ? `${fmt(mm(model.lift!))} mm` : undefined,
+      stock: `${fmt(mm(project.base.thickness))} mm`,
+    },
   });
   const go = (to: Go) => runGo(to, { arranging, activeStepId }, dispatch, project.id);
   const rows = (list: CardRowData[]) =>
@@ -128,10 +135,12 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
   );
 }
 
-/** The "?" of a row, with the sentence behind it. The row says what sort of fact it is (`help`) and where (`place`), for a picture here. */
+/** The "?" of a row: in plain words with a picture what its sentence says (`cardTip`). A row with nothing to say has none. */
 export function RowTip({ row }: { row: CardRowData }) {
-  if (!row.title) return <span />;
-  return <Tip entry={{ title: row.text, text: row.title }} label={`About: ${row.text}`} />;
+  const { project } = useApp();
+  const tip = cardTip(row, { axis: project.base.held === "axis" });
+  if (!tip) return <span />;
+  return <Tip entry={cardTipEntry(tip)} label={`About: ${row.text}`} />;
 }
 
 /** What a row shows: its words at the left, its value at the right, and a ▲ before a warning. */

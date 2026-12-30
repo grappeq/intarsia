@@ -3,9 +3,8 @@
 // open until Escape, a click elsewhere or scrolling.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { placeCard, type Placed } from "../model/tipPlace";
 import { HELP, type HelpEntry, type HelpTopic } from "./help";
-
-const EDGE = 8;
 
 /** `picture` is one drawn from what is on the screen, for an entry that has none of its own. */
 export function HelpTip({ topic, picture }: { topic: HelpTopic; picture?: ReactNode }) {
@@ -18,24 +17,27 @@ export function HelpTip({ topic, picture }: { topic: HelpTopic; picture?: ReactN
  */
 export function Tip({ entry, mark: shown = "?", label, className = "help-mark" }: { entry: HelpEntry; mark?: ReactNode; label?: string; className?: string }) {
   const [open, setOpen] = useState<false | "shown" | "pinned">(false);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<Placed | null>(null);
   const mark = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLSpanElement>(null);
   const id = useId();
 
-  // Under the mark where there is room, above it where there is not; never off the window's sides.
+  // Placed once it is drawn, so that its own size is known (`placeCard`).
   useLayoutEffect(() => {
     if (!open || !mark.current || !card.current) return setPlace(null);
     const at = mark.current.getBoundingClientRect();
     const size = card.current.getBoundingClientRect();
-    const left = Math.max(EDGE, Math.min(at.left + at.width / 2 - size.width / 2, window.innerWidth - size.width - EDGE));
-    const below = at.bottom + 6;
-    setPlace({ left, top: below + size.height > window.innerHeight - EDGE ? Math.max(EDGE, at.top - 6 - size.height) : below });
-  }, [open]);
+    setPlace(placeCard(at, size, { width: window.innerWidth, height: window.innerHeight }, !!entry.body));
+  }, [open, entry.body === undefined]);
 
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
+    // A card too high for the window scrolls within itself: that neither moves it nor leaves it.
+    const within = (e: Event) => e.target instanceof Node && !!card.current?.contains(e.target);
+    const scrolled = (e: Event) => {
+      if (!within(e)) close();
+    };
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       // A card kept open is what Escape closes, before anything else it would do.
@@ -43,20 +45,20 @@ export function Tip({ entry, mark: shown = "?", label, className = "help-mark" }
       close();
     };
     const outside = (e: PointerEvent) => {
-      if (!mark.current?.contains(e.target as Node)) close();
+      if (!mark.current?.contains(e.target as Node) && !(entry.body && within(e))) close();
     };
     // The card is placed against the window, so it cannot follow what scrolls under it.
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", close);
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", outside);
     return () => {
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", close);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", outside);
     };
-  }, [open]);
+  }, [open, entry.body === undefined]);
 
   return (
     <>
@@ -80,12 +82,20 @@ export function Tip({ entry, mark: shown = "?", label, className = "help-mark" }
         {shown}
       </button>
       {open && (
-        <span ref={card} id={id} role="tooltip" className={`help-card${entry.picture ? " with-picture" : ""}${entry.stacked ? " stacked" : ""}`} style={place ? place : { left: 0, top: 0, visibility: "hidden" }}>
+        <span
+          ref={card}
+          id={id}
+          role="tooltip"
+          className={entry.body ? "help-card card-tip" : `help-card${entry.picture ? " with-picture" : ""}${entry.stacked ? " stacked" : ""}`}
+          style={place ? place : { left: 0, top: 0, visibility: "hidden" }}
+        >
           {entry.picture}
-          <span>
-            <strong>{entry.title}</strong>
-            {entry.stacked ? <span>{entry.text}</span> : entry.text}
-          </span>
+          {entry.body ?? (
+            <span>
+              <strong>{entry.title}</strong>
+              {entry.stacked ? <span>{entry.text}</span> : entry.text}
+            </span>
+          )}
         </span>
       )}
     </>

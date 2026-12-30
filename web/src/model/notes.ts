@@ -13,7 +13,7 @@ import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
 import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
 import { stanceOf } from "./stance";
-import type { HelpKind } from "./cardGroups";
+import type { Figures, HelpKind } from "./cardGroups";
 import type { Go } from "./partCard";
 import { isOtherFace } from "./shapeFaces";
 import type { ReadPart } from "./reader";
@@ -226,6 +226,7 @@ export interface NoteMark {
   help?: HelpKind;
   /** The words as the part's opened row sets them, where they are not the mark's own. */
   row?: { label: string; value?: string };
+  figures?: Figures;
 }
 
 /** The numbers a kind's sentences give, added up: "790 mm²" in each, or "12 faces". */

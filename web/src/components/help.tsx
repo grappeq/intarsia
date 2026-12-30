@@ -11,6 +11,8 @@ export interface HelpEntry {
   picture?: ReactNode;
   /** The picture over the words, each line of them on its own: for a picture too wide to stand beside them. */
   stacked?: boolean;
+  /** A card of its own layout in place of the title and text: the picture over the full width, then this (cardTipPictures.tsx). */
+  body?: ReactNode;
 }
 
 /** A picture's frame: 160 by 90, drawn with the colours of the page. */

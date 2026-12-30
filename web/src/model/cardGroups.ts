@@ -59,6 +59,33 @@ export type HelpKind =
   | "height"
   | "other";
 
+/** The numbers and names a fact carries beside its words, for its tip and the picture in it (`cardTips.ts`). */
+export interface Figures {
+  /** A depth, a thickness or an area, with its unit: "1.4 mm". */
+  amount?: string;
+  /** The step it is about, its whole name in quotes. */
+  step?: string;
+  /** Who took the material: a step, a facing, none known, or perhaps a step as the bar turned. */
+  by?: "step" | "facing" | "unknown" | "perhaps";
+  /** The step is one that leaves tabs: a contour or an inlay. */
+  tabs?: boolean;
+  count?: number;
+  all?: number;
+  from?: string;
+  to?: string;
+  /** Which side, and where it is seen from, on a side after a turn. */
+  seen?: string;
+  perhaps?: boolean;
+  /** Shapes that cannot be lit, their layer being hidden. */
+  hidden?: boolean;
+  /** How high the part is, how far off the bottom, and how thick the material. */
+  high?: string;
+  lift?: string;
+  stock?: string;
+  x?: string;
+  y?: string;
+}
+
 export type RowTone = "danger" | "warn" | "plain" | "quiet";
 
 /** Where a row comes from, which says what a click on it does. */
@@ -83,6 +110,7 @@ export interface CardRowData {
   title?: string;
   /** Where on the part it is, in words, where the line says. */
   place?: string;
+  figures?: Figures;
   source: RowSource;
 }
 
@@ -109,6 +137,8 @@ export interface GroupsOf {
   /** What the faces no side reaches come to: some are missed, all are reached, or nothing is said. */
   unreached: "missed" | "reached" | null;
   where: readonly WhereRow[];
+  /** How the part stands in the material, for the pictures of what is said of how it sits. */
+  heights?: Pick<Figures, "high" | "lift" | "stock">;
 }
 
 const SIT_KINDS: Record<ModelCheck["kind"], HelpKind> = { tooHigh: "higher-than-stock", pastEdge: "past-edge", lifted: "underside-not-cut" };
@@ -155,6 +185,7 @@ function lineRow(line: CardLine): CardRowData {
     text: line.text,
     title: line.title,
     place: line.place,
+    figures: line.figures,
     source: { of: "line", line },
   };
 }
@@ -168,6 +199,7 @@ function markRow(mark: NoteMark): CardRowData {
     value: mark.row?.value,
     text: mark.text,
     title: mark.title,
+    figures: mark.figures,
     source: { of: "mark", mark },
   };
 }
@@ -187,7 +219,7 @@ export function cardGroups(of: GroupsOf): CardGroups {
   if (of.card.state === "unchecked") {
     groups.look.push({ ...stateRow("unchecked", "part-not-checked", "warn", of.card.text, of.card.title), source: { of: "unchecked", bring: of.card.bring } });
   }
-  for (const check of of.sits) groups.look.push(stateRow(`sits-${check.kind}`, SIT_KINDS[check.kind], check.refused ? "danger" : "warn", CHECK_MARKS[check.kind], check.text));
+  for (const check of of.sits) groups.look.push({ ...stateRow(`sits-${check.kind}`, SIT_KINDS[check.kind], check.refused ? "danger" : "warn", CHECK_MARKS[check.kind], check.text), figures: of.heights });
   for (const mark of of.marks) (mark.quiet ? groups.details : groups.look).push(markRow(mark));
 
   const later: CardRowData[] = [];
@@ -211,12 +243,12 @@ export function cardGroups(of: GroupsOf): CardGroups {
 
   groups.look.push(...later);
   for (const line of of.grooves) {
-    groups.look.push({ id: line.key, help: "grooves", tone: "plain", label: line.row?.label ?? line.text, value: line.row?.value, text: line.text, source: { of: "state" } });
+    groups.look.push({ id: line.key, help: "grooves", tone: "plain", label: line.row?.label ?? line.text, value: line.row?.value, text: line.text, figures: line.figures, source: { of: "state" } });
   }
   groups.look.push(...unchecked);
   groups.look.sort((a, b) => rank(a) - rank(b));
 
   // The facts of where the part lies come first of the details.
-  groups.details.unshift(...of.where.map((w): CardRowData => ({ id: w.help, help: w.help, tone: "plain", label: w.label, value: w.value, text: w.value ? `${w.label} ${w.value}` : w.label, title: w.title, source: { of: "state" } })));
+  groups.details.unshift(...of.where.map((w): CardRowData => ({ id: w.help, help: w.help, tone: "plain", label: w.label, value: w.value, text: w.value ? `${w.label} ${w.value}` : w.label, title: w.title, figures: w.figures, source: { of: "state" } })));
   return groups;
 }

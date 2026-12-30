@@ -50,7 +50,7 @@ describe("the marks of a part's shapes, in its opened row", () => {
 
   it("say how many of its shapes are lost, a plain edge among them", () => {
     const lost = design([{ feature: feature("b", { lost: true }) }, { feature: { ...plainEdge, lost: true } }]);
-    expect(shapeMarks(lost, { id: 1 }, undefined)).toEqual([{ text: "2 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes" }]);
+    expect(shapeMarks(lost, { id: 1 }, undefined)).toEqual([{ text: "2 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes", figures: { count: 2 } }]);
   });
 
   it("count a lost shape of the underside among those lost", () => {

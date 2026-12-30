@@ -22,7 +22,8 @@ import { otherFaceComesUp } from "./shapeFaces";
 import { NOT_CHECKED_KEY, somethingUnsaid, TONES, unsaidRows } from "./notChecked";
 import { sidesNotMade } from "./sidesNotMade";
 import { sidesOf } from "./undersideWaits";
-import type { HelpKind } from "./cardGroups";
+import type { Figures, HelpKind } from "./cardGroups";
+import { isInlay } from "../state/model";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
 import { cutAsTurned, turnedRows } from "./turnedCard";
@@ -52,6 +53,8 @@ export interface CardLine {
   place?: string;
   /** What sort of fact it is, where its key does not tell (`helpOf`). */
   help?: HelpKind;
+  /** Its numbers and names, for the tip and its picture. */
+  figures?: Figures;
 }
 
 /** What the card says of a part. */
@@ -147,6 +150,11 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     return usable(final.cutInto?.most) ? { to: "stock", at: end, colours } : undefined;
   };
   const toEnd: Go = { to: "stock", at: end, colours };
+  /** A step's whole name in quotes, for a tip. */
+  const whole = (id: string) => {
+    const name = names.get(id);
+    return name !== undefined ? quoted(name, false) : undefined;
+  };
   // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row.
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
@@ -176,6 +184,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       tone: "check",
       text: `Cut loose by ${name !== undefined ? quoted(name) : "a step"}: nothing holds it`,
       place: placeOf(`${near}${turnedTo}`),
+      figures: { step: whole(loose.stepId), tabs: tabsStep(timeline.project.steps.find((s) => s.id === loose.stepId)) },
       title: `${name !== undefined ? quoted(name, false) : "A step"} cuts the part free of the stock, about ${area(loose.area)}${near}${turnedTo}, and nothing holds it at the end of the list: it is loose once cut and can be thrown by the tool.`,
       go: { to: "stock", at: index >= 0 ? index + 1 : end, colours },
     });
@@ -192,6 +201,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       tone: "check",
       text: `Cut into by ${name !== undefined ? quoted(name) : "an operation with depths from the part"}: up to ${depth(tied.most)} mm`,
       place: placeOf(where(tied)),
+      figures: { step: whole(tied.stepId), by: "step", amount: `${depth(tied.most)} mm` },
       title: `${name !== undefined ? `${quoted(name, false)}, an operation with depths from the part, ` : "An operation with depths from the part "}took ${depth(tied.most)} mm out of the part${where(tied)}. The picture after that step shows it. The file is still given.`,
       go: toStep(tied.stepId),
     });
@@ -207,6 +217,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       tone: "check",
       text: `Cut into, perhaps as the bar turned: up to ${depth(standing.most)} mm`,
       place: placeOf(where(standing)),
+      figures: { by: "perhaps", amount: `${depth(standing.most)} mm` },
       title: `Seen from above the stock stands below the part${where(standing)}, which may be what was cut while the bar turned.`,
       go: toEnd,
     });
@@ -216,6 +227,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       tone: "check",
       text: `Cut into, by no step known: up to ${depth(standing.most)} mm`,
       place: placeOf(where(standing)),
+      figures: { by: "unknown", amount: `${depth(standing.most)} mm` },
       title: `The stock stands below the part${where(standing)}, deeper than any step named took it.`,
       go: toEnd,
     });
@@ -242,6 +254,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "overlap",
       tone: "check",
       text: overlaps.length === 1 ? `Overlaps ${named[0].short}: ${area(named[0].area)}` : `Overlaps ${overlaps.length} parts`,
+      figures: { count: overlaps.length, amount: overlaps.length === 1 ? area(named[0].area) : undefined },
       title: `Holds the same material as ${named.map((n) => `${n.whole}, about ${area(n.area)}${usable(n.at?.[0]) && usable(n.at?.[1]) ? ` near X ${n.at[0].toFixed(1)} Y ${n.at[1].toFixed(1)} mm` : ""}`).join("; ")}. Each is held to the stock on its own.`,
     });
   }
@@ -286,6 +299,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       text: `Cut as drawn${name !== undefined ? ` by ${quoted(name)}` : ""}: up to ${depth(drawn.most)} mm`,
       row: { label: name !== undefined ? `By ${quoted(name)}` : "Cut as drawn", value: `up to ${depth(drawn.most)} mm` },
       place: placeOf(where(drawn)),
+      figures: { step: whole(drawn.stepId), amount: `${depth(drawn.most)} mm` },
       title: `${name !== undefined ? `${quoted(name, false)}, an operation on drawn shapes, ` : "An operation on drawn shapes "}took ${depth(drawn.most)} mm out of the part${where(drawn)}: an inlay or an engraving over it, as meant. The picture after that step shows it.`,
       go: toStep(drawn.stepId),
     });
@@ -300,6 +314,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       text: `Material left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
       row: { label: places ? `On level faces, ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : "On level faces", value: `up to ${depth(final.left.most)} mm` },
       place: placeOf(where(final.left)),
+      figures: { amount: `${depth(final.left.most)} mm` },
       title: `Material stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
       go: toEnd,
     });
@@ -312,6 +327,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
       row: { label: "On slopes", value: `up to ${depth(final.leftSloped.most)} mm` },
       place: placeOf(where(final.leftSloped)),
+      figures: { amount: `${depth(final.leftSloped.most)} mm` },
       title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
       go: toEnd,
     });
@@ -334,6 +350,11 @@ export function unaccountedCut(part: PartChecked, smallest: number): Found | nul
   const drawn = part.drawn && usable(part.drawn.most) ? part.drawn.most : null;
   if (tied === null && faced === null && drawn === null) return standing;
   return standing.most >= Math.max(tied ?? 0, faced ?? 0, drawn ?? 0) + smallest ? standing : null;
+}
+
+/** Whether a step is one that leaves tabs where asked: a contour or an inlay. */
+function tabsStep(step: Project["steps"][number] | undefined): boolean {
+  return !!step?.task && (step.task.type === "contour" || isInlay(step.task));
 }
 
 /** What kind a shape is, for a hover. A wall other than the outline that is judged by the material beside it is a way through. */
@@ -366,6 +387,7 @@ export function heldOutlineRow(shapes: ShapeJudged[] | undefined, project: Proje
     tone: "plain",
     text: places > 0 ? `Outline held in ${plural(places, "place", "places")}` : "Outline held",
     row: { label: "Outline held", value: places > 0 ? `in ${plural(places, "place", "places")}` : undefined },
+    figures: { count: places > 0 ? places : undefined, hidden: ids.length === 0 },
     title: `The material beside the outline is not cut down to the part's bottom all round: the part is still held to the stock there. If these are your tabs, this is as meant.${ids.length > 0 ? "" : " The part's layer is hidden, so they cannot be lit."}`,
     go: ids.length > 0 ? { to: "shapes", ids } : undefined,
   };
@@ -537,6 +559,7 @@ export function partWhere(model: Pick<PlacedModel, "up" | "tilt" | "turn" | "at"
 /** A fact of where a part lies, as a row of its details. */
 export interface WhereRow {
   help: "way-up" | "position" | "height";
+  figures?: Figures;
   label: string;
   value?: string;
   title?: string;
@@ -547,7 +570,7 @@ export function partWhereRows(model: Pick<PlacedModel, "up" | "tilt" | "turn" | 
   const { wayUp, turned, position, lift } = whereParts(model);
   return [
     { help: "way-up", label: [wayUp, turned].filter(Boolean).join(", ") },
-    { help: "position", label: "Position", value: position, title: "X and Y are of the lower left corner of its box, from the stock's lower left corner. Change where it lies under Edit, with the part selected." },
+    { help: "position", label: "Position", value: position, figures: { x: `${said(model.at[0])}`, y: `${said(model.at[1])}` }, title: "X and Y are of the lower left corner of its box, from the stock's lower left corner. Change where it lies under Edit, with the part selected." },
     { help: "height", label: "Off the bottom", value: `${said(lift)} mm` },
   ];
 }

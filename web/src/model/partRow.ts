@@ -26,7 +26,7 @@ export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted
   const never = !partLayer(design, model.id);
   const out: NoteMark[] = [];
   if (unlaid) out.push({ text: "Cannot be laid over", title: unlaid, help: "cannot-lay-over" });
-  if (lost > 0) out.push({ text: `${lost} lost`, title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes" });
+  if (lost > 0) out.push({ text: `${lost} lost`, title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes", figures: { count: lost } });
   if (!never && noted && holesBehind(noted, design, model.id)) {
     out.push({ text: "Holes not told apart", help: "holes-not-told-apart", title: "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that." });
   }
@@ -56,7 +56,7 @@ function slopesMark(mark: NoteMark, design: Design, modelId: number, never: bool
   const any = shapesOf(design, modelId).some((region) => isSlope(region.feature));
   if (ids.length === 0) return never || any ? { ...rest, quiet: true } : { ...SLOPES_BEHIND };
   const all = shapesOf(design, modelId).filter((region) => !region.feature!.lost).length;
-  return { ...rest, text: `Slopes: ${ids.length}`, row: { label: "Slopes", value: `${ids.length} of ${all} shape${all === 1 ? "" : "s"}` }, go: { to: "shapes", ids }, quiet: true };
+  return { ...rest, text: `Slopes: ${ids.length}`, row: { label: "Slopes", value: `${ids.length} of ${all} shape${all === 1 ? "" : "s"}` }, go: { to: "shapes", ids }, quiet: true, figures: { count: ids.length, all } };
 }
 
 /** What the row says of a part whose curves were read coarser than the file has them, to fit the core (`meshToFit`). */

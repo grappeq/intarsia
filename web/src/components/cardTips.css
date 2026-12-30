@@ -1,0 +1,100 @@
+/*
+ * The "?" of a row of a part's opened row: a picture over the full width, then the words. In a sheet of its own: app.css is on the
+ * size guard's list. Its pictures are 280 by 130 and their words 13 units, so they are at least 12 px where the picture is 258 wide.
+ */
+
+.help-card.card-tip {
+  width: min(330px, calc(100vw - 16px));
+  max-width: min(330px, calc(100vw - 16px));
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+}
+.help-card.card-tip > svg {
+  width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+}
+.card-tip span {
+  display: block;
+}
+.help-card.card-tip strong {
+  font-size: 15px;
+}
+.card-tip-todo {
+  margin-top: 6px;
+}
+.card-tip-todo b {
+  font-weight: 600;
+}
+.card-tip-small {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.help-card.card-tip svg {
+  --hot: #d9480f;
+}
+@media (prefers-color-scheme: dark) {
+  .help-card.card-tip svg {
+    --hot: #ff8a4c;
+  }
+}
+.card-tip svg text {
+  font: 500 13px "IBM Plex Sans", system-ui, "Segoe UI", sans-serif;
+  fill: var(--text);
+}
+.card-tip svg text.on {
+  fill: #3a2a10;
+}
+.card-tip svg text.hot {
+  fill: var(--hot);
+  font-weight: 700;
+}
+.card-tip svg text.big {
+  font-size: 32px;
+}
+.card-tip svg .S {
+  fill: var(--stock);
+  stroke: #8a6a3c;
+}
+.card-tip svg .P {
+  fill: var(--part);
+  stroke: var(--muted);
+}
+.card-tip svg .H {
+  fill: var(--hot);
+  fill-opacity: 0.55;
+  stroke: var(--hot);
+}
+.card-tip svg .B {
+  fill: var(--line-strong);
+  stroke: var(--muted);
+}
+.card-tip svg .G {
+  fill: var(--surface-2);
+  stroke: var(--muted);
+}
+.card-tip svg .D {
+  fill: none;
+  stroke: var(--hot);
+  stroke-width: 1.8;
+}
+.card-tip svg .D.thick {
+  stroke-width: 5;
+}
+.card-tip svg .D.dashed {
+  stroke-dasharray: 5 4;
+}
+.card-tip svg .K {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+.card-tip svg .X {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 3;
+}

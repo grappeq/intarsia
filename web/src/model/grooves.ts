@@ -2,6 +2,7 @@
 // the panel's row, the lines of the part's card, the step a button adds, and the lists kept of the parts. Free of the window.
 
 import type { GrooveList, PlacedModel, Project, Setup, Step, Tool } from "../core/types";
+import type { Figures } from "./cardGroups";
 import { newTurningStep } from "./turningNew";
 import { partForButton } from "./turningPanel";
 import { partWords, type Named } from "./partName";
@@ -107,6 +108,7 @@ export interface GrooveLine {
   text: string;
   /** The words as a part's opened row sets them: what at the left, where along at the right. */
   row?: { label: string; value?: string };
+  figures?: Figures;
 }
 
 /**
@@ -126,6 +128,7 @@ export function grooveLines(project: Pick<Project, "id" | "design" | "steps">, m
     tone: "plain" as const,
     text: `${groovesWords(grooves.length)}, ${along(Math.min(...grooves.map((g) => g.from)))} to ${along(Math.max(...grooves.map((g) => g.to)))} mm: no step cuts ${grooves.length === 1 ? "it" : "them"}`,
     row: { label: `${groovesWords(grooves.length)} no step cuts`, value: `${along(Math.min(...grooves.map((g) => g.from)))} to ${along(Math.max(...grooves.map((g) => g.to)))} mm` },
+    figures: { count: grooves.length, from: along(Math.min(...grooves.map((g) => g.from))), to: along(Math.max(...grooves.map((g) => g.to))) },
   }));
 }
 
