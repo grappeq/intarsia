@@ -8,7 +8,9 @@ description = "Toolpaths, G-code and simulation for CNC inlays and other milling
 
 [dependencies]
 boostvoronoi = "0.12.1"
-i_overlay = "9.1.0"
+# This version and no later one: the copy in vendor/ stands in for it alone, and with a
+# later one Cargo would only warn that the copy is not used, and be slow again.
+i_overlay = "=9.1.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10"
