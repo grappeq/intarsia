@@ -25,10 +25,10 @@ export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted
   const lost = allShapesOf(design, model.id).filter((region) => region.feature?.lost).length;
   const never = !partLayer(design, model.id);
   const out: NoteMark[] = [];
-  if (unlaid) out.push({ text: "Cannot be laid over", title: unlaid });
-  if (lost > 0) out.push({ text: `${lost} lost`, title: "Not in the part as it stands now, and used by a step: cut by nothing" });
+  if (unlaid) out.push({ text: "Cannot be laid over", title: unlaid, help: "cannot-lay-over" });
+  if (lost > 0) out.push({ text: `${lost} lost`, title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes" });
   if (!never && noted && holesBehind(noted, design, model.id)) {
-    out.push({ text: "Holes not told apart", title: "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that." });
+    out.push({ text: "Holes not told apart", help: "holes-not-told-apart", title: "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that." });
   }
   if (!never && noted && plainBehind(noted, design, model.id)) out.push({ ...PLAIN_BEHIND });
   return [...out, ...(noted ? noteMarks(noted.notes, undersideUp).map((mark) => slopesMark(mark, design, model.id, never)) : [])];
@@ -36,6 +36,7 @@ export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted
 
 /** What the mark of a part's slopes says where the core made slopes of it and the drawing has none: its shapes were written before. */
 export const SLOPES_BEHIND = {
+  help: "no-slopes",
   text: "No slopes yet",
   title: "Its shapes were written before the app found a part's slopes, which a pocket down to the part can be held to. Write the shapes anew for them.",
 } as const;
@@ -54,12 +55,15 @@ function slopesMark(mark: NoteMark, design: Design, modelId: number, never: bool
   // Shapes never written, or slopes all lost from the part: the core's count, a fact, with nothing to light.
   const any = shapesOf(design, modelId).some((region) => isSlope(region.feature));
   if (ids.length === 0) return never || any ? { ...rest, quiet: true } : { ...SLOPES_BEHIND };
-  return { ...rest, text: `Slopes: ${ids.length}`, go: { to: "shapes", ids }, quiet: true };
+  const all = shapesOf(design, modelId).filter((region) => !region.feature!.lost).length;
+  return { ...rest, text: `Slopes: ${ids.length}`, row: { label: "Slopes", value: `${ids.length} of ${all} shape${all === 1 ? "" : "s"}` }, go: { to: "shapes", ids }, quiet: true };
 }
 
 /** What the row says of a part whose curves were read coarser than the file has them, to fit the core (`meshToFit`). */
 export const SIMPLIFIED = {
+  help: "curves-simplified",
   text: "Curves slightly simplified",
+  row: { label: "Curves simplified", value: "within 0.01 mm" },
   title: "This part is more detailed than the app can work with, so its curves were simplified a little. They are still within 0.01 mm of your file.",
   quiet: true,
 } as const;

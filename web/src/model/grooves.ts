@@ -105,6 +105,8 @@ export interface GrooveLine {
   key: string;
   tone: "plain";
   text: string;
+  /** The words as a part's opened row sets them: what at the left, where along at the right. */
+  row?: { label: string; value?: string };
 }
 
 /**
@@ -123,6 +125,7 @@ export function grooveLines(project: Pick<Project, "id" | "design" | "steps">, m
     key: `grooves-${kind}`,
     tone: "plain" as const,
     text: `${groovesWords(grooves.length)}, ${along(Math.min(...grooves.map((g) => g.from)))} to ${along(Math.max(...grooves.map((g) => g.to)))} mm: no step cuts ${grooves.length === 1 ? "it" : "them"}`,
+    row: { label: `${groovesWords(grooves.length)} no step cuts`, value: `${along(Math.min(...grooves.map((g) => g.from)))} to ${along(Math.max(...grooves.map((g) => g.to)))} mm` },
   }));
 }
 

@@ -4,7 +4,7 @@
 // Nothing here is called for a list with no turn: the core gives none of it there.
 
 import type { Found, Joint, LeftBetween, PartChecked, ShortOf, SideChecked, StillJoined, TabsHeld } from "../core/types";
-import type { CardLine, Go } from "./partCard";
+import { placeOf, type CardLine, type Go } from "./partCard";
 import { isEdgeFace } from "./shapeFaces";
 import { coreAngle } from "./slant";
 import { facedRow } from "./facedCard";
@@ -104,6 +104,7 @@ export function leftBetweenRow(between: LeftBetween | undefined, say: Say): Card
     key: "between",
     tone: "check",
     text: `Left between the sides: up to ${mmShort(between.thickest)} mm${toWords(between.thickestSaidTo)} in ${plural(between.places, "place", "places")}${thinnest}${perhapsWords(between.perhapsCutThrough)}`,
+    place: `at ${whereAt(between.at)} mm, about ${mmShort(between.area)} mm² in all`,
     title: `Material is left standing between the cuts of ${sidesWords(between.between)}, and it joins the part to the rest of the stock: ${between.places === 1 ? "one place" : `${between.places} places`}, the thickest ${mmShort(between.thickest)} mm${between.thickestSaidTo !== undefined ? `${toWords(between.thickestSaidTo)},` : ""} at ${whereAt(between.at)}, about ${mmShort(between.area)} mm² in all.${lastWords} The file is still given.`,
     go: say.toEnd,
   };
@@ -136,6 +137,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-tied`,
         tone: "check",
         text: `${label} · Cut into by ${tiedName !== undefined ? say.quoted(tiedName) : "an operation with depths from the part"}: up to ${mmShort(tied.most)} mm`,
+        place: placeOf(placeWords(tied.at, side.face, true, side.angle)),
         title: `${tiedName !== undefined ? say.quoted(tiedName, false) : "An operation with depths from the part"}, cut from ${side.sideName}, took ${mmShort(tied.most)} mm out of the part${placeWords(tied.at, side.face, true, side.angle)}. The picture after that step shows it. The file is still given.`,
         go: say.toStep(tied.stepId),
       });
@@ -148,6 +150,7 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-cut`,
         tone: "check",
         text: `${label} · Cut into, ${say.perhapsTurned ? "perhaps as the bar turned" : "by no step known"}: up to ${mmShort(standing.most)} mm`,
+        place: placeOf(placeWords(standing.at, side.face, true, side.angle)),
         title: `${seen}, the stock stands below the part${placeWords(standing.at, side.face, true, side.angle)}, ${say.perhapsTurned ? "which may be what was cut while the bar turned" : "deeper than any step named took it"}.`,
         go: say.toEnd,
       });
@@ -157,6 +160,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-drawn`,
         tone: "plain",
         text: `${label} · Cut as drawn${drawnName !== undefined ? ` by ${say.quoted(drawnName)}` : ""}: up to ${mmShort(drawn.most)} mm`,
+        row: { label: drawnName !== undefined ? `${label} · by ${say.quoted(drawnName)}` : label, value: `up to ${mmShort(drawn.most)} mm` },
+        place: placeOf(placeWords(drawn.at, side.face, true, side.angle)),
         title: `${drawnName !== undefined ? say.quoted(drawnName, false) : "An operation on drawn shapes"}, cut from ${side.sideName}, took ${mmShort(drawn.most)} mm out of the part${placeWords(drawn.at, side.face, true, side.angle)}: an inlay or an engraving over it, as meant.`,
         go: say.toStep(drawn.stepId),
       });
@@ -173,6 +178,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
           key: `side${side.side}-left`,
           tone: "quiet",
           text: `${label} · Uncut over the ${side.angle === undefined ? "edge" : "face"}: up to ${mmShort(rest.most)} mm`,
+          row: { label: `${label} · Uncut over the ${side.angle === undefined ? "edge" : "face"}`, value: `up to ${mmShort(rest.most)} mm` },
+          place: placeOf(placeWords(rest.at, side.face, rest.deepest, side.angle)),
           title: `Seen from the ${sideFace(side.face!, side.angle)}, material stands over the part by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest, side.angle)}. The outline is not cut yet, so most of it is the stock around the part.`,
           go: say.toEnd,
         });
@@ -181,6 +188,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
           key: `side${side.side}-left`,
           tone: "plain",
           text: `${label} · Material left: up to ${mmShort(rest.most)} mm${rest.places ? ` in ${plural(rest.places, "place", "places")}` : ""}`,
+          row: { label: rest.places ? `${label}, ${plural(rest.places, "place", "places")}` : label, value: `up to ${mmShort(rest.most)} mm` },
+          place: placeOf(placeWords(rest.at, side.face, rest.deepest, side.angle)),
           title: `${seen}, material stands over the part's level faces by up to ${mmShort(rest.most)} mm${placeWords(rest.at, side.face, rest.deepest, side.angle)}.`,
           go: say.toEnd,
         });
@@ -190,6 +199,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
           key: `side${side.side}-drill-left`,
           tone: "quiet",
           text: `${label} · Left by a drill's point: up to ${mmShort(drill.most)} mm`,
+          row: { label: `${label} · Left by a drill's point`, value: `up to ${mmShort(drill.most)} mm` },
+          place: placeOf(placeWords(drill.at, side.face, true, side.angle)),
           title: "A drill's point is a cone: it leaves this at the corner of the hole's flat floor. A flat end mill takes it.",
           go: say.toEnd,
         });
@@ -201,6 +212,8 @@ export function sideRows(sides: SideChecked[], say: Say, between?: LeftBetween, 
         key: `side${side.side}-sloped`,
         tone: "plain",
         text: `${label} · Material left on slopes: up to ${mmShort(sloped.most)} mm`,
+        row: { label: `${label} · On slopes`, value: `up to ${mmShort(sloped.most)} mm` },
+        place: placeOf(placeWords(sloped.at, side.face, true, side.angle)),
         title: `${seen}, material stands on sloped or curved faces by up to ${mmShort(sloped.most)} mm${placeWords(sloped.at, side.face, true, side.angle)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
         go: say.toEnd,
       });
@@ -278,6 +291,7 @@ export function stillJoinedRow(joined: StillJoined | undefined, say: Say, model 
     key: "joined",
     tone: doubted ? "check" : "plain",
     text,
+    row: { label: `Still joined${kinds ? `: ${kinds}` : ""}`, value: `in ${plural(joined.places, "place", "places")}${perhaps}` },
     lineText: `${counted}${thinnest}${perhaps}`,
     title: `After the last step, material still runs from the part to the rest of the stock in ${plural(joined.places, "place", "places")}. Tabs are as meant; other material is left beside the part and holds it too.`,
     go: say.toEnd,

@@ -6971,7 +6971,6 @@ button.check-line[aria-expanded="true"] {
 .against-legend .swatch.ramp {
   width: 36px;
 }
-.part-rows,
 .part-lines {
   list-style: none;
   margin: 0;
@@ -6980,7 +6979,6 @@ button.check-line[aria-expanded="true"] {
   flex-direction: column;
   gap: 3px;
 }
-.part-rows li,
 .part-lines li {
   display: flex;
   flex-wrap: wrap;
@@ -7016,7 +7014,7 @@ span.layer-count {
   line-height: 18px;
   color: var(--muted);
 }
-/* A part's row in the layers, opened: its size and where it lies, its marks, and the rows of its card, under its name. */
+/* A part's row in the layers, opened under its name: its chevron here, what it holds in components/partCard.css. */
 .layers button.part-opener {
   flex: none;
   display: inline-flex;
@@ -7032,42 +7030,6 @@ span.layer-count {
 .part-opener-gap {
   flex: none;
   width: 18px;
-}
-.part-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 0 8px 8px 30px;
-  font-size: 13px;
-}
-.part-facts {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-}
-/* Where a part lies: it wraps, no fact cut off. */
-.part-where {
-  overflow-wrap: anywhere;
-}
-/* A row of the card that runs over two lines: read from the left as the others are, its "?" at the foot of its last line, never on a line alone. */
-.part-rows li {
-  flex-wrap: nowrap;
-  align-items: flex-end;
-  align-items: last baseline;
-}
-.part-rows li > button.link {
-  min-width: 0;
-  text-align: left;
-}
-.part-rows li > .help-mark {
-  flex: none;
-}
-.part-marks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  margin: 0;
 }
 /* A dot of the warning colour: a part with something to say, on its closed row and on the folded list. */
 .warn-dot {

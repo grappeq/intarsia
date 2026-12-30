@@ -1128,13 +1128,14 @@ first where it is hidden. On the drawing a part whose layer is hidden is not sel
 Mirror and **Keep only** are greyed while a part is in the selection, and **Scale** takes
 one part at a time. Rotate is greyed for a part alone while its STEP file is not read and while its
 shapes are being written: the title says why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
-which hides or shows it. The chevron before it opens the row on its size, where it lies in
-one line, its marks and what the stock came to for it; a part selected alone has its row
-opened, and several rows may be open. Closed, the row of a part with something to mend has a
+which hides or shows it. The chevron before it opens the row on its size and, in groups, what
+is said of the part (see *Cutting a part from its 3D model*), with its way up and turn, its
+position and its height off the bottom folded under **Part details**; a part selected alone
+has its row opened, and several rows may be open. Closed, the row of a part with something to mend has a
 dot of the warning colour, and so has **Layers** folded away. The state of the stock is said
 once, at the foot of the list. A part more detailed than the app can work with says "Curves
-slightly simplified" in its row, in grey and as no warning: its curves were simplified a
-little, and are still within 0.01 mm of your file.
+simplified, within 0.01 mm" under **Part details**, in grey and as no warning: its curves were
+simplified a little, and are still within 0.01 mm of your file.
 
 #### Picking what to cut
 
@@ -1360,7 +1361,7 @@ Each level is one flat cut. On a slope the levels make stairs.
 It never cuts through the stock, and it has no finishing pass along the walls: a finishing step does that.
 
 **Cutting a slope.** Each group of sloped or curved faces of a part that hang together and can be seen
-from above is a shape of its own, a **Slope**, drawn hatched; the part's row says how many ("Slopes: 2").
+from above is a shape of its own, a **Slope**, drawn hatched; the part's row says how many, under **Part details** ("Slopes, 2 of 9 shapes").
 A fillet round a pocket's floor is one, a dome is one. Pick it in the drawing or in 3D like any shape,
 and make a pocket on it with *Down to the part*, or *Finish to the model*: no other step, and no pocket on
 *Its flat levels*, takes a Slope, and the panel says so. The faces of a bevel or rounding are a Slope too, beside its edge: a
@@ -1480,7 +1481,7 @@ it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is m
 says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
 edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
 part's row names what it cannot give: the area of
-faces not reached from above ("790 mm² not reached"); and faces sloped or curved, which are shapes of their own, **Slopes** ("Slopes: 2"; see below). Where none comes of them, the row says why: seen only in pieces too small, or not seen from above.
+faces not reached from above ("790 mm² not reached"); and faces sloped or curved, which are shapes of their own, **Slopes** ("Slopes, 2 of 9 shapes" under **Part details**; see below). Where none comes of them, the row says why: seen only in pieces too small, or not seen from above.
 
 A bevel or rounding that runs along only part of a rim is a shape too, and a chamfer cuts it
 along that stretch only:
@@ -1639,9 +1640,21 @@ Where the stock is not worked out, the foot of **Layers** says so once for all t
 the button that works it out: "Stock not worked out", "Working out cancelled", "Working out
 failed" (with the error behind its "?") or "Stock out of date"; the sentence is on hover.
 Numbers of an older stock are not given as current. Otherwise a part's opened row says what the
-list came to, and only what there is to say, one line to a row, faults first, then what is
-still to cut, then the plain facts. A row that leads to the stock or the drawing is a link;
-the longer sentence is behind its "?", which can be tapped:
+list came to, and only what there is to say, one line to a row, its words at the left and its
+amount at the right. The rows are in groups, and a group with nothing in it is left out:
+
+- **Needs a look**: the warnings, in a coloured box with "▲", the part cut loose first of all;
+  then what is still to cut, what another side brings up, the grooves no step cuts and what was
+  not checked. A warning, or anything not checked, is never folded away.
+- **Material left**: on level faces, on slopes, for other steps.
+- **Holding**: the outline held, what still joins the part, the neck it hangs by.
+- **Cut as drawn**.
+- **Part details**, folded: the way up, the position, the height off the bottom, and the facts
+  that ask nothing of you, such as the slopes and the simplified curves.
+
+Where nothing differs, that is said under the size. A row that leads to the stock or the drawing
+is a link; the longer sentence is behind the "?" at its right end, which can be tapped. The
+rows say, in these words or shortened to a label and an amount ("On slopes", "up to 2.0 mm"):
 
 - "Not checked: STEP file missing" (with **Bring the file…**), "Not checked: the STEP file could
   not be read", "Not checked: too much to compare" or "Not checked: higher than the stock":

@@ -52,9 +52,14 @@ export function stillToCut(design: Pick<Design, "regions">, modelId: number, fac
 }
 
 /** "To cut: the outline and 2 shapes", "Outline not cut yet": what a face still has to cut, in words. Null where nothing. */
-export function toCutWords({ outline, rest }: { outline: number; rest: number }): string | null {
-  if (outline + rest === 0) return null;
-  return rest === 0 ? "Outline not cut yet" : `To cut: ${[outline > 0 ? "the outline" : "", plural(rest, "shape", "shapes")].filter(Boolean).join(" and ")}`;
+export function toCutWords(left: { outline: number; rest: number }): string | null {
+  if (left.outline + left.rest === 0) return null;
+  return left.rest === 0 ? "Outline not cut yet" : `To cut: ${toCutValue(left)}`;
+}
+
+/** "the outline and 2 shapes": what follows "To cut". */
+function toCutValue({ outline, rest }: { outline: number; rest: number }): string {
+  return [outline > 0 ? "the outline" : "", plural(rest, "shape", "shapes")].filter(Boolean).join(" and ");
 }
 
 /** The most sides the part's detail gives a line each: the rest are one line. */
@@ -87,7 +92,7 @@ export function sideToCutLines(design: Pick<Design, "regions">, modelId: number,
     const head = [sideHead([n]), edge, earlier !== undefined ? `as side ${earlier}` : ""].filter(Boolean).join(" · ");
     if (here.face === "top") {
       if (!first) continue;
-      out.push({ key: `tocut-side${n}`, tone: "plain", text: `${head} · ${first.text}`, title: first.title, go: first.go && first.go.to === "shapes" ? { ...first.go, side: n } : first.go });
+      out.push({ key: `tocut-side${n}`, tone: "plain", text: `${head} · ${first.text}`, row: first.row && { ...first.row, label: `${head} · ${first.row.label}` }, title: first.title, go: first.go && first.go.to === "shapes" ? { ...first.go, side: n } : first.go });
       continue;
     }
     const left = stillToCut(design, modelId, here.face, sides, steps);
@@ -97,6 +102,7 @@ export function sideToCutLines(design: Pick<Design, "regions">, modelId: number,
       key: `tocut-side${n}`,
       tone: "plain",
       text: `${head} · ${words}`,
+      row: left.rest > 0 ? { label: `${head} · To cut`, value: toCutValue(left) } : undefined,
       title: `The shapes of the part as ${sidesWords([n])} sees it that no step holds yet. What the stock leaves of them is not judged yet.`,
       go: { to: "shapes", ids: left.free.map((region) => region.id), side: n },
     });

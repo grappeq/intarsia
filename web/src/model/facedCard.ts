@@ -2,7 +2,7 @@
 // nothing, since no Facing is meant to cut a part. Free of the window.
 
 import type { Found, Project } from "../core/types";
-import type { CardLine, Go } from "./partCard";
+import { placeOf, type CardLine, type Go } from "./partCard";
 
 export function isFacing(project: Project, stepId: string): boolean {
   return project.steps.find((s) => s.id === stepId)?.task.type === "facing";
@@ -26,6 +26,7 @@ export function facedRow(
     key: side ? `side${side.side}-faced` : "faced",
     tone: "check",
     text: `${side ? `${side.label} · ` : ""}Cut into by ${name !== undefined ? say.quoted(name) : "a facing"}: up to ${much}`,
+    place: placeOf(where),
     title: `${who} took ${much} out of the part${where}. The picture after that step shows it. The file is still given.`,
     go: say.toStep(faced.stepId),
   };

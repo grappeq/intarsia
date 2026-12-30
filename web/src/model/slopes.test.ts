@@ -493,7 +493,7 @@ describe("the mark of a part's slopes on its row", () => {
 
   it("counts the drawing's slopes of the part, the core's sentence behind it, a click lighting them, and is no warning", () => {
     const [mark] = shapeMarks(design(), { id: 1 }, noted([AS]));
-    expect(mark).toEqual({ text: "Slopes: 4", title: AS, go: { to: "shapes", ids: [5, 6, 7, 8] }, quiet: true });
+    expect(mark).toEqual({ text: "Slopes: 4", title: AS, go: { to: "shapes", ids: [5, 6, 7, 8] }, quiet: true, help: "slopes", row: { label: "Slopes", value: "4 of 6 shapes" } });
     expect(partWarnings({ marks: [mark], checks: 0, unread: "", card: { state: "notWorked" } as never })).toBe(0);
   });
 
@@ -511,9 +511,9 @@ describe("the mark of a part's slopes on its row", () => {
 
   it("is the core's count, a fact with nothing to light, where the part's slopes are all lost, or its shapes never written", () => {
     const d = { ...design(), regions: design().regions.map((r) => (r.feature?.kind === "surface" && r.feature.model === 1 ? { ...r, feature: { ...r.feature, lost: true } } : r)) };
-    expect(shapeMarks(d, { id: 1 }, noted([AS]))).toEqual([{ text: "4 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing" }, { text: "Slopes: 4", title: AS, quiet: true }]);
+    expect(shapeMarks(d, { id: 1 }, noted([AS]))).toEqual([{ text: "4 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes" }, { text: "Slopes: 4", title: AS, quiet: true, help: "slopes" }]);
     const never = { ...design(), layers: design().layers!.filter((l) => l.model !== 1), regions: design().regions.filter((r) => r.feature?.model !== 1) };
-    expect(shapeMarks(never, { id: 1 }, noted([AS]))).toEqual([{ text: "Slopes: 4", title: AS, quiet: true }]);
+    expect(shapeMarks(never, { id: 1 }, noted([AS]))).toEqual([{ text: "Slopes: 4", title: AS, quiet: true, help: "slopes" }]);
   });
 
   it("says the shapes are behind where the drawing has none of the slopes the core made", () => {

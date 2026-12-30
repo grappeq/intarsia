@@ -3,23 +3,8 @@
  * short lines under a step's Depth and Tabs. In a sheet of its own: app.css is on the size guard's list.
  */
 
-/* A quiet row that is still a link is grey, as a quiet row with no link is. */
-.part-rows li > button.link.muted {
-  color: var(--muted);
-}
-
-/* The row "Still joined in N places" is a button that opens the table; the "?" and "Show" stay on its line, the table lies under them
-   at the full width of the card and wraps: it does not scroll sideways. */
-.part-rows li.joined {
-  flex-wrap: wrap;
-  align-items: baseline;
-}
-.part-rows li.joined > .joined-head {
-  flex: 0 1 auto;
-  min-width: 0;
-}
+/* The table of places under the row "Still joined": at the full width of the card, and it wraps: it does not scroll sideways. */
 .joined-table {
-  flex: 1 1 100%;
   min-width: 0;
   width: 100%;
   max-width: 100%;

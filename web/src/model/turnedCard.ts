@@ -71,6 +71,8 @@ export function turnedRows(result: Pick<StockTimeline, "files">, part: PartCheck
       key,
       tone: fault ? "check" : "plain",
       text: `${fault ? "Cut into" : "Cut as drawn"} by ${by}: up to ${say.depth(found.most)} mm, ${along(found.along)} mm along`,
+      row: fault ? undefined : { label: `By ${by}, ${along(found.along)} mm along`, value: `up to ${say.depth(found.most)} mm` },
+      place: `deepest ${place(found)}`,
       title: `${whole} took up to ${say.depth(found.most)} mm out of the part while the bar turned, deepest ${place(found)}.${fault ? " The file is still given where the step has one." : " As drawn, so no fault."}`,
       go: say.toStep(found.stepId),
     });
@@ -89,6 +91,8 @@ export function turnedRows(result: Pick<StockTimeline, "files">, part: PartCheck
       key: "otherSteps",
       tone: "plain",
       text: `Left for other steps: up to ${say.depth(forOtherSteps.most)} mm`,
+      row: { label: "For other steps", value: `up to ${say.depth(forOtherSteps.most)} mm` },
+      place: `thickest ${place(forOtherSteps)}`,
       title: `On a flat or in a hole of the part, which no turning takes: no fault. Thickest ${place(forOtherSteps)}.`,
       go: say.toEnd,
     });
@@ -109,7 +113,10 @@ function overRow(left: LeftRound, standing: LeftStanding[], say: Words, along: (
     ? `Material left: ${say.depth(left.most)} mm in a groove at ${at(match.from)} mm`
     : `Material left: up to ${say.depth(left.most)} mm at ${at(where)} mm`;
   const why = match?.groove ? ` The groove, ${at(match.from)} to ${at(match.to)} mm, is too close for the mills.` : match?.neck ? " The neck covers the part there." : "";
-  return { key: "overOutline", tone: "plain", text, title: `Further out than the part, which turning leaves. Thickest ${place(left)}.${why}`, go: say.toEnd };
+  const row = match?.groove
+    ? { label: `In a groove at ${at(match.from)} mm`, value: `${say.depth(left.most)} mm` }
+    : { label: `Further out, at ${at(where)} mm`, value: `up to ${say.depth(left.most)} mm` };
+  return { key: "overOutline", tone: "plain", text, row, place: `thickest ${place(left)}`, title: `Further out than the part, which turning leaves. Thickest ${place(left)}.${why}`, go: say.toEnd };
 }
 
 /** How the part hangs on the bar after its parting off. Nothing for a part cut free where the card says it is loose. */
@@ -118,7 +125,7 @@ function partedRows(parted: Parted, ids: readonly string[], steps: readonly Step
   const go = off ? say.toStep(off.id) : undefined;
   const where = `${at(parted.at - low)} mm from the part's end by the chuck (${at(parted.at)} mm along the bar)`;
   if (parted.neck > 0) {
-    return [{ key: "parted", tone: "plain", text: `Held by a neck of ${at(parted.neck)} mm`, title: `${parted.neck} mm across, ${where}. Stop the spindle, then saw it.`, go }];
+    return [{ key: "parted", tone: "plain", text: `Held by a neck of ${at(parted.neck)} mm`, row: { label: "Held by a neck", value: `${at(parted.neck)} mm` }, help: "held-neck", title: `${parted.neck} mm across, ${where}. Stop the spindle, then saw it.`, go }];
   }
   if (part.cutLoose) return [];
   return [{ key: "parted", tone: "plain", text: `Cut free by ${off ? say.quoted(off.name) : "parting off"}`, title: `Cut right through ${where}.`, go }];

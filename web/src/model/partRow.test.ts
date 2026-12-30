@@ -50,7 +50,7 @@ describe("the marks of a part's shapes, in its opened row", () => {
 
   it("say how many of its shapes are lost, a plain edge among them", () => {
     const lost = design([{ feature: feature("b", { lost: true }) }, { feature: { ...plainEdge, lost: true } }]);
-    expect(shapeMarks(lost, { id: 1 }, undefined)).toEqual([{ text: "2 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing" }]);
+    expect(shapeMarks(lost, { id: 1 }, undefined)).toEqual([{ text: "2 lost", title: "Not in the part as it stands now, and used by a step: cut by nothing", help: "lost-shapes" }]);
   });
 
   it("count a lost shape of the underside among those lost", () => {
@@ -60,7 +60,7 @@ describe("the marks of a part's shapes, in its opened row", () => {
 
   it("say that a part cannot be laid over, in the core's words, where it is told so", () => {
     const words = "\"Block\" stands higher than the material is thick, so it cannot be laid on its other face.";
-    expect(shapeMarks(design(), { id: 1 }, undefined, true, words)).toEqual([{ text: "Cannot be laid over", title: words }]);
+    expect(shapeMarks(design(), { id: 1 }, undefined, true, words)).toEqual([{ text: "Cannot be laid over", title: words, help: "cannot-lay-over" }]);
     expect(shapeMarks(design(), { id: 1 }, undefined, true)).toEqual([]);
   });
 
@@ -288,7 +288,7 @@ describe("the parts as the list says them", () => {
     const d = placed([tall, model(2)]);
     const turned = { ...project(d), base: { thickness: 12 }, steps: [{ id: "t", name: "Turn", task: { type: "turn", about: "y", angle: 180 } }] } as unknown as Project;
     const said = partsSaid(null, turned, d, false, looks());
-    expect(said.said.get(1)!.marks).toEqual([{ text: "Cannot be laid over", title: "\"part1\" stands higher than the material is thick, so it cannot be laid on its other face." }]);
+    expect(said.said.get(1)!.marks).toEqual([{ text: "Cannot be laid over", title: "\"part1\" stands higher than the material is thick, so it cannot be laid on its other face.", help: "cannot-lay-over" }]);
     expect(said.said.get(2)!.marks).toEqual([]);
     // No turn that counts: it is not said.
     expect(partsSaid(null, { ...turned, steps: [] }, d, false, looks()).said.get(1)!.marks).toEqual([]);
@@ -316,6 +316,8 @@ describe("the parts as the list says them", () => {
     const said = partsSaid(null, project(d), d, false, looks({ read }));
     expect(said.said.get(1)!.marks).toEqual([
       {
+        help: "curves-simplified",
+        row: { label: "Curves simplified", value: "within 0.01 mm" },
         text: "Curves slightly simplified",
         title: "This part is more detailed than the app can work with, so its curves were simplified a little. They are still within 0.01 mm of your file.",
         quiet: true,

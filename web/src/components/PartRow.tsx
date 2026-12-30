@@ -1,13 +1,17 @@
 // What the layers say of the parts of the 3D models: a part's row, opened, with its size, where it lies, its marks and what the list
 // came to for it; and the foot of the list, which says the state of the stock once for all of them.
 
-import { GrooveRows } from "./GrooveFields";
+import { useGrooveLines } from "./GrooveFields";
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import type { Design, PlacedModel } from "../core/types";
 import { featureNotes } from "../model/live";
-import { CHECK_MARKS, unreadMark } from "../model/marks";
+import { unreadMark } from "../model/marks";
 import type { JoinedTable } from "../model/between";
-import { partWhere, ringClickActions, type CardLine, type Go } from "../model/partCard";
+import { cardGroups, type CardRowData } from "../model/cardGroups";
+import { partWhereRows, ringClickActions, type CardLine, type Go } from "../model/partCard";
+import { hasSlantTurn } from "../model/slant";
+import { reachedAll, unreachedTotal } from "../model/unreachedRows";
+import { useUnreached } from "../model/useUnreached";
 import { runGo } from "./runGo";
 import { UnreachedRows } from "./UnreachedRows";
 import { partsSaid, type PartSaid, type StockSaid } from "../model/partRow";
@@ -23,6 +27,7 @@ import { pickTextFiles } from "../util/files";
 import { Tip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 import { useWorkOut } from "./Timeline";
+import "./partCard.css";
 
 const mm = (value: number) => Math.round(value * 1000) / 1000;
 
@@ -70,110 +75,134 @@ export function usePartsSaid(design: Design) {
   return { ...said, busy, workOut };
 }
 
-/** A part's row, opened: its size and where it lies, its marks, and the rows of its card. Facts and marks only: the sentences are on hover. */
+/** A part's row, opened: its size, then what needs a look, what is left, what holds it and what was cut as drawn, and its facts folded away (`cardGroups`). Facts and marks only: the sentences are behind each "?". */
 export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid }) {
-  const { arranging, activeStepId, project } = useApp();
+  const { arranging, activeStepId, project, timeline } = useApp();
   const dispatch = useDispatch();
   const addPart = useAddPart();
-  const where = partWhere(model);
+  const grooves = useGrooveLines(model);
+  const unreached = useUnreached(project, model, timeline);
   const { card, marks, sits, unread, writing: busy } = said;
+  const groups = cardGroups({
+    card,
+    marks,
+    sits,
+    unread,
+    writing: busy,
+    grooves,
+    unreached: unreachedTotal(unreached, hasSlantTurn(project)) !== null ? "missed" : reachedAll(unreached) !== null ? "reached" : null,
+    where: partWhereRows(model),
+  });
+  const go = (to: Go) => runGo(to, { arranging, activeStepId }, dispatch, project.id);
+  const rows = (list: CardRowData[]) =>
+    list.map((row) => (row.source.of === "unreached" ? <li key={row.id}>{<UnreachedRows model={model} />}</li> : <CardRow key={row.id} row={row} go={go} addPart={addPart} />));
   return (
     <div id={`part-detail-${model.id}`} className="part-detail" role="group" aria-label={`About ${model.name}`}>
-      <p className="part-facts muted">
-        <span>
-          {fmt(mm(model.size[0]))} × {fmt(mm(model.size[1]))} × {fmt(mm(model.size[2]))} mm
-        </span>
-        <span className="part-where" title={`${where}. X and Y are of the lower left corner of its box, from the stock's lower left corner. Change where it lies under Edit, with the part selected.`}>
-          {where}
-        </span>
+      <p className="part-size muted">
+        {fmt(mm(model.size[0]))} × {fmt(mm(model.size[1]))} × {fmt(mm(model.size[2]))} mm
       </p>
-      {(busy || unread || sits.length > 0 || marks.length > 0) && (
-        <p className="part-marks" role="status">
-          {busy && <span className="muted">Writing shapes…</span>}
-          {unread && <span className="mark warn">{unread}</span>}
-          {sits.map((check) => (
-            <Tip key={check.kind} className={`mark ${check.refused ? "danger" : "warn"}`} mark={CHECK_MARKS[check.kind]} entry={{ title: CHECK_MARKS[check.kind], text: check.text }} />
-          ))}
-          {marks.map((m) =>
-            m.go ? (
-              // A mark that leads to shapes: a click lights them in the drawing, the sentence behind it in a tip beside.
-              <span key={m.text} className="part-mark-go">
-                <button type="button" className={`link${m.quiet ? "" : " mark warn"}`} onClick={() => runGo(m.go!, { arranging, activeStepId }, dispatch, project.id)}>
-                  {m.text}
-                </button>
-                <Tip entry={{ title: m.text, text: m.title }} label={`About: ${m.text}`} />
-              </span>
-            ) : (
-              <Tip key={m.text} className={m.quiet ? "muted" : "mark warn"} mark={m.text} entry={{ title: m.text, text: m.title }} />
-            ),
-          )}
-        </p>
+      {groups.quiet.length > 0 && <ul className="card-rows">{rows(groups.quiet)}</ul>}
+      {(
+        [
+          ["look", "Needs a look"],
+          ["left", "Material left"],
+          ["holding", "Holding"],
+          ["drawn", "Cut as drawn"],
+        ] as const
+      ).map(([key, title]) =>
+        groups[key].length > 0 ? (
+          <div key={key} className="card-group" role="group" aria-labelledby={`part-${model.id}-${key}`}>
+            <h4 id={`part-${model.id}-${key}`}>{title}</h4>
+            <ul className="card-rows">{rows(groups[key])}</ul>
+          </div>
+        ) : null,
       )}
-      {card.state === "unchecked" && (
-        <p className="part-marks">
-          <Tip className="mark warn" mark={card.text} entry={{ title: card.text, text: card.title }} />
-          {card.bring && (
-            <button type="button" className="link" title={ADD_PART_TITLE} onClick={addPart}>
-              Bring the file…
-            </button>
-          )}
-        </p>
+      {groups.other.length > 0 && <ul className="card-rows card-group">{rows(groups.other)}</ul>}
+      {groups.details.length > 0 && (
+        <details className="card-group">
+          <summary>Part details</summary>
+          <ul className="card-rows">{rows(groups.details)}</ul>
+        </details>
       )}
-      {card.state === "checked" && (
-        <ul className="part-rows">
-          {card.lines.map((line) => (
-            <CardRow key={line.key} line={line} go={(go) => runGo(go, { arranging, activeStepId }, dispatch, project.id)} />
-          ))}
-        </ul>
-      )}
-      <GrooveRows model={model} />
-      <UnreachedRows model={model} />
     </div>
   );
 }
 
-/** One row of a card: a link where it leads somewhere, with the sentence behind it in a tip that can be tapped. */
-export function CardRow({ line, go }: { line: CardLine; go: (to: Go) => void }) {
-  const text = line.tone === "check" ? `▲ ${line.text}` : line.text;
-  const className = line.tone === "check" ? "mark warn" : line.tone === "quiet" ? "muted" : "";
-  const to = line.go;
-  const table = line.table;
-  if (table) return <JoinedRows line={line} table={table} text={text} go={go} />;
+/** The "?" of a row, with the sentence behind it. The row says what sort of fact it is (`help`) and where (`place`), for a picture here. */
+export function RowTip({ row }: { row: CardRowData }) {
+  if (!row.title) return <span />;
+  return <Tip entry={{ title: row.text, text: row.title }} label={`About: ${row.text}`} />;
+}
+
+/** What a row shows: its words at the left, its value at the right, and a ▲ before a warning. */
+function RowWords({ row }: { row: CardRowData }) {
   return (
-    <li>
+    <>
+      <span className="card-label">
+        {(row.tone === "warn" || row.tone === "danger") && <span aria-hidden="true">▲ </span>}
+        <span className="card-words">{row.label}</span>
+      </span>
+      {row.value && <span className="card-value">{row.value}</span>}
+    </>
+  );
+}
+
+/** How a row looks: a warning in a box of its colour, a quiet one grey. */
+function rowClass(row: CardRowData): string {
+  return ["card-row", row.tone === "warn" || row.tone === "danger" ? `boxed ${row.tone}` : "", row.tone === "quiet" ? "muted" : ""].filter(Boolean).join(" ");
+}
+
+/** A button's name where its words are set apart: the whole line, with the ▲ of a warning of the card. */
+const rowName = (row: CardRowData) => (row.source.of === "line" && row.source.line.tone === "check" ? `▲ ${row.text}` : row.text);
+
+/** One row: a button where it leads somewhere, with the sentence behind it in a "?" at its right. */
+export function CardRow({ row, go, addPart }: { row: CardRowData; go: (to: Go) => void; addPart: () => void }) {
+  const { source } = row;
+  if (source.of === "line" && source.line.table) return <JoinedRows row={row} line={source.line} table={source.line.table} go={go} />;
+  const to = source.of === "line" ? source.line.go : source.of === "mark" ? source.mark.go : undefined;
+  return (
+    <li className={rowClass(row)}>
       {to ? (
-        <button type="button" className={`link ${className}`.trim()} onClick={() => go(to)}>
-          {text}
+        <button type="button" className="link card-main" aria-label={rowName(row)} onClick={() => go(to)}>
+          <RowWords row={row} />
         </button>
       ) : (
-        <span className={className}>{text}</span>
+        <span className="card-main" role={row.help === "writing" || row.help === "file-unread" ? "status" : undefined}>
+          <RowWords row={row} />
+        </span>
       )}
-      {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}
+      <RowTip row={row} />
+      {source.of === "unchecked" && source.bring && (
+        <button type="button" className="link card-bring" title={ADD_PART_TITLE} onClick={addPart}>
+          Bring the file…
+        </button>
+      )}
     </li>
   );
 }
 
 /**
- * The row of what still joins a part: its words open the table of places, the "?" and "Show" stay on that line, and the table lies
+ * The row of what still joins a part: its words open the table of places, "Show" and the "?" stay on that line, and the table lies
  * under them. A click on a row of the table goes to the stock at the end and rings the place in the 3D view; a second one clears it.
  */
-function JoinedRows({ line, table, text, go }: { line: CardLine; table: JoinedTable; text: string; go: (to: Go) => void }) {
+function JoinedRows({ row: card, line, table, go }: { row: CardRowData; line: CardLine; table: JoinedTable; go: (to: Go) => void }) {
   const { arranging, activeStepId, ringedPlace } = useApp();
   const dispatch = useDispatch();
   const [open, setOpen] = useState(false);
   const to = line.go;
   const id = useId();
   return (
-    <li className="joined">
-      <button type="button" className="link joined-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        {open ? "▾" : "▸"} {text}
+    <li className={`${rowClass(card)} joined`}>
+      <button type="button" className="link card-main" aria-expanded={open} aria-controls={id} aria-label={rowName(card)} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true">{open ? "▾" : "▸"}&nbsp;</span>
+        <RowWords row={card} />
       </button>
-      {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}
       {to && (
         <button type="button" className="link" onClick={() => go(to)}>
           Show
         </button>
       )}
+      <RowTip row={card} />
       {open && (
         <table className="joined-table" id={id}>
           <thead>

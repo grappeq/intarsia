@@ -66,6 +66,8 @@ describe("material left on a side with an edge up", () => {
       key: "side2-left",
       tone: "quiet",
       text: "Side 2 · Uncut over the edge: up to 20 mm",
+      row: { label: "Side 2 · Uncut over the edge", value: "up to 20 mm" },
+      place: "deepest at X 80.0 Y 5.0 mm on the front edge as it stands",
       title: "Seen from the front edge, material stands over the part by up to 20 mm, deepest at X 80.0 Y 5.0 mm on the front edge as it stands. The outline is not cut yet, so most of it is the stock around the part.",
       go: { to: "stock", at: 1, colours: false },
     });
@@ -89,6 +91,8 @@ describe("material left on a side with an edge up", () => {
       key: "side2-drill-left",
       tone: "quiet",
       text: "Side 2 · Left by a drill's point: up to 1.47 mm",
+      row: { label: "Side 2 · Left by a drill's point", value: "up to 1.47 mm" },
+      place: expect.any(String),
       title: "A drill's point is a cone: it leaves this at the corner of the hole's flat floor. A flat end mill takes it.",
       go: { to: "stock", at: 1, colours: false },
     });

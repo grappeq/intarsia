@@ -1,0 +1,113 @@
+/*
+ * A part's row in the layers, opened: its size, its groups under headings, a row a fact with the label left, the value right and a
+ * column for the "?". In a sheet of its own: app.css is on the size guard's list.
+ */
+
+.part-detail {
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px 30px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.part-size {
+  margin: 0;
+}
+.card-group {
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+.card-group h4,
+.card-group summary {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.card-group summary {
+  cursor: pointer;
+}
+/* Said under `.layers` too: the list's own rule for its lists would pad these and make each scroll. */
+.card-rows,
+.layers .card-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+/* The words, and at the right end the column of the "?": kept where a row has none, so that the values stand in a line. */
+.card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  column-gap: 8px;
+  padding: 2px 0;
+}
+.card-row.boxed {
+  margin: 3px -6px 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.card-row.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 600;
+}
+.card-row.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+}
+.card-row .card-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  min-width: 0;
+  text-align: left;
+}
+/* A button takes the colour of its row, and only its words are underlined. */
+.card-row button.card-main {
+  text-decoration: none;
+}
+.card-row button.card-main .card-words {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.card-row.warn button.card-main,
+.card-row.danger button.card-main {
+  color: inherit;
+  font-weight: inherit;
+}
+.card-row.muted button.card-main {
+  color: var(--muted);
+}
+.card-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.card-value {
+  flex: none;
+  max-width: 62%;
+  color: var(--text);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.card-row.muted .card-value {
+  color: var(--muted);
+}
+.card-bring {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.card-row.joined {
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+}
+.card-row.joined > .joined-table {
+  grid-column: 1 / -1;
+  color: var(--text);
+  font-weight: 400;
+}

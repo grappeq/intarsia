@@ -22,6 +22,7 @@ import { otherFaceComesUp } from "./shapeFaces";
 import { NOT_CHECKED_KEY, somethingUnsaid, TONES, unsaidRows } from "./notChecked";
 import { sidesNotMade } from "./sidesNotMade";
 import { sidesOf } from "./undersideWaits";
+import type { HelpKind } from "./cardGroups";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
 import { cutAsTurned, turnedRows } from "./turnedCard";
@@ -45,6 +46,12 @@ export interface CardLine {
   lineText?: string;
   /** The places a row opens into: what still joins a part. */
   table?: JoinedTable;
+  /** The words as the part's opened row sets them, a label at the left and a value at the right; `text` whole where there is none. */
+  row?: { label: string; value?: string };
+  /** Where on the part it is, as the sentence behind the line says it. */
+  place?: string;
+  /** What sort of fact it is, where its key does not tell (`helpOf`). */
+  help?: HelpKind;
 }
 
 /** What the card says of a part. */
@@ -101,6 +108,11 @@ function where(found: Found): string {
   const [x, y] = found.at ?? [];
   const at = usable(x) && usable(y) ? `, deepest at X ${x.toFixed(1)} Y ${y.toFixed(1)} mm` : "";
   return `${at}${usable(found.area) ? `, over about ${area(found.area)}` : ""}`;
+}
+
+/** Place words as a line keeps them: without the comma they are joined to a sentence with. */
+export function placeOf(words: string): string | undefined {
+  return words.replace(/^, /, "").trim() || undefined;
 }
 
 /**
@@ -163,6 +175,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "loose",
       tone: "check",
       text: `Cut loose by ${name !== undefined ? quoted(name) : "a step"}: nothing holds it`,
+      place: placeOf(`${near}${turnedTo}`),
       title: `${name !== undefined ? quoted(name, false) : "A step"} cuts the part free of the stock, about ${area(loose.area)}${near}${turnedTo}, and nothing holds it at the end of the list: it is loose once cut and can be thrown by the tool.`,
       go: { to: "stock", at: index >= 0 ? index + 1 : end, colours },
     });
@@ -178,6 +191,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "tied",
       tone: "check",
       text: `Cut into by ${name !== undefined ? quoted(name) : "an operation with depths from the part"}: up to ${depth(tied.most)} mm`,
+      place: placeOf(where(tied)),
       title: `${name !== undefined ? `${quoted(name, false)}, an operation with depths from the part, ` : "An operation with depths from the part "}took ${depth(tied.most)} mm out of the part${where(tied)}. The picture after that step shows it. The file is still given.`,
       go: toStep(tied.stepId),
     });
@@ -192,6 +206,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "cut",
       tone: "check",
       text: `Cut into, perhaps as the bar turned: up to ${depth(standing.most)} mm`,
+      place: placeOf(where(standing)),
       title: `Seen from above the stock stands below the part${where(standing)}, which may be what was cut while the bar turned.`,
       go: toEnd,
     });
@@ -200,6 +215,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "cut",
       tone: "check",
       text: `Cut into, by no step known: up to ${depth(standing.most)} mm`,
+      place: placeOf(where(standing)),
       title: `The stock stands below the part${where(standing)}, deeper than any step named took it.`,
       go: toEnd,
     });
@@ -237,7 +253,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   // Not what was turned, nor the outline the parting off's row speaks for.
   const shapes = shapesToSay(result, part, project);
   const first = toCutLine(shapes, project);
-  const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
+  const todo = twoFaced && first ? { ...first, text: `Side 1 · ${first.text}`, row: first.row && { ...first.row, label: `Side 1 · ${first.row.label}` }, go: first.go && first.go.to === "shapes" ? { ...first.go, side: 1 } : first.go } : first;
   const otherSides = twoFaced && project.design ? [...sideToCutLines(project.design, model.id, stepSides, project.steps, first), fromSideLine(project.design, model.id, stepSides)].filter((line): line is CardLine => line !== null) : [];
   // What the check did not say of a side where the part as its edge sees it was not at hand: a quiet line where the fact would be (see `notChecked.ts`), a ▲ where it is made one.
   const unsaid = unsaidRows(part, TONES, sidesNotMade(result, part, (id) => {
@@ -268,6 +284,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "drawn",
       tone: "plain",
       text: `Cut as drawn${name !== undefined ? ` by ${quoted(name)}` : ""}: up to ${depth(drawn.most)} mm`,
+      row: { label: name !== undefined ? `By ${quoted(name)}` : "Cut as drawn", value: `up to ${depth(drawn.most)} mm` },
+      place: placeOf(where(drawn)),
       title: `${name !== undefined ? `${quoted(name, false)}, an operation on drawn shapes, ` : "An operation on drawn shapes "}took ${depth(drawn.most)} mm out of the part${where(drawn)}: an inlay or an engraving over it, as meant. The picture after that step shows it.`,
       go: toStep(drawn.stepId),
     });
@@ -280,6 +298,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       tone: "plain",
       // The area of all the places says how little it may be: the corners a round bit leaves are many and small.
       text: `Material left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
+      row: { label: places ? `On level faces, ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : "On level faces", value: `up to ${depth(final.left.most)} mm` },
+      place: placeOf(where(final.left)),
       title: `Material stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
       go: toEnd,
     });
@@ -290,6 +310,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "sloped",
       tone: "plain",
       text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
+      row: { label: "On slopes", value: `up to ${depth(final.leftSloped.most)} mm` },
+      place: placeOf(where(final.leftSloped)),
       title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it as stairs, and Finish to the model goes over those, but for corners its ball does not get into.`,
       go: toEnd,
     });
@@ -343,6 +365,7 @@ export function heldOutlineRow(shapes: ShapeJudged[] | undefined, project: Proje
     key: "held",
     tone: "plain",
     text: places > 0 ? `Outline held in ${plural(places, "place", "places")}` : "Outline held",
+    row: { label: "Outline held", value: places > 0 ? `in ${plural(places, "place", "places")}` : undefined },
     title: `The material beside the outline is not cut down to the part's bottom all round: the part is still held to the stock there. If these are your tabs, this is as meant.${ids.length > 0 ? "" : " The part's layer is hidden, so they cannot be lit."}`,
     go: ids.length > 0 ? { to: "shapes", ids } : undefined,
   };
@@ -393,7 +416,8 @@ export function toCutLine(shapes: ShapeJudged[] | undefined, project: Project): 
   ]
     .filter(Boolean)
     .join(" ");
-  return { key: "tocut", tone: "plain", text: `To cut: ${[head, partlyWords].filter(Boolean).join(", ")}`, title: title + hidden, go };
+  const todo = [head, partlyWords].filter(Boolean).join(", ");
+  return { key: "tocut", tone: "plain", text: `To cut: ${todo}`, row: { label: "To cut", value: todo }, title: title + hidden, go };
 }
 
 /**
@@ -506,18 +530,41 @@ const said = (mm: number) => `${Math.round(mm * 100) / 100 + 0}`;
  * side up: its angles are said in place of the side and the turn, "Turned X 0°, Y 32.5°, Z 15°".
  */
 export function partWhere(model: Pick<PlacedModel, "up" | "tilt" | "turn" | "at" | "lift">): string {
+  const { wayUp, turned, position, lift } = whereParts(model);
+  return [wayUp, position, ...(turned ? [turned] : []), lift > 0 ? `${said(lift)} mm off the bottom` : "on the bottom"].join(" · ");
+}
+
+/** A fact of where a part lies, as a row of its details. */
+export interface WhereRow {
+  help: "way-up" | "position" | "height";
+  label: string;
+  value?: string;
+  title?: string;
+}
+
+/** Where a part lies, as the rows of its details: the side up with the turn, where it is, and its height off the bottom. */
+export function partWhereRows(model: Pick<PlacedModel, "up" | "tilt" | "turn" | "at" | "lift">): WhereRow[] {
+  const { wayUp, turned, position, lift } = whereParts(model);
+  return [
+    { help: "way-up", label: [wayUp, turned].filter(Boolean).join(", ") },
+    { help: "position", label: "Position", value: position, title: "X and Y are of the lower left corner of its box, from the stock's lower left corner. Change where it lies under Edit, with the part selected." },
+    { help: "height", label: "Off the bottom", value: `${said(lift)} mm` },
+  ];
+}
+
+function whereParts(model: Pick<PlacedModel, "up" | "tilt" | "turn" | "at" | "lift">): { wayUp: string; turned: string; position: string; lift: number } {
   const turn = model.turn ?? 0;
   const lift = model.lift ?? 0;
   const { tilt } = model;
   // Said the simplest way, as the angle fields say it: not as the placing keeps it.
   const angles = tilt ? anglesOfPlacing(model) : undefined;
-  return [
+  return {
     // "Top side up": "top up" and "back up" read as other words.
-    angles ? `Turned X ${said(angles[0])}°, Y ${said(angles[1])}°, Z ${said(angles[2])}°` : `${SIDE_UP[model.up]} side up`,
-    `X ${said(model.at[0])}, Y ${said(model.at[1])} mm`,
-    ...(!tilt && turn !== 0 ? [`turned ${said(turn)}°`] : []),
-    lift > 0 ? `${said(lift)} mm off the bottom` : "on the bottom",
-  ].join(" · ");
+    wayUp: angles ? `Turned X ${said(angles[0])}°, Y ${said(angles[1])}°, Z ${said(angles[2])}°` : `${SIDE_UP[model.up]} side up`,
+    turned: !tilt && turn !== 0 ? `turned ${said(turn)}°` : "",
+    position: `X ${said(model.at[0])}, Y ${said(model.at[1])} mm`,
+    lift: lift > 0 ? lift : 0,
+  };
 }
 
 /**

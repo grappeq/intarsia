@@ -13,6 +13,7 @@ import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
 import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
 import { stanceOf } from "./stance";
+import type { HelpKind } from "./cardGroups";
 import type { Go } from "./partCard";
 import { isOtherFace } from "./shapeFaces";
 import type { ReadPart } from "./reader";
@@ -206,6 +207,7 @@ export function plainBehind(noted: Noted, design: Design, modelId: number): bool
 
 /** What the card says of a part whose shapes have no plain edges yet: its mark, and the sentence behind it. */
 export const PLAIN_BEHIND = {
+  help: "no-plain-edges",
   text: "No plain edges yet",
   title: "Its shapes were written before the app found a part's plain edges, its sharp rims, which a chamfer can bevel. Write the shapes anew for them.",
 } as const;
@@ -220,6 +222,10 @@ export interface NoteMark {
   go?: Go;
   /** A fact, no warning: not counted among the row's warnings. */
   quiet?: boolean;
+  /** What sort of fact it is. */
+  help?: HelpKind;
+  /** The words as the part's opened row sets them, where they are not the mark's own. */
+  row?: { label: string; value?: string };
 }
 
 /** The numbers a kind's sentences give, added up: "790 mm²" in each, or "12 faces". */
@@ -235,24 +241,24 @@ const area = (sentences: readonly string[]) => {
  * The kinds of note, each with what its sentences say and the few words of its mark for them. Sorted by the first that a sentence
  * is of, in this order; one of none of them is "N notes". To be added to as the core says more: a sentence is of a kind by its words.
  */
-export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentences: readonly string[]) => string; title?: string }[] = [
+export const NOTE_KINDS: { kind: string; help: HelpKind; says: RegExp; mark: (n: number, sentences: readonly string[]) => string; title?: string }[] = [
   // What faces of the part look down, or lie under what is higher, and are not reached from above: said with their area (3.6).
-  { kind: "unreached", says: /mm².*not reached|not reached.*mm²/i, mark: (_n, sentences) => `${area(sentences)} mm² not reached` },
+  { kind: "unreached", help: "face-not-reached", says: /mm².*not reached|not reached.*mm²/i, mark: (_n, sentences) => `${area(sentences)} mm² not reached` },
   // A hole the tool cannot come to from above: it opens downward, lies closed inside, or is at a slant.
-  { kind: "not reached", says: /not reached|is not cut from above/, mark: (n) => (n === 1 ? "1 hole not reached" : `${n} holes not reached`) },
+  { kind: "not reached", help: "hole-not-reached", says: /not reached|is not cut from above/, mark: (n) => (n === 1 ? "1 hole not reached" : `${n} holes not reached`) },
   // A hole whose bottom cannot be told: it opens below into something wider, narrows to the bottom, ends in a point not read.
-  { kind: "bottom unknown", says: /its bottom is not given/, mark: (n) => (n === 1 ? "1 hole's bottom unknown" : `${n} holes' bottoms unknown`) },
+  { kind: "bottom unknown", help: "hole-bottom-unknown", says: /its bottom is not given/, mark: (n) => (n === 1 ? "1 hole's bottom unknown" : `${n} holes' bottoms unknown`) },
   // A bevel or a rounding along part of an edge that is not one even strip, which a chamfer does not cut. One that is an even strip is
   // a shape of its own and is cut. The core's sentence counts them ("…that is not one even strip: 3, not cut…"); one without a count is one.
   // Older files say it as "…part of an edge only: 3, not cut by a chamfer.": the same mark.
-  { kind: "edge in part", says: /part of an edge|not cut by a chamfer/, mark: (_n, sentences) => {
+  { kind: "edge in part", help: "uneven-bevel", says: /part of an edge|not cut by a chamfer/, mark: (_n, sentences) => {
     const edges = sentences.reduce((sum, sentence) => sum + Number(/:\s*(\d+)\s*,/.exec(sentence)?.[1] ?? 1), 0);
     return `${edges} uneven bevel${edges === 1 ? "" : "s"} along an edge: not cut`;
   }, title: "A chamfer cuts a bevel or rounding along part of an edge where it is one even strip. This one is not, so it is not cut." },
   // Faces sloped or curved in height, each group that hangs together and is seen from above a slope, a shape of kind surface that a
   // pocket down to the part can be held to (5.8). Said with how many slopes; the core's sentence on hover. Too small to be shapes:
   // said so. The part's row counts the slopes the drawing has, and a click lights them (`shapeMarks`).
-  { kind: "sloped", says: /sloped or curved/i, mark: (_n, sentences) => {
+  { kind: "sloped", help: "slopes", says: /sloped or curved/i, mark: (_n, sentences) => {
     const shapes = slopesSaid(sentences);
     if (shapes !== undefined) return shapes > 0 ? `Slopes: ${shapes}` : SLOPES_TOO_SMALL;
     if (sentences.some((sentence) => /not seen from above|none of them seen from above/.test(sentence))) return SLOPES_NOT_SEEN;
@@ -260,9 +266,9 @@ export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentenc
     return faces > 0 ? `Sloped faces: ${faces}` : "Sloped faces";
   } },
   // The part's faces not used: they could not be read, or do not fit its triangles. Its holes are told from its triangles alone.
-  { kind: "faces set aside", says: /faces do not fit|faces could not be read/, mark: () => "Faces set aside" },
+  { kind: "faces set aside", help: "faces-set-aside", says: /faces do not fit|faces could not be read/, mark: () => "Faces set aside" },
   // The faces used, but doubted about a wall: the faces say a hole and the triangles a pin, or the other way, and the triangles win.
-  { kind: "faces doubted", says: /the triangles are believed/, mark: (n) => (n === 1 ? "Faces doubted at 1 wall" : `Faces doubted at ${n} walls`) },
+  { kind: "faces doubted", help: "faces-doubted", says: /the triangles are believed/, mark: (n) => (n === 1 ? "Faces doubted at 1 wall" : `Faces doubted at ${n} walls`) },
 ];
 
 /** The mark of a part's sloped faces where none of them is seen from above. */
@@ -302,9 +308,9 @@ export function noteMarks(notes: readonly string[], undersideUp = false): NoteMa
     for (const note of mine) left.splice(left.indexOf(note), 1);
     if (undersideUp && NOT_REACHED_KINDS.includes(kind.kind)) continue;
     const slopes = kind.kind === "sloped" ? slopesSaid(mine) : undefined;
-    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), ...(slopes !== undefined ? { slopes } : {}) });
+    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), help: kind.help, ...(slopes !== undefined ? { slopes } : {}) });
   }
-  if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE) });
+  if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE), help: "core-notes" });
   return out;
 }
 

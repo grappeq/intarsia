@@ -157,13 +157,13 @@ describe("the notes on a part's card", () => {
 
   it("are a few words by what they say, with the sentences behind them", () => {
     expect(noteMarks([CLOSED, DOWN, SLANT, BOTTOM, FACES])).toEqual([
-      { text: "3 holes not reached", title: [CLOSED, DOWN, SLANT].join("\n") },
-      { text: "1 hole's bottom unknown", title: BOTTOM },
-      { text: "Faces set aside", title: FACES },
+      { text: "3 holes not reached", title: [CLOSED, DOWN, SLANT].join("\n"), help: "hole-not-reached" },
+      { text: "1 hole's bottom unknown", title: BOTTOM, help: "hole-bottom-unknown" },
+      { text: "Faces set aside", title: FACES, help: "faces-set-aside" },
     ]);
     expect(noteMarks(SAID.filter(([, kind]) => kind === "faces doubted").map(([sentence]) => sentence)).map((m) => m.text)).toEqual(["Faces doubted at 2 walls"]);
     expect(noteMarks([SAID[7][0]]).map((m) => m.text)).toEqual(["Faces set aside"]);
-    expect(noteMarks(["Something else the core found."])).toEqual([{ text: "1 note", title: "Something else the core found." }]);
+    expect(noteMarks(["Something else the core found."])).toEqual([{ text: "1 note", title: "Something else the core found.", help: "core-notes" }]);
     expect(noteMarks([])).toEqual([]);
   });
 });
@@ -230,7 +230,7 @@ describe("the notes of level edges and of what cannot be seen from above (slice 
   const SLOPED = "Sloped or curved: 12 faces, cut to the part later.";
 
   it("are marks in a few words, with what they count", () => {
-    expect(noteMarks([PART])).toEqual([{ text: "1 uneven bevel along an edge: not cut", title: "A chamfer cuts a bevel or rounding along part of an edge where it is one even strip. This one is not, so it is not cut." }]);
+    expect(noteMarks([PART])).toEqual([{ text: "1 uneven bevel along an edge: not cut", title: "A chamfer cuts a bevel or rounding along part of an edge where it is one even strip. This one is not, so it is not cut.", help: "uneven-bevel" }]);
     // The core's sentence now: the same mark, counted.
     expect(noteMarks(["A bevel or rounding along part of an edge that is not one even strip: 3, not cut by a chamfer."]).map((m) => m.text)).toEqual(["3 uneven bevels along an edge: not cut"]);
     expect(noteMarks([PART.replace(": 1,", ": 2,")]).map((m) => m.text)).toEqual(["2 uneven bevels along an edge: not cut"]);
@@ -246,11 +246,11 @@ describe("the notes of level edges and of what cannot be seen from above (slice 
 
   it("say the slopes the core made of the sloped faces, its sentence on hover, or that none was large enough", () => {
     const AS = "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.";
-    expect(noteMarks([AS])).toEqual([{ text: "Slopes: 3", title: AS, slopes: 3 }]);
+    expect(noteMarks([AS])).toEqual([{ text: "Slopes: 3", title: AS, slopes: 3, help: "slopes" }]);
     const ONE = "Sloped or curved: 1 face, as 1 shape a pocket down to the part can be held to.";
-    expect(noteMarks([ONE])).toEqual([{ text: "Slopes: 1", title: ONE, slopes: 1 }]);
+    expect(noteMarks([ONE])).toEqual([{ text: "Slopes: 1", title: ONE, slopes: 1, help: "slopes" }]);
     const SMALL = "Sloped or curved: 2 faces, too small to be shapes.";
-    expect(noteMarks([SMALL])).toEqual([{ text: SLOPES_TOO_SMALL, title: SMALL, slopes: 0 }]);
+    expect(noteMarks([SMALL])).toEqual([{ text: SLOPES_TOO_SMALL, title: SMALL, slopes: 0, help: "slopes" }]);
     expect(SLOPES_TOO_SMALL).toBe("Sloped faces: none large enough to be a shape");
     const PIECES = "Sloped or curved: 5 faces, seen from above only in pieces too small to be shapes.";
     expect(noteMarks([PIECES]).map((m) => m.text)).toEqual([SLOPES_TOO_SMALL]);
