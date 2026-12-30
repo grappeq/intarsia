@@ -2454,6 +2454,10 @@ Tick **Show tool path**, above the 3D view, to see where the tool goes:
 - The "Path shown" slider draws the path up to any point of the file. A cone marks where
   the tool is, and the line of the file and the tool are named beside the slider. With
   the slider selected, the arrow keys step one move at a time.
+- For a step that turns the bar on the 4th axis, the path is drawn wound round the bar, so that
+  each cut lies in the groove it makes. As the slider steps, the bar turns and the mill stays
+  on top, as on the machine. The bar's angle is named beside the slider. The mill is drawn with
+  its shank, where that is wider than what it cuts with.
 - With **Show dimensions** ticked as well, a line runs from each edge of the stock to
   where the moves drawn cut closest to it, as "cut … to edge". It measures to the tool's
   edge at the top of the stock, so a V-bit counts as wide as it is at its depth. An edge

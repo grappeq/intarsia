@@ -56,6 +56,13 @@ describe("the mill of a turned bar", () => {
     expect(millStands(step(1.5), TOOLS, 0, 15)?.at).toEqual([0, 10, 15]);
   });
 
+  it("has the ball and the shank of the tool whose move is shown", () => {
+    const ball = { number: 3, profile: { ...flat(0.5), ball: 0.5 }, shank: { from: 4, diameter: 3.175 } };
+    const two = path([{ to: [30, 10, -4] }, { to: [20, 10, -2], tool: 3 }]);
+    expect(millStands(two, [...TOOLS, ball], 2)).toEqual({ at: [20, 10, -2], radius: 0.5, ball: 0.5, shank: ball.shank });
+    expect(millStands(two, [...TOOLS, ball], 1)).toEqual({ at: [30, 10, -4], radius: 1.5875 });
+  });
+
   it("is not there without a cut, or without its tool", () => {
     expect(millStands(new Float32Array(0), TOOLS, null)).toBeNull();
     expect(millStands(path([{ to: [1, 1, 1], rapid: true }]), TOOLS, null)).toBeNull();

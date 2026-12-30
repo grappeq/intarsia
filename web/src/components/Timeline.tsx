@@ -260,6 +260,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       ...(result.snapshots[at].start ? { start: result.snapshots[at].start } : {}),
       heights: result.snapshots[at].heights,
       path: shown?.path ?? NO_PATH,
+      ...(shown?.turned ? { turned: shown.turned } : {}),
     };
   }, [result, at, made, sides, faceView]);
 

@@ -19,8 +19,11 @@ import { buildBarScene, followChucks, holdingColours } from "./barScene";
 import { ClearancesBar, useClearances } from "./Clearances";
 import { barHolding } from "../model/barHolding";
 import { buildRoundStock, layRoundMark } from "./roundStock";
+import { drawOnce } from "./drawOnce";
+import { buildMill, buildTurning, standMill } from "./turningBar";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
-import { MILL_LONG, millStands, type MillStands } from "../model/millStands";
+import { lastCutOf, millStands, type MillStands } from "../model/millStands";
+import { angleWords, barAt, placeOnBar, standsAsAtEnd, turnTo, windOf } from "../model/woundPath";
 import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
@@ -41,6 +44,8 @@ import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, against
 
 /** The farthest a finger may move between landing and lifting, px, for it to be a tap. */
 const TAP = 6;
+
+const NO_MARKS: Mark[] = [];
 
 /** The dimensions as drawn: lines in the scene, and where each label stands. */
 interface DimensionView {
@@ -142,12 +147,15 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
+  // What turns with the bar, about its axis.
+  const turningGroup = useRef<THREE.Group | null>(null);
   const modelGroup = useRef<THREE.Group | null>(null);
   // Whether the part is seen through the stock: as chosen, and by default not while the difference is in colour, which it dulls.
   const [chosenModel, setShowModel] = useState<boolean | null>(null);
   const showModel = partVisible(chosenModel, againstOn && onAgainst !== undefined);
   // Read when the view is set up, which may be after the tick box was changed.
   const modelOn = useRef(true);
+  // Draws the view with the next frame, once for all that ask.
   const redraw = useRef<() => void>(() => {});
   // Turns the camera to look at a place of the stock, mm: set by the view as it is made.
   const aim = useRef<(place: Vec3) => void>(() => {});
@@ -171,7 +179,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   // How many moves of the file are drawn; null for all of them.
   const [upTo, setUpTo] = useState<number | null>(null);
   const [showTool, setShowTool] = useState(true);
-  const millMesh = useRef<THREE.Mesh | null>(null);
+  const millMesh = useRef<THREE.Group | null>(null);
 
   // Another file's path starts whole.
   useEffect(() => setUpTo(null), [preview.path]);
@@ -195,6 +203,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const axis = useMemo(() => JSON.parse(axisKey) as ReturnType<typeof barHolding>, [axisKey]);
   // The bar is drawn round where there is a round one to show and its axis is known.
   const turned = axis ? bar : undefined;
+  // A step that turns the bar in its cuts: its path is wound round the bar as drawn, and the bar turns to where the path shown ends.
+  const wind = useMemo(() => (turned && axis ? windOf(preview.path, preview.turned, axis, lie) : null), [turned, axis, preview, lie]);
   const clearances = useClearances(made, axis, lie);
   // Its difference from the part is coloured while the box is ticked.
   const turnedColoured = againstOn && onAgainst !== undefined && notCompared === undefined && turned !== undefined && turned.against.length > 0;
@@ -211,10 +221,10 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
   // What the ticks and the slider say of the view: put on it as each of them changes, and on every view made anew (the part's
   // triangles come after the file, and the view is made again with them).
-  const place = hand?.problem.at;
+  const place = hand?.problem.at && (wind ? placeOnBar(wind, hand.piece, hand.problem.at) : hand.problem.at);
   // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
   const marks = useMemo(
-    () => (showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMovesOf(preview.path, upTo))) : []),
+    () => (showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMovesOf(preview.path, upTo))) : NO_MARKS),
     [showPath, showDimensions, preview, upTo],
   );
 
@@ -252,16 +262,19 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     }));
   }, [preview, color]);
 
-  // At the place shown while the path is stepped through, else at the step's last cut.
+  const lastCut = useMemo(() => lastCutOf(preview.path), [preview.path]);
+  // At the place shown while the path is stepped through, else at the step's last cut: but not where the bar is turned on from that.
+  const stepped = showPath && (upTo !== null || (wind !== null && lastCut >= 0 && !standsAsAtEnd(wind, lastCut)));
   const mill = useMemo(
-    () => (turning && turned ? millStands(preview.path, preview.built.stats.perTool, showPath && upTo !== null ? shownMoves : null, CEILING) : null),
-    [turning, turned, preview, showPath, upTo, shownMoves],
+    () => (turning && turned ? millStands(preview.path, preview.built.stats.perTool, stepped ? shownMoves : null, CEILING, lastCut) : null),
+    [turning, turned, preview, stepped, shownMoves, lastCut],
   );
   // Read when the view is set up.
   const millNow = useRef<MillStands | null>(null);
   millNow.current = showTool ? mill : null;
   // The mill stands where the marker would, where it is drawn.
-  const shown: ViewShown = { showPath, showRapids, hideStock, moves: shownMovesOf(preview.path, upTo), place, mill: millNow.current !== null, marks };
+  const barTurned = wind ? barAt(wind, shownMoves) : 0;
+  const shown: ViewShown = { showPath, showRapids, hideStock, moves: shownMoves, place, turn: wind && showPath ? turnTo(wind, barTurned) : 0, mill: millNow.current !== null, marks };
   const shownNow = useRef(shown);
   shownNow.current = shown;
 
@@ -383,7 +396,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // The round bar is made where it stands.
     const [startX, startY] = turned ? [0, 0] : (preview.start ?? [0, 0]);
     stock.position.set(startX, startY, 0);
-    scene.add(stock);
+    // What lies on the bar is placed in `bar`, as in the scene, and turns with it.
+    const { turning: turns, bar: onBar } = buildTurning(wind);
+    scene.add(turns);
+    turningGroup.current = turns;
+    onBar.add(stock);
     stockGroup.current = stock;
     let hung: ReturnType<typeof clearances.hang> | null = null;
     let chucks: THREE.Group | null = null;
@@ -393,6 +410,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       hung = clearances.hang({ into: layer, el, render: () => redraw.current(), stock });
       if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);
+      if (wind) turns.add(holding);
       // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
       onStock.position.x -= startX;
       onStock.position.y -= startY;
@@ -417,10 +435,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       model.add(mesh);
     }
     model.visible = modelOn.current;
-    scene.add(model);
+    onBar.add(model);
     modelGroup.current = model;
-    const path = buildPath(preview, reach, color, hot);
-    scene.add(path.group);
+    const path = buildPath(preview, reach, color, hot, wind);
+    onBar.add(path.group);
+    scene.add(path.marker);
     pathView.current = path;
 
     // Dimensions: lines in the scene, with labels laid over the canvas so that they stay upright.
@@ -455,6 +474,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       return entry;
     });
     edges.current = (marks) => {
+      if (marks.length === 0 && !edgeLines.visible) return;
       const points: number[] = [];
       edgeTags.forEach((entry, i) => {
         const mark = marks[i];
@@ -495,7 +515,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       const { clientWidth: w, clientHeight: h } = el;
       const down = (ringsOnNow.current || ringedNow.current !== null) && straightDown(camera.position.toArray(), controls.target.toArray());
       for (const { ring, tag, at } of ringTags) {
-        seen.copy(at).project(camera);
+        onBar.localToWorld(seen.copy(at)).project(camera);
         const inFront = down && ringVisible(ring, ringedNow.current, ringsOnNow.current) && seen.z > -1 && seen.z < 1;
         tag.style.display = inFront ? "block" : "none";
         tag.classList.toggle("ringed", isRinged(ring, ringedNow.current));
@@ -527,12 +547,13 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       hung?.place(camera);
       placeRings();
     };
-    redraw.current = render;
+    const draws = drawOnce(render);
+    redraw.current = draws.ask;
     // As the ticks and the slider have it: a view made anew starts with no path, and nothing else may change to put it there.
-    dressView(path, stock, edges.current, preview.path, shownNow.current);
+    dressView(path, stock, edges.current, preview.path, shownNow.current, turns);
     // The camera as it was set up, which may be under the stock when it was kept there.
     setLookFrom(sideOfCamera(camera.position.z, thickness));
-    controls.addEventListener("change", render);
+    controls.addEventListener("change", draws.ask);
 
     // The point of the simulated surface under the cursor, while no button is held.
     const raycaster = new THREE.Raycaster();
@@ -544,9 +565,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
       raycaster.setFromCamera(pointer, camera);
+      turns.updateMatrixWorld();
       const { origin, direction } = raycaster.ray;
       const hit = turned ? raycaster.intersectObject(stock.children[0], false)[0]?.point : surfaceHit(preview, origin.toArray() as Vec3, direction.toArray() as Vec3);
       if (!hit) return;
+      // As it lies on the bar as drawn, so that turning the bar changes no number.
+      if (wind) onBar.worldToLocal(hit as THREE.Vector3);
       const said: string[] = [];
       if (dimensionsOn.current) said.push(placeWords(filed, hit, preview.built.stock.height, thickness));
       // From above the side up's difference is read, from below the face underneath's.
@@ -599,7 +623,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (!userMoved) frame();
-      render();
+      // At once: a new size empties the canvas.
+      draws.now();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(el);
@@ -607,6 +632,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
     return () => {
       observer.disconnect();
+      draws.stop();
+      redraw.current = () => {};
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointerup", onUp);
@@ -630,10 +657,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       renderer.domElement.remove();
       pathView.current = null;
       stockGroup.current = null;
+      turningGroup.current = null;
       modelGroup.current = null;
       millMesh.current = null;
     };
-  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis, walls, turned, turnedColoured]);
+  }, [preview, thickness, color, owners, below, underside, colors, keepCamera, lie, parts, against, againstBelow, rings, least, origin.x, origin.y, origin.z, hot, axis, walls, turned, turnedColoured, wind]);
 
   useEffect(() => {
     modelOn.current = showModel;
@@ -660,13 +688,15 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     if (!hand) return;
     setUpTo(hand.piece + 1 >= count ? null : hand.piece + 1);
     const at = hand.problem.at;
-    if (at) aim.current([at.x, at.y, at.bit]);
+    // The bar turns to where the move ends, so that its place is the tool's own; with no path shown the bar stays as it lies.
+    const lies = at && (wind && showPath ? at : place);
+    if (lies) aim.current([lies.x, lies.y, lies.bit]);
     // Once for each move put in hand, and again where the view is made anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handTick, preview, thickness, color, owners, below, underside, colors, keepCamera, parts, against, least, origin.x, origin.y, origin.z, axis, walls, turned, turnedColoured]);
 
   useEffect(() => {
-    dressView(pathView.current, stockGroup.current, edges.current, preview.path, shownNow.current);
+    dressView(pathView.current, stockGroup.current, edges.current, preview.path, shownNow.current, turningGroup.current);
     redraw.current();
   }, [showPath, showDimensions, hideStock, showRapids, shownMoves, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured, mill, showTool]);
 
@@ -687,6 +717,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
   const last = shownMoves > 0 ? (shownMoves - 1) * PIECE : -1;
   const lastTool = last >= 0 ? tools.find((t) => t.number === preview.path[last + 7]) : undefined;
+
+  const barWords = wind ? `, bar at ${angleWords(barTurned)}` : "";
 
   return (
     <div className="viewer">
@@ -817,7 +849,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
               step={1}
               value={shownMoves}
               onChange={(e) => setUpTo(Number(e.target.value) >= count ? null : Number(e.target.value))}
-              aria-valuetext={shownMoves >= count ? "the whole file" : `up to line ${last >= 0 ? preview.path[last + 8] : 0}`}
+              aria-valuetext={(shownMoves >= count ? "the whole file" : `up to line ${last >= 0 ? preview.path[last + 8] : 0}`) + barWords}
             />
             {hot.map((h) => (
               <span key={h.n} className={`path-tick${h === hand ? " in-hand" : ""}`} style={{ left: `${((h.piece + 1) / count) * 100}%` }} aria-hidden="true" />
@@ -840,6 +872,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
               : last < 0
                 ? "nothing yet"
                 : `up to line ${preview.path[last + 8]} of ${preview.built.stats.lines}${lastTool ? `, T${lastTool.number} ${lastTool.name}` : ""}`}
+            {barWords}
           </span>
           <span className="muted">The arrow keys step one move at a time.</span>
         </div>
@@ -850,21 +883,6 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       </p>
     </div>
   );
-}
-
-/** A flat end mill of radius 1 and length 1, standing on its end, to be sized and put by `standMill`. */
-function buildMill(): THREE.Mesh {
-  const geometry = new THREE.CylinderGeometry(1, 1, 1, 32);
-  geometry.rotateX(Math.PI / 2);
-  geometry.translate(0, 0, 0.5);
-  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xa5acb6, roughness: 0.4, metalness: 0.4 }));
-}
-
-function standMill(mesh: THREE.Mesh, mill: MillStands | null): void {
-  mesh.visible = mill !== null;
-  if (!mill) return;
-  mesh.position.set(...mill.at);
-  mesh.scale.set(mill.radius, mill.radius, MILL_LONG);
 }
 
 /**
