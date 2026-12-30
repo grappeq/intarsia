@@ -1,5 +1,6 @@
-//! A step's file is made once, whichever of the list, the step's preview and the fit asks for
-//! it first, and each gives what it gives alone.
+//! A step's file is made once, by whichever of the list, the step's preview and the fit asks
+//! for it first, but for what the previews do not hold any more; and each gives what it gives
+//! alone.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -50,7 +51,7 @@ fn counted(call: Call, project: &str) -> (String, usize) {
 }
 
 #[test]
-fn each_file_is_built_once_and_every_call_gives_what_it_gives_alone() {
+fn a_file_the_list_or_the_last_preview_has_is_not_built_again_and_every_call_gives_what_it_gives_alone() {
     let text = include_str!("../../inlay-core/tests/fixtures/project-v28.json");
     let mut project = inlay_core::project::project_from_file_json(text).unwrap();
     // Every tool of it cuts both of its materials.
@@ -67,8 +68,9 @@ fn each_file_is_built_once_and_every_call_gives_what_it_gives_alone() {
         })
         .collect();
     assert_eq!(alone.iter().map(|(_, built)| *built).collect::<Vec<_>>(), [4, 1, 1, 2, 1, 1]);
-    // The list first, last and between.
-    for order in [[0, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 0], [1, 5, 0, 3, 2, 4]] {
+    // The list first, last and between. Last, it has only the last pocket and the last plug
+    // from what was shown before, the V-carve's here, and builds the flat inlay's again.
+    for (order, builds) in [([0, 1, 2, 3, 4, 5], 4), ([5, 4, 3, 2, 1, 0], 6), ([1, 5, 0, 3, 2, 4], 4)] {
         forget();
         let mut all = 0;
         for k in order {
@@ -76,6 +78,6 @@ fn each_file_is_built_once_and_every_call_gives_what_it_gives_alone() {
             assert!(given == alone[k].0, "{} in {order:?}", CALLS[k].0);
             all += built;
         }
-        assert_eq!(all, 4, "{order:?}");
+        assert_eq!(all, builds, "{order:?}");
     }
 }

@@ -32,6 +32,7 @@ mod general;
 mod pieces;
 mod mouths;
 pub(crate) use self::mouths::floor_then_notch;
+pub(crate) use self::levels::a_level_in_an_l;
 mod open_ring;
 mod turned;
 mod turning_tasks;

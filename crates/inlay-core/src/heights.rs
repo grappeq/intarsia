@@ -21,6 +21,9 @@ use crate::project::{
 };
 use crate::tools::ToolKind;
 
+mod hangs_on;
+pub(crate) use self::hangs_on::hangs_on;
+
 /// How far a floor may lie above the stock's bottom and still be on it, so
 /// that a cut to it goes right through the stock: what the rounding of a
 /// model's numbers leaves. mm.
@@ -2378,18 +2381,6 @@ fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Ite
                 && s.task.can_take_heights_from_the_model()
                 && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. } | Task::Finish(_))
         })
-}
-
-/// What a step tied to the model cuts that its own numbers and the steps
-/// before it do not say, as a text: from where to where, which an end typed in
-/// a step after it may move ([`left_on_the_floor`]). What is kept of a
-/// step is kept by it too. Empty for a step that is not tied.
-pub(crate) fn hangs_on(project: &Project, step: &Step) -> String {
-    if step.from_model.is_none() || !step.task.can_take_heights_from_the_model() {
-        return String::new();
-    }
-    let left: Vec<f64> = step.region_ids.iter().map(|id| left_under_shape(project, step, *id)).collect();
-    format!("{:?} {left:?}", shape_cuts(project, step))
 }
 
 /// What each step tied to the model that leaves material above the floors

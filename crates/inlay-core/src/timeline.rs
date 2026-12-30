@@ -928,6 +928,7 @@ fn taken_through(
     let sides = kept_sides.sides(&checked);
 
     // What a step's outcome hangs on.
+    cache.made.now = made_once::of_project(project, parts);
     let Keys { base, texts, at_hand, keys: of_all } = keys_of(project, parts);
     let keys = &of_all[..count];
     if count < of_all.len() {
@@ -1192,9 +1193,7 @@ fn taken_through(
     }
     cache.builds.retain(|key, _| used_builds.contains(key));
     cache.plugs.retain(|key, _| used_plugs.contains(key));
-    if count == of_all.len() {
-        cache.made.clear();
-    }
+    cache.made.let_go(&used_builds, &used_plugs, count == of_all.len());
 
     let parts = project
         .steps

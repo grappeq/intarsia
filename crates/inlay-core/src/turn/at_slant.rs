@@ -261,12 +261,22 @@ pub(super) fn box_outside(placed: &PlacedModel, first: [f64; 3]) -> bool {
 ///
 /// They differ where the material is not as thick as it first lay, and where a
 /// step of another side leaves more on the same floor, which the whole list
-/// counts and this side does not.
+/// counts and this side does not. After a turn it is said of this side's steps
+/// as the material first lay too, where that is another: a contour's tabs are
+/// laid so ([`super::tabs`]).
 pub(super) fn key(project: &Project, index: usize) -> String {
     let Some(step) = project.steps.get(index).filter(|step| step.from_model.is_some()) else {
         return String::new();
     };
-    let laid = super::as_it_lies(project, index);
-    let own = laid.steps.get(index).map_or_else(String::new, |own| crate::heights::hangs_on(&laid, own));
-    if own == crate::heights::hangs_on(project, step) { String::new() } else { format!("|{own}") }
+    let of = |laid: &Project| laid.steps.get(index).map_or_else(String::new, |own| crate::heights::hangs_on(laid, own));
+    let whole = crate::heights::hangs_on(project, step);
+    let own = of(&super::as_it_lies(project, index));
+    let mut key = if own == whole { String::new() } else { format!("|{own}") };
+    if super::stretches(project)[index] > 0 {
+        let first = of(&super::as_first_lay(project, index));
+        if first != whole && first != own {
+            key += &format!("|first {first}");
+        }
+    }
+    key
 }

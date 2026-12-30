@@ -24,8 +24,10 @@ use crate::sim::{Holder, Least, ProblemKind, SimProblem};
 use crate::toolpath::ProgramTool;
 use crate::tools::Tool;
 
+mod as_built;
 mod housing_side;
 mod on_axis;
+pub(crate) use self::as_built::AsBuilt;
 
 pub(crate) use housing_side::{round_on_axis, towards, validate as validate_housing, Side};
 pub(crate) use on_axis::OnAxis;

@@ -76,6 +76,11 @@ fn asked(p: &Project) -> Vec<(&str, Part)> {
     p.steps.iter().filter(|s| s.task.cuts()).flat_map(|s| [(s.id.as_str(), Part::Pocket), (s.id.as_str(), Part::Plug)]).collect()
 }
 
+/// As [`own_preview`], to be held against one built anew.
+fn own(p: &Project, id: &str, part: Part, cache: &RefCell<Cache>, parts: &Parts) -> Result<Preview, Vec<String>> {
+    own_preview(p, id, part, cache, parts).map(|preview| (*preview).clone())
+}
+
 /// Every preview of a project as it is built anew, and how many builds each took.
 type Anew = Vec<(Result<Preview, Vec<String>>, usize)>;
 
@@ -88,13 +93,13 @@ fn anew(p: &Project, parts: &Parts) -> Anew {
 fn previews_are(p: &Project, cache: &RefCell<Cache>, parts: &Parts, anew: &Anew, what: &str) -> usize {
     let mut built = 0;
     for ((id, part), (anew, _)) in asked(p).into_iter().zip(anew) {
-        let (kept, took) = counted(|| own_preview(p, id, part, cache, parts));
+        let (kept, took) = counted(|| own(p, id, part, cache, parts));
         if kept != *anew {
             let said = |of: &Result<Preview, Vec<String>>| of.as_ref().map(|x| (x.built.file_name.clone(), x.built.before.clone(), x.built.warnings.clone(), x.built.notes.clone(), x.problems.len())).map_err(Clone::clone);
             panic!("{what}: {id} {part:?}:\n{:?}\n{:?}\ngcode {}", said(&kept), said(anew), kept.as_ref().ok().map(|x| &x.built.gcode) == anew.as_ref().ok().map(|x| &x.built.gcode));
         }
         let index = p.steps.iter().position(|s| s.id == id).unwrap();
-        built += if shared_key(p, index, part, parts).is_some() { took } else { 0 };
+        built += if is_shared(p, index, part, parts) { took } else { 0 };
     }
     built
 }
@@ -113,13 +118,13 @@ fn list_holds(p: &Project, cache: &RefCell<Cache>, parts: &Parts, what: &str) {
 fn shared(p: &Project, parts: &Parts) -> Vec<(String, Part)> {
     let of = |(id, part): (&str, Part)| {
         let index = p.steps.iter().position(|s| s.id == id).unwrap();
-        (!p.steps[index].suppressed && shared_key(p, index, part, parts).is_some()).then(|| (id.to_string(), part))
+        (!p.steps[index].suppressed && is_shared(p, index, part, parts)).then(|| (id.to_string(), part))
     };
     asked(p).into_iter().filter_map(of).collect()
 }
 
-/// Both ways round: the previews after the list, and the list after the previews. What they
-/// share is built once.
+/// Both ways round: the previews after the list, which build nothing, and the list after the
+/// previews, which has the last pocket and the last plug from them.
 fn both_ways(p: &Project, parts: &Parts, what: &str) {
     let anew = anew(p, parts);
     let of_the_list = RefCell::default();
@@ -130,14 +135,23 @@ fn both_ways(p: &Project, parts: &Parts, what: &str) {
     assert!(built == 0 || !none_left_out, "{what}: built again after the list");
 
     let cache = RefCell::default();
-    let first = previews_are(p, &cache, parts, &anew, &format!("{what}, before the list"));
+    previews_are(p, &cache, parts, &anew, &format!("{what}, before the list"));
+    // The last one of each the two share, and how many builds it is.
+    let last = |part: Part| {
+        let at = asked(p).into_iter().zip(&anew).filter(|((id, of), _)| *of == part && is_shared(p, p.steps.iter().position(|s| s.id == *id).unwrap(), part, parts));
+        at.last().map_or(0, |((id, _), (anew, builds))| {
+            assert!(own(p, id, part, &cache, parts) == *anew, "{what}: {id}");
+            *builds
+        })
+    };
+    let had = last(Part::Pocket) + last(Part::Plug);
     let (after, more) = counted(|| list(p, &cache, parts));
     assert_eq!(unlike(&after, &alone), None, "{what}: the list after the previews");
     if none_left_out {
-        assert_eq!(first + more, took, "{what}: built by the list again");
+        assert_eq!(had + more, took, "{what}: built by the list again");
         let (fresh, cache) = (of_the_list.into_inner(), cache.into_inner());
         assert_eq!((cache.redone, cache.cuts, cache.builds.len(), cache.plugs.len()), (fresh.redone, fresh.cuts, fresh.builds.len(), fresh.plugs.len()), "{what}");
-        assert!(cache.made.files.is_empty() && cache.made.plugs.is_empty(), "{what}");
+        assert!(cache.made.pocket.is_none() && cache.made.plug.is_none(), "{what}");
     }
 }
 
@@ -392,7 +406,7 @@ fn a_file_taken_notes_what_changed_since_the_step_was_last_generated_now() {
     let index = p.steps.iter().position(|s| s.id == "bore").unwrap();
     let shape = p.steps[index].region_ids[0];
     let other = with(&p, index, |s| s.from_model.as_mut().unwrap().built = [(shape, [0.0, 1.25])].into());
-    let noted = |p: &Project| own_preview(p, "bore", Part::Pocket, &RefCell::default(), &parts).unwrap().built.notes;
+    let noted = |p: &Project| own(p, "bore", Part::Pocket, &RefCell::default(), &parts).unwrap().built.notes;
     assert!(noted(&other).iter().any(|note| note.starts_with(crate::heights::SINCE_BUILT)));
     assert_ne!(noted(&p), noted(&other));
     for (first, then) in [(&p, &other), (&other, &p)] {
@@ -428,8 +442,8 @@ fn the_other_notes_of_a_tied_step_keep_their_places() {
     assert!(notes.is_none() || notes.unwrap() != built.notes);
 }
 
-/// Edit after edit of a step previewed with no list between keeps one file of it, and a step
-/// taken out of the list none.
+/// Previews with no list between hold the last pocket and the last plug alone, and those are
+/// the very ones that were given out.
 #[test]
 fn the_cache_does_not_grow_under_previews_alone() {
     let mut p = vcarve_project(true);
@@ -438,23 +452,55 @@ fn the_cache_does_not_grow_under_previews_alone() {
     let cache: RefCell<Cache> = RefCell::default();
     let sizes = |cache: &RefCell<Cache>| {
         let cache = cache.borrow();
-        [cache.made.files.len(), cache.made.plugs.len(), cache.builds.len(), cache.plugs.len(), cache.outcomes.len()]
+        [usize::from(cache.made.pocket.is_some()), usize::from(cache.made.plug.is_some()), cache.made.built_for.len(), cache.builds.len(), cache.plugs.len(), cache.outcomes.len()]
     };
+    let own = |p: &Project, id: &str, part: Part| own_preview(p, id, part, &cache, &Parts::none()).unwrap();
     for k in 0..12 {
         let p = with(&p, 1, |s| *s = pocket("a", 1, 1.0 + 0.1 * k as f64));
         let p = with(&p, 0, |s| s.name = format!("Inlay {k}"));
-        for (id, part) in asked(&p) {
-            own_preview(&p, id, part, &cache, &Parts::none()).ok();
-        }
-        assert_eq!(sizes(&cache), [2, 1, 0, 0, 0]);
+        let (first, plug, last) = (own(&p, "j", Part::Pocket), own(&p, "j", Part::Plug), own(&p, "a", Part::Pocket));
+        assert_eq!((Rc::strong_count(&first), Rc::strong_count(&plug), Rc::strong_count(&last)), (1, 2, 2));
+        // The same asked for again is that one.
+        assert!(Rc::ptr_eq(&own(&p, "a", Part::Pocket), &last));
+        assert_eq!(sizes(&cache), [1, 1, 0, 0, 0, 0]);
     }
-    p.steps.remove(0);
-    own_preview(&p, "a", Part::Pocket, &cache, &Parts::none()).unwrap();
-    own_preview(&vcarve_project(true), "j", Part::Plug, &cache, &Parts::none()).unwrap();
-    assert_eq!(sizes(&cache), [1, 1, 0, 0, 0]);
+    // One that is not shared puts out what was held of its part.
+    own_preview(&p, "a", Part::Plug, &cache, &Parts::none()).unwrap_err();
+    assert_eq!(sizes(&cache), [1, 0, 0, 0, 0, 0]);
     // The list takes what it can use and lets go of the rest.
+    let last = own(&p, "a", Part::Pocket);
     list(&p, &cache, &Parts::none()).unwrap();
-    assert_eq!(sizes(&cache), [0, 0, 1, 0, 1]);
+    assert_eq!((sizes(&cache), Rc::strong_count(&last)), ([0, 0, 3, 2, 1, 2], 1));
+    // One taken from the list is not held here beside it.
+    assert_eq!((Rc::strong_count(&own(&p, "j", Part::Pocket)), sizes(&cache)[0]), (1, 0));
+    // What was built for the steps that are gone is not said any more.
+    p.steps.remove(0);
+    list(&p, &cache, &Parts::none()).unwrap();
+    assert_eq!(sizes(&cache), [0, 0, 1, 1, 0, 1]);
+}
+
+/// A preview takes a file only of the very project it is asked of: once another step is
+/// changed it is built again, though the list keeps its file as it was; and taken again once
+/// the change is taken back.
+#[test]
+fn a_preview_after_an_edit_of_another_step_is_built() {
+    let p = board(vec![pocket("a", 1, 1.0), pocket("b", 0, 1.5), contour("c", 0, Vec::new())]);
+    let then = with(&p, 0, |s| s.name = "Otherwise".into());
+    let cache = RefCell::default();
+    let built = |p: &Project, id: &str| counted(|| own(p, id, Part::Pocket, &cache, &Parts::none()).unwrap()).1;
+    let listed = |p: &Project| counted(|| list(p, &cache, &Parts::none()).unwrap()).1;
+    assert_eq!((listed(&p), built(&p, "a"), built(&p, "b"), built(&p, "c")), (3, 0, 0, 0));
+    // The list builds the changed step alone, and that one is taken from it.
+    assert_eq!((listed(&then), built(&then, "a"), built(&then, "b"), built(&then, "c")), (1, 0, 1, 1));
+    assert_eq!((built(&p, "b"), built(&p, "a")), (0, 1));
+    // The other way: the list has the preview of the project it is, and of no other.
+    let cache = RefCell::default();
+    let listed = |p: &Project| counted(|| list(p, &cache, &Parts::none()).unwrap()).1;
+    own(&p, "b", Part::Pocket, &cache, &Parts::none()).unwrap();
+    assert_eq!(listed(&then), 3);
+    let cache = RefCell::default();
+    own(&p, "b", Part::Pocket, &cache, &Parts::none()).unwrap();
+    assert_eq!(counted(|| list(&p, &cache, &Parts::none()).unwrap()).1, 2);
 }
 
 /// A step that is made on the stock at its place, or that turns the bar, is not shared here:
@@ -463,7 +509,7 @@ fn the_cache_does_not_grow_under_previews_alone() {
 fn a_step_the_list_makes_on_the_stock_is_not_taken_here() {
     let (p, parts) = golden("rest-pocket-on-drawn-shapes-after-a-wider-one");
     let rest = p.steps.iter().position(|s| is_rest(&s.task)).unwrap();
-    assert_eq!(shared_key(&p, rest, Part::Pocket, &parts), None);
+    assert!(!is_shared(&p, rest, Part::Pocket, &parts));
     let cache = RefCell::default();
     let of_the_list = list(&p, &cache, &parts).unwrap().steps[rest].part.clone().unwrap();
     let alone = own_preview(&p, &p.steps[rest].id, Part::Pocket, &cache, &parts).unwrap();
@@ -480,3 +526,6 @@ fn steps_on_the_4th_axis_moved_and_put_back_are_as_built_now() {
     both_ways(&p, &Parts::none(), "a bar");
     through(&changed(&p), &Parts::none(), "a bar");
 }
+
+mod at_random;
+mod levels;

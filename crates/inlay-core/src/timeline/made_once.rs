@@ -1,121 +1,138 @@
 //! A step's own file is made once: a preview of the step takes the file the list keeps of
 //! it, and the list takes the one a preview made ([`own_preview`]).
 //!
-//! - **What a file is kept by** ([`file_key`]) is all that its moves and its words hang on,
-//!   but two things. The step's own text says most of it. What the steps beside it do to the
-//!   file is said here: to what is cut ([`with_those_beside`]), and to the words alone
-//!   ([`word`]).
-//! - **The two things** are told again of a file that is taken, and are cheap to
-//!   ([`told_now`]): its name, which counts the step's place in the list, and the note of
-//!   what is cut otherwise than when the step was last generated.
-//! - **Only the file a step has by itself** is shared. A pocket that clears only what is
-//!   left, a step that stands on the stock and a facing that starts where the list has the
-//!   material are made on the stock at their place, and are taken from the list elsewhere
-//!   ([`super::listed_part_given`], [`super::starts_above_given`]). In a list that turns the
-//!   bar in its cuts every step is shown out of the list ([`super::from_the_list`]), and what
-//!   its file says hangs on whether other steps can be made. One asked for here all the same
-//!   is built.
+//! - **A file goes from the one to the other only within one project.** Beside each is kept
+//!   what project it was built for, as a number ([`of_project`]): all of it that is cut or
+//!   said, every step in its place, and which parts were at hand. A file built before an edit
+//!   is built anew for a preview after it, though the list still keeps it. So a preview is as
+//!   built now whatever a build reads, and does not lean on the list's keys. The one thing
+//!   the number leaves out is when the step was last generated, which changes only a note,
+//!   and that is told again ([`told_now`]).
+//! - **What the list keeps a file by** ([`file_key`]) is by step, so that an edit has only
+//!   the steps built anew that it touches. The step's own text says most of it, with what its
+//!   levels come to ([`crate::heights::hangs_on`]). What the steps beside it do to the file
+//!   is said here: to what is cut ([`with_those_beside`]), and to the words alone ([`word`]).
+//! - **Only the file a step has by itself** is shared ([`is_shared`]). A pocket that clears
+//!   only what is left, a step that stands on the stock and a facing that starts where the
+//!   list has the material are made on the stock at their place, and are taken from the list
+//!   elsewhere ([`super::listed_part_given`], [`super::starts_above_given`]). In a list that
+//!   turns the bar in its cuts every step is shown out of the list ([`super::from_the_list`]),
+//!   and what its file says hangs on whether other steps can be made. One asked for here all
+//!   the same is built.
 //! - **What the list says of a file beside it** (`not_run.rs`) is kept under other keys, and
 //!   is no part of what is taken here.
 //! - **What previews made is kept apart** ([`Made`]), so that nothing the list goes by is
-//!   there before the list put it there. It holds one file a step at most, of the steps the
-//!   project has, and a list taken through to its end lets go of it: what it could use, it
-//!   keeps itself then.
+//!   there before the list put it there. It is the last pocket and the last plug alone, and
+//!   the very ones the page's preview holds, not a copy: a large one is hundreds of megabytes.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::{hash_of, is_rest, keys_of, own_part_key, Cache, Keys};
 use crate::build::{self, Built, Part, Preview};
 use crate::parts::Parts;
 use crate::progress::{self, Stage};
-use crate::project::{Project, Task};
+use crate::project::{Project, Step, Task};
+use crate::stick_out::AsBuilt;
 
 /// What a build came to.
 type Came<T> = Rc<Result<T, Vec<String>>>;
 
-/// One of the files previews made: the step's id, what the file is kept by, and what the
-/// build came to.
+/// The file a preview made last: the step's id, the project it was built for, and what it
+/// came to. The list takes a pocket's as it was before it was simulated.
 #[derive(Debug, Clone)]
-struct One<T> {
+struct Last {
     step: String,
-    key: u64,
-    came: Came<T>,
+    of: u64,
+    as_built: Option<AsBuilt>,
+    came: Result<Rc<Preview>, Vec<String>>,
 }
 
-/// The files previews made since the list was last taken through.
+/// What each file at hand was built for, and the files previews made last.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Made {
-    files: Vec<One<Built>>,
-    /// The plugs and the inserts, simulated on their boards as the list has them.
-    plugs: Vec<One<Preview>>,
+    /// The project the list is taken through ([`of_project`]).
+    pub(super) now: u64,
+    /// The project each file the list keeps was built for, by the key the list has it under.
+    /// Only of the files that are shared: one with none is never taken.
+    built_for: HashMap<u64, u64>,
+    pocket: Option<Last>,
+    plug: Option<Last>,
 }
 
-/// What was kept under `key`.
-fn found<T>(among: &[One<T>], key: u64) -> Option<Came<T>> {
-    among.iter().find(|one| one.key == key).map(|one| one.came.clone())
-}
-
-/// Keeps `came` in place of what was kept of the same step, and lets go what is of a step the
-/// project does not have.
-fn keep<T>(among: &mut Vec<One<T>>, project: &Project, step: &str, key: u64, came: Came<T>) {
-    among.retain(|one| one.step != step && project.steps.iter().any(|has| has.id == one.step));
-    among.push(One { step: step.to_string(), key, came });
+/// The number of `project` with `parts` at hand: another for each thing that is cut or said
+/// otherwise in it, and the same whenever its steps were last generated.
+pub(super) fn of_project(project: &Project, parts: &Parts) -> u64 {
+    let cut = Project {
+        steps: project.steps.iter().map(|step| Step { from_model: step.from_model.as_ref().map(|tie| tie.as_cut()), ..step.clone() }).collect(),
+        ..project.clone()
+    };
+    let models = project.design.iter().flat_map(|design| &design.models);
+    let at_hand: String = models.map(|model| if parts.of(model).is_some() { "|here".to_string() } else { format!("|{}", parts.why_not(model)) }).collect();
+    hash_of(0, &[&serde_json::to_string(&cut).unwrap_or_default(), &at_hand])
 }
 
 impl Made {
-    /// The file kept under `key`, as a build of step `index` now would give it.
-    fn file(&self, project: &Project, index: usize, key: u64) -> Option<Came<Built>> {
-        found(&self.files, key).and_then(|came| told_now(project, index, came))
+    fn last(&mut self, part: Part) -> &mut Option<Last> {
+        match part {
+            Part::Pocket => &mut self.pocket,
+            Part::Plug => &mut self.plug,
+        }
     }
 
-    /// The file of step `index` for the list, from a preview or built now, its first pass
-    /// `standing` above the surface where the list says so.
-    pub(super) fn file_or_built(&self, project: &Project, index: usize, key: u64, standing: Option<f64>, parts: &Parts) -> Came<Built> {
-        self.file(project, index, key).unwrap_or_else(|| {
+    /// What a preview made last of the part of `step`, where it was built for the project
+    /// numbered `of`.
+    fn found(&self, step: &str, part: Part, of: u64) -> Option<&Last> {
+        let last = match part {
+            Part::Pocket => &self.pocket,
+            Part::Plug => &self.plug,
+        };
+        last.as_ref().filter(|last| last.step == step && last.of == of)
+    }
+
+    /// The file of step `index` for the list, which keeps it under `key`: from a preview, or
+    /// built now, its first pass `standing` above the surface where the list says so.
+    pub(super) fn file_or_built(&mut self, project: &Project, index: usize, key: u64, standing: Option<f64>, parts: &Parts) -> Came<Built> {
+        self.built_for.insert(key, self.now);
+        let step = &project.steps[index].id;
+        let made = self.found(step, Part::Pocket, self.now).and_then(|last| match &last.came {
+            Ok(preview) => last.as_built.as_ref()?.again(&preview.built).and_then(|built| told_now(project, index, built)).map(Ok),
+            Err(why) => Some(Err(why.clone())),
+        });
+        Rc::new(made.unwrap_or_else(|| {
             progress::report(Stage::Build, index, project.steps.len());
-            Rc::new(build::build_given(project, &project.steps[index].id, Part::Pocket, standing, None, parts))
-        })
+            build::build_given(project, step, Part::Pocket, standing, None, parts)
+        }))
     }
 
-    /// The second file of step `index` for the list, which takes `count` steps through, from a
-    /// preview or built now.
-    pub(super) fn plug_or_built(&self, project: &Project, index: usize, key: u64, count: usize) -> Came<Preview> {
-        self.plug(key).unwrap_or_else(|| {
+    /// The second file of step `index` for the list, which takes `count` steps through and
+    /// keeps it under `key`: from a preview, or built now.
+    pub(super) fn plug_or_built(&mut self, project: &Project, index: usize, key: u64, count: usize) -> Came<Preview> {
+        self.built_for.insert(key, self.now);
+        let step = &project.steps[index].id;
+        let made = self.found(step, Part::Plug, self.now);
+        Rc::new(made.map(|last| last.came.clone().map(|preview| (*preview).clone())).unwrap_or_else(|| {
             progress::report(Stage::Plug, index, count);
-            Rc::new(build::preview(project, &project.steps[index].id, Part::Plug))
-        })
+            build::preview(project, step, Part::Plug)
+        }))
     }
 
-    /// The second file kept under `key`, simulated, under the name it was made with: the list
-    /// names each anew.
-    fn plug(&self, key: u64) -> Option<Came<Preview>> {
-        found(&self.plugs, key)
-    }
-
-    /// Lets go of all of it.
-    pub(super) fn clear(&mut self) {
-        self.files.clear();
-        self.plugs.clear();
+    /// Lets go of what is said of the files the list does not keep any more, and, taken
+    /// through to its `end`, of what previews made: what it could use it keeps itself.
+    pub(super) fn let_go(&mut self, builds: &HashSet<u64>, plugs: &HashSet<u64>, end: bool) {
+        self.built_for.retain(|key, _| builds.contains(key) || plugs.contains(key));
+        if end {
+            (self.pocket, self.plug) = (None, None);
+        }
     }
 }
 
-/// The name of the file of step `index`, as a build gives it.
-fn named(project: &Project, index: usize, part: Part) -> String {
-    let step = &project.steps[index];
-    let what = build::cut_label(step, part);
-    build::project_file_name(project, index, &crate::turn::FileSide::of(project, index).label(&what, part == Part::Pocket))
-}
-
-/// The stock's file of step `index` kept from before, with its name and its notes as a build
-/// now would give them. None where the notes cannot be told apart: it is then to be built.
-fn told_now(project: &Project, index: usize, came: Came<Built>) -> Option<Came<Built>> {
-    let Ok(built) = came.as_ref() else { return Some(came) };
-    let (file_name, notes) = (named(project, index, Part::Pocket), build::noted_now(project, index, built)?);
-    if file_name == built.file_name && notes == built.notes {
-        return Some(came);
-    }
-    Some(Rc::new(Ok(Built { file_name, notes, ..built.clone() })))
+/// The stock's file of step `index`, `built` for the project as it is, with the note of what
+/// is cut otherwise than when the step was last generated as a build now would have it. None
+/// where the notes cannot be told apart: it is then to be built.
+fn told_now(project: &Project, index: usize, built: Built) -> Option<Built> {
+    Some(Built { notes: build::noted_now(project, index, &built)?, ..built })
 }
 
 /// The texts of the steps, `texts`, each with what the steps beside it do to its cuts:
@@ -175,29 +192,21 @@ pub(super) fn file_key(project: &Project, index: usize, (base, texts, at_hand, k
     }
 }
 
-/// What the file of one part of step `index` is kept by in `cache`, where it is one the list
-/// and a preview share. None for one that is built by itself.
-fn shared_key(project: &Project, index: usize, part: Part, parts: &Parts) -> Option<u64> {
+/// Whether the file of one part of step `index` is one the list makes as a preview does, by
+/// itself, and the two share.
+fn is_shared(project: &Project, index: usize, part: Part, parts: &Parts) -> bool {
     let step = &project.steps[index];
-    project.design.as_ref()?;
     let turns = || project.steps.iter().any(|step| step.task.cuts_while_turning() && !project.is_suppressed(step));
-    if !step.task.cuts() || step.task.cuts_while_turning() || (project.base.held.on_axis() && turns()) {
-        return None;
+    if project.design.is_none() || !step.task.cuts() || step.task.cuts_while_turning() || (project.base.held.on_axis() && turns()) {
+        return false;
     }
     match part {
         Part::Pocket => {
             let from_the_list = matches!(step.task, Task::Facing { above_auto: true, .. });
-            if from_the_list || is_rest(&step.task) || build::stands_on_the_stock(project, step) {
-                return None;
-            }
-            let Keys { base, texts, at_hand, keys } = keys_of(project, parts);
-            Some(file_key(project, index, (base, &texts, &at_hand, &keys), false))
+            !from_the_list && !is_rest(&step.task) && !build::stands_on_the_stock(project, step)
         }
-        Part::Plug => {
-            let Keys { base, texts, at_hand, .. } = keys_of(project, parts);
-            // The list makes it with no part at hand.
-            (step.task.has_second_file() && at_hand[index].is_none()).then(|| plug_key(project, index, base, &texts[index]))
-        }
+        // The list makes it with no part at hand.
+        Part::Plug => step.task.has_second_file() && crate::parts::at_hand_key(project, step, parts).is_none(),
     }
 }
 
@@ -209,44 +218,70 @@ pub(super) fn plug_key(project: &Project, index: usize, base: u64, text: &str) -
     }
 }
 
-/// As [`build::preview_given`], and the same to the letter: the file of one part of a step,
-/// simulated on a fresh board. The file is taken from `cache` where the list or a preview
-/// before has made it, and is there for the list once it is made here. The cache is not held
-/// while anything is built or simulated.
-pub fn own_preview(project: &Project, step_id: &str, part: Part, cache: &RefCell<Cache>, parts: &Parts) -> Result<Preview, Vec<String>> {
-    let at = project.steps.iter().position(|step| step.id == step_id);
-    let Some((index, key)) = at.and_then(|index| Some((index, shared_key(project, index, part, parts)?))) else {
-        return build::preview_given(project, step_id, part, parts);
+/// The file of one part of step `index` that the list keeps in `cache`, simulated, where it
+/// was built for the very project numbered `of`.
+fn of_the_list(project: &Project, index: usize, part: Part, cache: &RefCell<Cache>, parts: &Parts, of: u64) -> Option<Result<Rc<Preview>, Vec<String>>> {
+    // Most often there is none, and the keys are not worked out for that.
+    if !cache.borrow().made.built_for.values().any(|built_for| *built_for == of) {
+        return None;
+    }
+    let Keys { base, texts, at_hand, keys } = keys_of(project, parts);
+    let key = match part {
+        Part::Pocket => file_key(project, index, (base, &texts, &at_hand, &keys), false),
+        Part::Plug => plug_key(project, index, base, &texts[index]),
     };
+    if cache.borrow().made.built_for.get(&key) != Some(&of) {
+        return None;
+    }
     match part {
         Part::Pocket => {
-            let kept = {
-                let cache = cache.borrow();
-                let of_the_list = cache.builds.get(&key).cloned().and_then(|came| told_now(project, index, came));
-                of_the_list.or_else(|| cache.made.file(project, index, key))
-            };
-            let came = kept.unwrap_or_else(|| {
-                let came = Rc::new(build::build_given(project, step_id, part, None, None, parts));
-                keep(&mut cache.borrow_mut().made.files, project, step_id, key, came.clone());
-                came
-            });
-            Ok(build::preview_built((*came).clone()?))
+            let came = cache.borrow().builds.get(&key).cloned()?;
+            match came.as_ref() {
+                Ok(built) => told_now(project, index, built.clone()).map(|built| Ok(Rc::new(build::preview_built(built)))),
+                Err(why) => Some(Err(why.clone())),
+            }
         }
         Part::Plug => {
-            let kept = {
-                let cache = cache.borrow();
-                cache.plugs.get(&key).cloned().or_else(|| cache.made.plug(key))
-            };
-            let came = kept.unwrap_or_else(|| {
-                let came = Rc::new(build::preview_given(project, step_id, part, parts));
-                keep(&mut cache.borrow_mut().made.plugs, project, step_id, key, came.clone());
-                came
-            });
-            let mut preview = (*came).clone()?;
-            preview.built.file_name = named(project, index, part);
-            Ok(preview)
+            let came = cache.borrow().plugs.get(&key).cloned()?;
+            Some((*came).clone().map(Rc::new))
         }
     }
+}
+
+/// As [`build::preview_given`], and the same to the letter: the file of one part of a step,
+/// simulated on a fresh board. The file is taken from `cache` where the list has built it for
+/// this very project, or a preview before has, and is there for the list once it is made
+/// here. The cache is not held while anything is built or simulated.
+pub fn own_preview(project: &Project, step_id: &str, part: Part, cache: &RefCell<Cache>, parts: &Parts) -> Result<Rc<Preview>, Vec<String>> {
+    let at = project.steps.iter().position(|step| step.id == step_id);
+    let Some(index) = at.filter(|index| is_shared(project, *index, part, parts)) else {
+        // One asked for before is not held beside it.
+        *cache.borrow_mut().made.last(part) = None;
+        return build::preview_given(project, step_id, part, parts).map(Rc::new);
+    };
+    let of = of_project(project, parts);
+    if let Some(came) = of_the_list(project, index, part, cache, parts, of) {
+        *cache.borrow_mut().made.last(part) = None;
+        return came;
+    }
+    let before = cache.borrow().made.found(step_id, part, of).cloned();
+    let noted = |preview: &Rc<Preview>| if part == Part::Pocket { build::noted_now(project, index, &preview.built) } else { Some(preview.built.notes.clone()) };
+    let last = match before {
+        Some(Last { came: Ok(preview), as_built, .. }) if noted(&preview).is_some() => {
+            let notes = noted(&preview).unwrap_or_default();
+            let told = if notes == preview.built.notes { preview } else { Rc::new(Preview { built: Built { notes, ..preview.built.clone() }, ..(*preview).clone() }) };
+            Last { step: step_id.to_string(), of, as_built, came: Ok(told) }
+        }
+        Some(Last { came: Err(why), .. }) => return Err(why),
+        _ => {
+            let built = build::build_given(project, step_id, part, None, None, parts);
+            let as_built = built.as_ref().ok().filter(|_| part == Part::Pocket).map(AsBuilt::of);
+            Last { step: step_id.to_string(), of, as_built, came: built.map(|built| Rc::new(build::preview_built(built))) }
+        }
+    };
+    let came = last.came.clone();
+    *cache.borrow_mut().made.last(part) = Some(last);
+    came
 }
 
 #[cfg(test)]

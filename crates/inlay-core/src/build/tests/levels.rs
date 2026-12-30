@@ -194,6 +194,16 @@ pub(super) fn three_deep() -> (Nested, [[f64; 2]; 4]) {
     (Nested::of(&three_nested_pockets(), 12.0), [[27.5, 40.0], [32.5, 40.0], [45.0, 40.0], [22.5, 40.0]])
 }
 
+/// A part with an L-shaped pocket 3 mm deep and one 6 mm deep in it: the outer level by step
+/// "a", the inner by step "b". The project, the outline's id and the outer level's key.
+pub(crate) fn a_level_in_an_l() -> (Project, u32, String) {
+    let l = [([0.0, 0.0, 60.0, 50.0], 12.0), ([6.0, 6.0, 54.0, 22.0], 9.0), ([6.0, 6.0, 26.0, 44.0], 9.0), ([10.0, 10.0, 22.0, 38.0], 6.0)];
+    let mut n = Nested::of(&part_of_steps([60.0, 50.0], &l), 12.0);
+    n.p.steps = vec![n.pocket("a", &[9.0], &[]), n.pocket("b", &[6.0], &[])];
+    let [outer] = &n.keys(9.0)[..] else { panic!("one outer level") };
+    (n.p.clone(), n.outline, outer.clone())
+}
+
 /// Cases 1 and 2 of "One pocket inside another" in the plan for depths:
 /// the part's numbers. Each level starts at the floor of the one it lies
 /// in, where that is cleared too, else of the one round that, and at the
