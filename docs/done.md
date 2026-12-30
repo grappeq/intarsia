@@ -2,6 +2,7 @@
 
 What landed that no plan's list holds, the newest first.
 
+- [x] W239 The 3D view of the stock has one row of switches that fits the screen, and a key of its colours on the picture · 2026-12-31 · 31774062
 - [x] W238 A STEP part with too many triangles for a step is read coarser, and its row says so · 2026-12-29 · 949586ac
 - [x] W215 With the chucks hidden the 3D views are fitted to the bar · 2026-12-27 · PR 15
 - [x] W216 The chucks are drawn in the 3D views of a bar only when asked for · 2026-12-27 · PR 14
