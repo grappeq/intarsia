@@ -46,9 +46,11 @@ describe("a 3D view made anew", () => {
     expect(dressed({ moves: 2, mill: false }).view.marker.visible).toBe(true);
   });
 
-  it("shows the stock and no path while the path is not ticked", () => {
+  it("hides the stock whether or not the path is shown", () => {
     const { view, stock } = dressed({ showPath: false, hideStock: true });
     expect(view.group.visible).toBe(false);
-    expect(stock.visible).toBe(true);
+    expect(stock.visible).toBe(false);
+    expect(dressed({ showPath: false }).stock.visible).toBe(true);
+    expect(dressed({ hideStock: true }).stock.visible).toBe(false);
   });
 });

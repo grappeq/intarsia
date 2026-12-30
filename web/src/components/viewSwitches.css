@@ -1,0 +1,111 @@
+/* The row of switches above the stock's 3D view (ViewSwitches.tsx): one line, with the rest under "More". */
+.view-switches {
+  min-width: 0;
+  --switch-on: var(--surface);
+}
+@media (prefers-color-scheme: dark) {
+  .view-switches {
+    --switch-on: #333b46;
+  }
+}
+.view-row {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  align-items: center;
+}
+.view-more-wrap {
+  display: contents;
+}
+.view-switches button.view-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.view-switches button.view-switch:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.view-switches button.view-switch[aria-pressed="true"] {
+  background: var(--switch-on);
+  border-color: var(--accent);
+  box-shadow: 0 1px 2px #0002;
+}
+.view-switches button.view-switch[aria-pressed="true"] svg {
+  color: var(--accent);
+}
+.view-switches button.view-switch:disabled {
+  opacity: 0.45;
+}
+.view-switches svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+/* The copy that is measured: it takes no room and is not seen. */
+.view-ghost {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.view-ghost > div {
+  display: flex;
+  gap: 4px;
+  width: max-content;
+}
+.view-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  width: 230px;
+  max-width: 100%;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0003;
+}
+.view-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.view-menu label.off {
+  opacity: 0.45;
+}
+.view-menu svg {
+  color: var(--muted);
+}
+.view-menu small {
+  display: block;
+  font-size: 12px;
+}
+.view-why {
+  margin: 4px 0 0;
+  font-size: 12px;
+}

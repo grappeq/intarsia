@@ -6,6 +6,7 @@ import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { STOCK, isCancelled, stockCalledOff, stockOf, stockRows } from "../state/work";
 import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
+import { checkedWhole } from "./againstKinds";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
 import { lieAt, sizeOfStock } from "../model/lyingAt";
@@ -270,9 +271,10 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const wallSize = made.design && barOf(made) ? sizeOfStock(made.design, result.thickness) : null;
   const walls = useWalls(made, result.steps, at, wallLie, wallSize);
 
-  // The tick box is where the stock was held against a part; what it colours is the difference at the point shown.
+  // The switch is offered where the stock was held against a part; what it colours is the difference at the point shown.
   const checked = useMemo(() => hasAgainst(result), [result]);
   const onAgainst = useCallback((on: boolean) => dispatch({ type: "setStockAgainst", on }), [dispatch]);
+  const everyCutChecked = useMemo(() => checkedWhole(result.models), [result]);
   const seen = againstAt(result, at);
   // After a turn: the face underneath's difference, and the places that still join a part, ringed in the frame of the side up.
   const seenBelow = againstBelowAt(result, at);
@@ -407,6 +409,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         lookFaces={choices.length > 0 ? { choices, chosen: typeof chosen === "number" && !faceView ? null : chosen, onChoose: setLooked } : undefined}
         ringed={ringedPlace}
         smallest={result.smallest}
+        everyCutChecked={everyCutChecked}
         scope={step ? `tl:${step.stepId}` : undefined}
       />
     </div>

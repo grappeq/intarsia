@@ -1695,20 +1695,23 @@ drill's point: up to 1.47 mm" for what the point leaves at the corner of a flat-
 A click on a line about a cut or material left shows the stock in 3D at that step with the
 colours on. A click on a shapes line leaves the drawing's editing and lights the shapes up.
 
-**Compare with the part**, a tick above the stock's 3D view, is on by itself where a part
-is checked. It colours the stock at each part by the difference at the line shown: blue where
+**Compare**, a switch above the stock's 3D view (its full name is "Compare with the part"), is
+on by itself where a part is checked. It colours the stock at each part by the difference at the line shown: blue where
 material is left, violet where it is left on slopes, red where the part is cut into (by an
 operation with depths from the part, by a facing, or by none known), yellow where any other
 operation on drawn shapes cut it, as drawn. The colour is weaker at the smallest difference and full at 0.5 mm,
-or at twice the smallest where that is more; the legend's scale is a grey ramp. The part
-seen through the stock, **Show the part**, starts unticked while the comparison is on, and is grey when ticked. The glued-in
-plug or insert is coloured on its top. A legend names the colours ("Material left",
-"Material left on slopes", "Cut into the part", "Cut as drawn"), and pointing at the stock, or
-tapping it, reads the number there, "material left 0.30 mm" or "cut into the part 0.20 mm", also
-without the dimensions shown. On a stock whose colour is close to one of these, the app takes
-another colour for it that stands out, and the legend shows the colours in use.
-Unticked, the address says so, as `…/stock/<n>/plain`, and the
-tick is offered only where the stock was compared with a part.
+or at twice the smallest where that is more; the key's scale is a grey ramp. The part
+seen through the stock, the switch **Part**, starts off while the comparison is on, and is grey when on. The glued-in
+plug or insert is coloured on its top. Under "Against the part" the key names the colours that
+are in the picture ("Material left", "Material left on slopes", "Cut into the part", "Cut as
+drawn"). "Cut into the part" is always listed, and reads "Cut into the part: none" where every
+cut was held against every part and none was found; where that cannot be said, as with a side
+not checked, it is listed without "none". Pointing at the stock, or tapping it, reads the
+number there, "material left 0.30 mm" or "cut into the part 0.20 mm", also without the
+dimensions shown. On a stock whose colour is close to one of these, the app takes another
+colour for it that stands out, and the key shows the colours in use.
+With the switch off, the address says so, as `…/stock/<n>/plain`, and the
+switch is offered only where the stock was compared with a part.
 
 A file whose simulation finds "a rapid move goes through the stock" begins its box with "Do not
 run this file: the tool moves fast through material." Where the step has depths from a part whose
@@ -1808,14 +1811,15 @@ chosen beside it (the open step's, until you pick another): orange hatch where t
 **never cut**, green rings where **a part fits** whose ends are cut round, and, where the bit does
 not reach the middle of the bar, what is **too deep for this bit**. With **No bit** only the ring
 that holds for every bit is drawn. A line says why where no part fits, as for a drill. It only
-shows: nothing is refused or changed by it.
+shows: nothing is refused or changed by it. In the stock's view the bit is chosen in the key over
+the picture, with the colours and that line.
 
-**Show chucks**, beside it, draws what holds the bar in those two views: the chucks with their
+**Show chucks**, beside it (in the stock's view the switch **Chucks**), draws what holds the bar in those two views: the chucks with their
 jaws, or the tailstock, and their names. It is off until you turn it on, and kept in the browser
 too. With it off, the grey ends of the bar still show where the jaws are, and the view is fitted
 to the bar; switching it fits the view again.
 
-**Show first top**, after it, marks with a small triangle the first top: the side that was up
+**Show first top**, after it (**First top** in the stock's view), marks with a small triangle the first top: the side that was up
 before any turn. Its tip points toward the material. It lies on the chuck while the chucks are
 shown, and with them hidden on the grey end in its jaws, or on the start of the bar where how far
 the jaws take it in is not known. It turns with the material and shows faintly through what hides
@@ -2023,7 +2027,7 @@ an inlay and locating holes are cut with the material on the bed.
 - In a list with a slant, what is left between the sides, what still joins and the tabs held are
   not worked out.
 
-**In 3D.** With **Show dimensions** ticked, the numbers under the pointer are as the file counts
+**In 3D.** With **Dimensions** on, the numbers under the pointer are as the file counts
 them: X from its zero by the headstock, Y and Z from the axis. A step's own view shows the bar as
 it lies where the step stands, as a plain block: a round bar is not drawn round there, and at a
 slant the block is the box round the bar.
@@ -2363,10 +2367,10 @@ view and its fit are in the inlay's own panel.
 In **Stock, step by step**, above the 3D view is the list again, as a row of buttons with
 a slider: pick a line to see the stock after it, or step through with the arrows. Under
 the buttons is what happened at the line that is shown. The view keeps its angle while you
-step. "Show tool path" draws the path of the line that is shown, with the line numbers of
+step. The switch **Tool path** draws the path of the line that is shown, with the line numbers of
 its file.
 
-Where a part is checked, the tick **Compare with the part** colours the stock by how it differs
+Where a part is checked, the switch **Compare** colours the stock by how it differs
 from the part: see "Checking the stock against the model", above.
 
 - A plug is put where the fit check puts it: turned over and lowered until it touches.
@@ -2438,7 +2442,15 @@ marks, and leaves the notes out.
 file itself, so what you see is what the file does. Curves are written as arcs (G2 and
 G3), which keeps the files short.
 
-Tick **Show dimensions**, above the 3D view, to measure the part. All numbers are in mm.
+Above the 3D view is one row of switches, each pressed while on: **Stock** (the material
+itself), **Tool path**, **Compare**, **Dimensions**, **Clearances**, **Part**, **Chucks**,
+**Moves in the air**, **Tool** and **First top**, each only where the view has such a thing.
+The row never wraps: the switches that do not fit are under **More** at its end, as tick
+boxes with their full names. A key over the bottom left corner of the picture names the
+colours of what is on, and **Fold** puts it away; on a narrow screen it stands under the
+picture.
+
+Turn on **Dimensions** to measure the part. All numbers are in mm.
 
 - The stock's size in X and Y and its thickness are drawn along its edges.
 - Arrows mark the work origin and the directions of X, Y and Z, as the machine must be
@@ -2451,12 +2463,14 @@ Tick **Show dimensions**, above the 3D view, to measure the part. All numbers ar
 - Point at the stock to read the position under the cursor and the depth of the simulated
   surface there.
 
-Tick **Show tool path**, above the 3D view, to see where the tool goes:
+**Tool path** shows where the tool goes:
 
 - Each tool's cutting moves have their own colour; moves in the air are red and can be
   switched off. On a stock whose colour is close to one of them, the app uses another colour
-  that stands out, and the legend shows the colours in use.
-- "Hide the stock" leaves only the path, so that the passes inside the material can be seen.
+  that stands out, and the key shows the colours in use. The switch **Moves in the air** is
+  disabled while the path is off.
+- With **Stock** off only the path is left, so that the passes inside the material can be
+  seen. The switch works without the path too, and nothing is read under the pointer then.
 - The "Path shown" slider draws the path up to any point of the file. A cone marks where
   the tool is, and the line of the file and the tool are named beside the slider. With
   the slider selected, the arrow keys step one move at a time.
@@ -2464,7 +2478,7 @@ Tick **Show tool path**, above the 3D view, to see where the tool goes:
   each cut lies in the groove it makes. As the slider steps, the bar turns and the mill stays
   on top, as on the machine. The bar's angle is named beside the slider. The mill is drawn with
   its shank, where that is wider than what it cuts with.
-- With **Show dimensions** ticked as well, a line runs from each edge of the stock to
+- With **Dimensions** on as well, a line runs from each edge of the stock to
   where the moves drawn cut closest to it, as "cut … to edge". It measures to the tool's
   edge at the top of the stock, so a V-bit counts as wide as it is at its depth. An edge
   the cut reaches has none. For a step that turns the bar, only the lines from its two ends are

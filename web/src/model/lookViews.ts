@@ -89,7 +89,7 @@ export function lookStatus(look: Look, seen: Seen | null | undefined, bar: BarSh
 }
 
 /**
- * Why "Compare with the part" is greyed in a view, or undefined where the colours can be drawn. A view of an angle, and on the axis
+ * Why "Compare with the part" is disabled in a view, or undefined where the colours can be drawn. A view of an angle, and on the axis
  * (`bar`) a face's view too, comes with no difference from the parts. A round bar's face views are named by their angles.
  */
 export function notComparedWords(view: Seen | null | undefined, bar?: BarShape): string | undefined {

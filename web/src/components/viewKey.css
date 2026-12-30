@@ -1,0 +1,73 @@
+/* The key of the colours over the stock's 3D view (ViewKey.tsx): bottom left, clear of "Look from" at the top right. On a narrow
+   view it stands under the picture. */
+.viewer {
+  container-type: inline-size;
+}
+.view-key {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  width: 220px;
+  max-width: calc(100% - 16px);
+  /* The top of the picture is "Look from"'s, which can take two rows. */
+  max-height: calc(100% - 64px);
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0002;
+  font-size: 13px;
+}
+.view-key.folded {
+  width: auto;
+}
+.view-key h4 {
+  margin: 7px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.view-key h4:first-of-type {
+  margin-top: 0;
+}
+.view-key-fold {
+  float: right;
+  margin-left: 12px;
+  font-size: 13px;
+}
+.view-key .path-legend {
+  flex-direction: column;
+  gap: 1px;
+  clear: none;
+}
+.view-key .path-legend .swatch.ramp {
+  width: 36px;
+}
+.view-key ul[aria-label="Colours of the difference from the part"] .swatch {
+  height: 10px;
+}
+.view-key select {
+  max-width: 100%;
+  font-size: 12px;
+}
+@container (max-width: 620px) {
+  /* The picture keeps its height, and the key takes its own under it. */
+  .viewer-stage {
+    min-height: auto;
+    flex-shrink: 0;
+  }
+  .view-key,
+  .view-key.folded {
+    position: static;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    box-shadow: none;
+    margin-top: 4px;
+  }
+  .view-key .path-legend {
+    flex-direction: row;
+    gap: 2px 12px;
+  }
+}

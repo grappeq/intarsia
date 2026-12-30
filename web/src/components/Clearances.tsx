@@ -154,6 +154,35 @@ export function useClearances(project: Project, axis: AxisView | null, lie: stri
   };
 }
 
+/** The bit the clearances are of. */
+export function BitSelect({ shown }: { shown: Clearances }) {
+  return (
+    <select aria-label="Clearances of the bit" value={shown.tool ?? ""} onChange={(e) => shown.choose(e.target.value || null)}>
+      <option value="">No bit</option>
+      {shown.tools.map((tool) => (
+        <option key={tool.id} value={tool.id}>
+          {tool.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The colours of the clearances drawn. */
+export function ClearancesLegend({ legend }: { legend: BarLayer["legend"] }) {
+  return (
+    <ul className="path-legend" aria-label="Colours of the clearances">
+      {legend.map((kind) => (
+        <li key={kind}>
+          <span className={`swatch clear-${kind}`} style={{ "--never": CLEAR_COLOURS.never, "--light": CLEAR_COLOURS.neverLight, "--fit": CLEAR_COLOURS.fit } as React.CSSProperties} />
+          {LEGEND_WORDS[kind]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The switches of the view while editing (Parts3D.tsx); the stock's view has them in its row and key. */
 export function ClearancesBar({ shown, className = "" }: { shown: Clearances; className?: string }) {
   const chucks = useChucksShown();
   const firstTop = useFirstTopShown();
@@ -173,26 +202,8 @@ export function ClearancesBar({ shown, className = "" }: { shown: Clearances; cl
         <input type="checkbox" checked={firstTop} onChange={(e) => firstTopView.set(e.target.checked)} />
         Show first top
       </label>
-      {on && (
-        <select aria-label="Clearances of the bit" value={shown.tool ?? ""} onChange={(e) => shown.choose(e.target.value || null)}>
-          <option value="">No bit</option>
-          {shown.tools.map((tool) => (
-            <option key={tool.id} value={tool.id}>
-              {tool.name}
-            </option>
-          ))}
-        </select>
-      )}
-      {on && layer && layer.legend.length > 0 && (
-        <ul className="path-legend" aria-label="Colours of the clearances">
-          {layer.legend.map((kind) => (
-            <li key={kind}>
-              <span className={`swatch clear-${kind}`} style={{ "--never": CLEAR_COLOURS.never, "--light": CLEAR_COLOURS.neverLight, "--fit": CLEAR_COLOURS.fit } as React.CSSProperties} />
-              {LEGEND_WORDS[kind]}
-            </li>
-          ))}
-        </ul>
-      )}
+      {on && <BitSelect shown={shown} />}
+      {on && layer && layer.legend.length > 0 && <ClearancesLegend legend={layer.legend} />}
       {on && layer?.line && (
         <p className="clearances-line" role="status">
           {layer.line}

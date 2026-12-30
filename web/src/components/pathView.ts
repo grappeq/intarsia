@@ -66,7 +66,7 @@ export function dressView(view: PathView | null, stock: THREE.Object3D | null, e
       view.marker.position.set(path[i + 3], path[i + 4], Math.min(path[i + 5], CEILING));
     }
   }
-  if (stock) stock.visible = !(showPath && hideStock);
+  if (stock) stock.visible = !hideStock;
   edges(marks);
 }
 

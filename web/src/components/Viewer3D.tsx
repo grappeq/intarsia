@@ -16,11 +16,14 @@ import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { isAxisTurn } from "../state/axisTurn";
 import { addAxisLabels } from "./axisLabels";
 import { buildBarScene, followChucks, holdingColours } from "./barScene";
-import { ClearancesBar, useClearances } from "./Clearances";
+import { useClearances } from "./Clearances";
+import { viewSwitches } from "./switchList";
+import { ViewKey } from "./ViewKey";
+import { ViewSwitches } from "./ViewSwitches";
 import { barHolding } from "../model/barHolding";
 import { buildRoundStock } from "./roundStock";
 import { followFirstTop } from "./firstTopMark";
-import { useFirstTopShown } from "../state/firstTopView";
+import { firstTopView, useFirstTopShown } from "../state/firstTopView";
 import { drawOnce } from "./drawOnce";
 import { buildMill, buildTurning, standMill } from "./turningBar";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
@@ -30,8 +33,9 @@ import type { Look, LookButton } from "../model/lookViews";
 import { sideOfCamera, straightDownPosition, viewFor, type LookFrom } from "../model/lookFrom";
 import type { Shown } from "../model/shown";
 import { cameraPlan, directionOf, fittedCamera, fittedToBox, keepAt, type V3 } from "../model/turnCamera";
-import { chucksView } from "../state/chucksView";
-import { PROBLEM_COLOR, rapidColor, toolColor } from "./pathColours";
+import { chucksView, useChucksShown } from "../state/chucksView";
+import { reachView } from "../state/reachView";
+import { toolColor } from "./pathColours";
 import { buildPath, CEILING, dressView, type PathView, type ViewShown } from "./pathView";
 import { PIECE, problemPieces, type ProblemPiece } from "../model/pathLine";
 import { rapidOf } from "../model/rapid";
@@ -41,7 +45,7 @@ import { buildFaces } from "./wallFaces";
 import "./between3d.css";
 import { isRinged, ringVisible, straightDown, type JoinRing, type RingedPlace } from "../model/joinedRings";
 import { mapFor } from "../model/againstSeen";
-import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellUnder, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
+import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellUnder, displayStep, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
 
 /** The farthest a finger may move between landing and lifting, px, for it to be a tap. */
@@ -98,17 +102,19 @@ interface Props {
    */
   parts?: Shown[];
   /**
-   * The tick box "Against the model", shown where the stock was held against parts: whether it is ticked, and what it is set to.
-   * Without `onAgainst` there is no tick box and the stock is drawn as it is.
+   * The switch "Compare with the part", offered where the stock was held against parts: whether it is on, and what it is set to.
+   * Without `onAgainst` there is no such switch and the stock is drawn as it is.
    */
   againstOn?: boolean;
   onAgainst?: (on: boolean) => void;
-  /** Why the difference is not coloured in this view: the tick is greyed and this said beside it. */
+  /** Why the difference is not coloured in this view: the switch is disabled and this said under the row. */
   notCompared?: string;
   /** The difference from the parts at this point of the list, per cell of `preview`'s grid (see `StockTimeline.snapshots`), and the smallest said, mm. */
   difference?: Float32Array;
   differenceKinds?: Uint8Array;
   smallest?: number;
+  /** Every cut was held against every part (`checkedWhole`): only then may the key say that nothing is cut into the part. */
+  everyCutChecked?: boolean;
   /**
    * After a turn: the difference of the face underneath from the parts, in the frame of the side up, as `difference` is (`StockTimeline.snapshots`).
    * Coloured on the underside and read under the pointer while the camera is below. Empty or missing: nothing is coloured there.
@@ -145,8 +151,11 @@ interface Props {
 const shownMovesOf = (path: ArrayLike<number>, upTo: number | null): number => (upTo === null ? path.length / PIECE : Math.min(upTo, path.length / PIECE));
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls, round, turning }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, everyCutChecked = false, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls, round, turning }: Props) {
   const firstTop = useFirstTopShown();
+  const chucksShown = useChucksShown();
+  // Kept while the list is stepped through, as the switches are.
+  const [keyFolded, setKeyFolded] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -156,7 +165,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   // Whether the part is seen through the stock: as chosen, and by default not while the difference is in colour, which it dulls.
   const [chosenModel, setShowModel] = useState<boolean | null>(null);
   const showModel = partVisible(chosenModel, againstOn && onAgainst !== undefined);
-  // Read when the view is set up, which may be after the tick box was changed.
+  // Read when the view is set up, which may be after the switch was changed.
   const modelOn = useRef(true);
   // Draws the view with the next frame, once for all that ask.
   const redraw = useRef<() => void>(() => {});
@@ -174,10 +183,11 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   const look = useRef<(side: LookFrom) => void>(() => {});
   // Turns the camera to look straight down from above: set by the view as it is made.
   const lookDown = useRef<() => void>(() => {});
-  // Read by the pointer handler, which outlives a change of the tick box.
+  // Read by the pointer handler, which outlives a change of the switch.
   const dimensionsOn = useRef(false);
   const [showPath, setShowPath] = useState(true);
-  const [hideStock, setHideStock] = useState(false);
+  const [showStock, setShowStock] = useState(true);
+  const hideStock = !showStock;
   const [showRapids, setShowRapids] = useState(true);
   // How many moves of the file are drawn; null for all of them.
   const [upTo, setUpTo] = useState<number | null>(null);
@@ -209,7 +219,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
   // A step that turns the bar in its cuts: its path is wound round the bar as drawn, and the bar turns to where the path shown ends.
   const wind = useMemo(() => (turned && axis ? windOf(preview.path, preview.turned, axis, lie) : null), [turned, axis, preview, lie]);
   const clearances = useClearances(made, axis, lie);
-  // Its difference from the part is coloured while the box is ticked.
+  // Its difference from the part is coloured while the switch is on.
   const turnedColoured = againstOn && onAgainst !== undefined && notCompared === undefined && turned !== undefined && turned.against.length > 0;
   const hot = useMemo(() => problemPieces(preview.path, preview.problems), [preview.path, preview.problems]);
   const rapidTotal = useMemo(() => rapidOf(preview.problems).length, [preview.problems]);
@@ -222,7 +232,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     putInHand(hot[(at + way + hot.length) % hot.length]);
   };
 
-  // What the ticks and the slider say of the view: put on it as each of them changes, and on every view made anew (the part's
+  // What the switches and the slider say of the view: put on it as each of them changes, and on every view made anew (the part's
   // triangles come after the file, and the view is made again with them).
   const place = hand?.problem.at && (wind ? placeOnBar(wind, hand.piece, hand.problem.at) : hand.problem.at);
   // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
@@ -417,7 +427,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       hung = clearances.hang({ into: layer, el, render: () => redraw.current(), stock });
       scene.add(fixed);
       if (wind) turns.add(holding);
-      // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
+      // The mark over the stretch goes with the stock: a child of it, so that the switch "Stock" hides it, set back by the grid's own start.
       onStock.position.x -= startX;
       onStock.position.y -= startY;
       stock.add(onStock);
@@ -572,6 +582,8 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     // What is under the pointer: shown as it moves with no button held, and, for a finger, where a tap lands.
     const show = (e: PointerEvent) => {
       readout.style.display = "none";
+      // Nothing is read off a stock that is not drawn.
+      if (shownNow.current.hideStock) return;
       if (!dimensionsOn.current && !against && !againstBelow && !turnedColoured) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
@@ -708,6 +720,9 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
   useEffect(() => {
     dressView(pathView.current, stockGroup.current, edges.current, preview.path, shownNow.current, turningGroup.current);
+    // A number left by a tap is of a stock that is now hidden.
+    const readout = dimensions.current?.labels.querySelector<HTMLElement>(".readout");
+    if (hideStock && readout) readout.style.display = "none";
     redraw.current();
   }, [showPath, showDimensions, hideStock, showRapids, shownMoves, turn, preview, thickness, color, owners, below, colors, keepCamera, hand, axis, walls, turned, turnedColoured, mill, showTool]);
 
@@ -731,85 +746,42 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
 
   const barWords = wind ? `, bar at ${angleWords(barTurned)}` : "";
 
+  const switches = viewSwitches({
+    stock: { on: showStock, set: setShowStock },
+    path: { on: showPath, set: setShowPath },
+    compare: onAgainst && { on: againstOn, set: onAgainst, why: notCompared },
+    dimensions: { on: showDimensions, set: setShowDimensions },
+    bar: clearances.offered
+      ? { clearances: { on: clearances.on, set: reachView.set }, chucks: { on: chucksShown, set: chucksView.set }, firstTop: { on: firstTop, set: firstTopView.set } }
+      : undefined,
+    part: parts && parts.length > 0 ? { on: showModel, set: setShowModel } : undefined,
+    air: { on: showRapids, set: setShowRapids },
+    tool: mill ? { on: showTool, set: setShowTool } : undefined,
+  });
+  // The colours of the difference are said while they are on the picture.
+  const coloured = onAgainst && againstOn && (turned ? turnedColoured : against || againstBelow);
+
   return (
     <div className="viewer">
-      <div className="viewer-bar">
-        <label className="check">
-          <input type="checkbox" checked={showDimensions} onChange={(e) => setShowDimensions(e.target.checked)} />
-          Show dimensions
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={showPath} onChange={(e) => setShowPath(e.target.checked)} />
-          Show tool path
-        </label>
-        {parts && parts.length > 0 && (
-          <label className="check">
-            <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} />
-            Show the part
-          </label>
-        )}
-        {onAgainst && (
-          <label className="check">
-            <input type="checkbox" checked={againstOn} disabled={notCompared !== undefined} onChange={(e) => onAgainst(e.target.checked)} />
-            Compare with the part
-            {notCompared && <span className="muted"> ({notCompared})</span>}
-          </label>
-        )}
-        <ClearancesBar shown={clearances} />
-        {mill && (
-          <label className="check">
-            <input type="checkbox" checked={showTool} onChange={(e) => setShowTool(e.target.checked)} />
-            Tool
-          </label>
-        )}
-        {onAgainst && againstOn && (turned ? turnedColoured : against || againstBelow) && (
-          <ul className="path-legend against-legend" aria-label="Colours of the difference from the part">
-            {legendEntries(color).map((entry) => (
-              <li key={entry.kind}>
-                <span className="swatch" style={{ background: entry.colour }} />
-                {entry.label}
-              </li>
-            ))}
-            <li>
-              <span className="swatch ramp" style={{ background: `linear-gradient(90deg, ${legendRamp().from}, ${legendRamp().to})` }} />
-              {legendScale(least)}
-            </li>
-          </ul>
-        )}
-        {showPath && (
-          <>
-            <label className="check">
-              <input type="checkbox" checked={hideStock} onChange={(e) => setHideStock(e.target.checked)} />
-              Hide the stock
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={showRapids} onChange={(e) => setShowRapids(e.target.checked)} />
-              Moves in the air
-            </label>
-            <ul className="path-legend" aria-label="Colours of the tool path">
-              {tools.map((t) => (
-                <li key={t.number}>
-                  <span className="swatch" style={{ background: t.color }} />T{t.number} {t.name}
-                </li>
-              ))}
-              {showRapids && (
-                <li>
-                  <span className="swatch" style={{ background: rapidColor(color) }} />
-                  In the air
-                </li>
-              )}
-              {hot.length > 0 && (
-                <li className="rapid-through">
-                  <span className="swatch point" style={{ background: PROBLEM_COLOR }} />
-                  Rapid through material
-                </li>
-              )}
-            </ul>
-          </>
-        )}
-      </div>
+      <ViewSwitches items={switches} />
       <div className="viewer-stage">
         <div className="viewer-canvas" ref={host} role="img" aria-label="3D preview of the stock after cutting" />
+        <ViewKey
+          against={
+            coloured
+              ? {
+                  maps: turned ? { round: turned } : { top: against, below: againstBelow, needsBelow: underside !== undefined && underside.length > 0 },
+                  everyCutChecked,
+                  stock: color,
+                  least,
+                }
+              : undefined
+          }
+          clearances={clearances}
+          path={showPath ? { tools, rapids: showRapids, through: hot.length > 0, stock: color } : undefined}
+          folded={keyFolded}
+          onFold={setKeyFolded}
+        />
         {(hasUnder || (lookFaces?.choices.length ?? 0) > 0) && (
           <span className="look-from">
             Look from
@@ -847,7 +819,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
           </span>
         )}
       </div>
-      {axis && <p className="axis-note">{[axisCaption(axis, !(showPath && hideStock), firstTop), walls?.note && !turned && !(showPath && hideStock) ? walls.note : ""].filter(Boolean).join(" ")}</p>}
+      {axis && <p className="axis-note">{[axisCaption(axis, showStock, firstTop), walls?.note && !turned && showStock ? walls.note : ""].filter(Boolean).join(" ")}</p>}
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
