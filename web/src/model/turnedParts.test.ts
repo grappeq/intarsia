@@ -1,12 +1,9 @@
-import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 import type { LeftRound, PartChecked, PlacedModel, Project, ShapeJudged, Step, StockTimeline } from "../core/types";
 import { describeAgainst } from "../agent/check";
-import { layRoundMark } from "../components/roundStock";
-import type { AxisView } from "./axisView";
 import type { Noted } from "./notes";
 import { cardOf, lineOf } from "./partCard";
 import { partsSaid, type PartLooks } from "./partRow";
@@ -226,26 +223,5 @@ describe("the underside of a part turned all over", () => {
       expect(said(both, timeline).sits, what).toHaveLength(1);
       expect(marks(both, timeline), what).toEqual(["906 mm² not reached", "1 hole not reached"]);
     }
-  });
-});
-
-describe("the blue line along a turned bar", () => {
-  it("ends with the material, and leaves out a stretch cut through or turned away to the axis", () => {
-    // Ten columns of 1 mm, four rows: material, a gap, material, then a thread on the axis as a bar turned away leaves.
-    const along = [5, 5, 5, 0, 0, 4, 4, 0.01, 0.01, 0.01];
-    const radii = new Float32Array(40).map((_, k) => along[k % 10]);
-    const onStock = new THREE.Group();
-    const rod = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    rod.name = "mark";
-    onStock.add(rod);
-    const view = { mark: { from: [0, 0, 0], to: [10, 0, 0], round: true } } as unknown as AxisView;
-    layRoundMark(onStock, { columns: 10, rows: 4, cell: 1, start: 0, reaches: 7, radii, against: new Float32Array(0) }, view, "");
-    const points = (onStock.children[0] as THREE.Mesh).geometry.getAttribute("position").array;
-    const xs: number[] = [];
-    for (let i = 0; i < points.length; i += 18) {
-      const some = [0, 3, 6, 9, 12, 15].map((k) => points[i + k]);
-      xs.push(...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((c) => Math.min(...some) <= c && Math.max(...some) >= c + 1));
-    }
-    expect(xs).toEqual([0, 1, 2, 5, 6]);
   });
 });

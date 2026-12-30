@@ -25,6 +25,8 @@ import { useMaterialHeldOf } from "../state/useMaterialHeld";
 import { useJawsOnBar } from "../state/useJawsOnBar";
 import { addAxisLabels } from "./axisLabels";
 import { buildBarScene, followChucks, holdingColours } from "./barScene";
+import { followFirstTop } from "./firstTopMark";
+import { useFirstTopShown } from "../state/firstTopView";
 import { ClearancesBar, useClearances } from "./Clearances";
 import { barOutline, stockBlock } from "./barOutline";
 import { buildRoundStock } from "./roundStock";
@@ -142,6 +144,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   const models = design.models ?? [];
   const host = useRef<HTMLDivElement>(null);
   const [broken, setBroken] = useState(false);
+  const firstTop = useFirstTopShown();
   const { parts: laid, key: laidKey, shown: showable, reading } = useShownParts(models);
   // While the project's parts are first loaded and none can be shown yet, a card stands where they will appear.
   useShows3d();
@@ -545,7 +548,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     world.add(barOutline(block, axis && round ? { length: axis.length, diameter: thickness } : null, getComputedStyle(el).color, unsaid));
     // How a bar is held. The chucks and the tailstock stand; the grey ends and the mark turn with the material. The view's own z is
     // from the stock's bottom, the holding's from its top.
-    const holding = axis ? buildBarScene(axis, holdingColours(el)) : null;
+    const holding = axis ? buildBarScene(axis, holdingColours(el), { colour: color }) : null;
     if (holding) {
       for (const group of [holding.fixed, holding.onStock]) group.position.z += thickness;
       scene.add(holding.fixed);
@@ -995,6 +998,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         fitAgain();
         render();
       });
+    const unmark = holding && followFirstTop(holding.onStock, () => render());
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;
       if (w === 0 || h === 0) return;
@@ -1037,6 +1041,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       clearCaps();
       tagHost.remove();
       unfollow?.();
+      unmark?.();
       names?.remove();
       hung?.remove();
       renderer.dispose();
@@ -1057,7 +1062,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   // The card of the loading says it with its bar.
   const shownSaid = shownNote(models.length, showable, reading);
   const partsSaid = unseen && shownSaid === "Reading…" ? "" : shownSaid;
-  const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : partsSaid || (axis ? axisCaption(axis) : null);
+  const note = broken ? "This browser cannot show 3D." : waiting ? `The bar's size at ${angle}° is being worked out.` : partsSaid || (axis ? axisCaption(axis, true, firstTop) : null);
   // At a slant no face is up, so the foot says which side is shown and at what angle, on a line of its own.
   const at = angle !== undefined && !waiting ? slantAt(turnOpen && active?.suppressed ? null : pick.side, angle) : null;
   // Why a part has no shapes of the angle, as its page says it: without it a click would only say the face is on nothing.

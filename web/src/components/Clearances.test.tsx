@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 import { chucksView } from "../state/chucksView";
+import { firstTopView } from "../state/firstTopView";
 import { reachView } from "../state/reachView";
 import { ClearancesBar, type Clearances } from "./Clearances";
 import { ReachSwitch, type Reach } from "./ReachBands";
@@ -25,9 +26,9 @@ const flat = () => renderToStaticMarkup(<ReachSwitch reach={{ offered: true, on:
 
 describe("the switch Clearances", () => {
   it("is one switch: on in one view is on in the others", () => {
-    expect(bar()).not.toContain('checked=""');
+    expect(bar()).not.toContain('checked=""/>Clearances');
     reachView.set(true);
-    expect(bar()).toContain('checked=""');
+    expect(bar()).toContain('checked=""/>Clearances');
     expect(flat()).toContain('aria-pressed="true">On');
     reachView.set(false);
     expect(flat()).toContain('aria-pressed="true">Off');
@@ -61,6 +62,15 @@ describe("the switch Show chucks", () => {
     expect([box(), box()]).toEqual([' checked=""', ' checked=""']);
     chucksView.set(false);
     expect(box()).toBe("");
+  });
+
+  it("has \"Show first top\" after it, on until switched off", () => {
+    const top = () => bar().match(/Show chucks<\/label><label class="check"><input type="checkbox"([^>]*)\/>Show first top<\/label>/)?.[1];
+    expect(top()).toBe(' checked=""');
+    firstTopView.set(false);
+    expect(top()).toBe("");
+    firstTopView.set(true);
+    expect(bar({ offered: false })).not.toContain("Show first top");
   });
 
   it("is there whether Clearances is on or not, and not for a view with no bar", () => {

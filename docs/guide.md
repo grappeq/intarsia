@@ -1815,6 +1815,12 @@ jaws, or the tailstock, and their names. It is off until you turn it on, and kep
 too. With it off, the grey ends of the bar still show where the jaws are, and the view is fitted
 to the bar; switching it fits the view again.
 
+**Show first top**, after it, marks with a small triangle the first top: the side that was up
+before any turn. Its tip points toward the material. It lies on the chuck while the chucks are
+shown, and with them hidden on the grey end in its jaws, or on the start of the bar where how far
+the jaws take it in is not known. It turns with the material and shows faintly through what hides
+it. It is on until you turn it off, and kept in the browser.
+
 **A side on an edge.** When an edge is up, its heading says so ("Side 2 · front edge up") with
 the size of the material as it lies, and the file's header says the edge too, but the file's name
 carries only the side. **Export** says it under the file ("side 2 · front edge up"). Only the

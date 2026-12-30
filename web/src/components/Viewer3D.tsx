@@ -18,7 +18,9 @@ import { addAxisLabels } from "./axisLabels";
 import { buildBarScene, followChucks, holdingColours } from "./barScene";
 import { ClearancesBar, useClearances } from "./Clearances";
 import { barHolding } from "../model/barHolding";
-import { buildRoundStock, layRoundMark } from "./roundStock";
+import { buildRoundStock } from "./roundStock";
+import { followFirstTop } from "./firstTopMark";
+import { useFirstTopShown } from "../state/firstTopView";
 import { drawOnce } from "./drawOnce";
 import { buildMill, buildTurning, standMill } from "./turningBar";
 import { roundCellAt, type RoundBar } from "../model/roundBar";
@@ -144,6 +146,7 @@ const shownMovesOf = (path: ArrayLike<number>, upTo: number | null): number => (
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
 export function Viewer3D({ preview, thickness, color, owners, below, underside, colors, keepCamera, lie = "", simulatedCell, parts, againstOn = false, onAgainst, notCompared, difference, differenceKinds, smallest, differenceBelow, differenceBelowKinds, rings, ringed, origin = DEFAULT_ORIGIN, scope, lookFaces, of, walls, round, turning }: Props) {
+  const firstTop = useFirstTopShown();
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -406,11 +409,12 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
     stockGroup.current = stock;
     let hung: ReturnType<typeof clearances.hang> | null = null;
     let chucks: THREE.Group | null = null;
+    let marked: THREE.Group | null = null;
     if (axis) {
-      const { fixed, onStock, holding, layer } = buildBarScene(axis, holdingColours(el));
+      const { fixed, onStock, holding, layer } = buildBarScene(axis, holdingColours(el), { colour: color, turned: turned ?? undefined });
       chucks = holding;
+      marked = onStock;
       hung = clearances.hang({ into: layer, el, render: () => redraw.current(), stock });
-      if (turned) layRoundMark(onStock, turned, axis, lie);
       scene.add(fixed);
       if (wind) turns.add(holding);
       // The mark over the stretch goes with the stock: a child of it, so that "Hide the stock" hides it, set back by the grid's own start.
@@ -530,6 +534,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       fitAgain();
       redraw.current();
     });
+    const unmark = marked && followFirstTop(marked, () => redraw.current());
 
     const placeLabels = () => {
       if (!dimensionsOn.current) return;
@@ -646,6 +651,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
       el.removeEventListener("pointerleave", onLeave);
       overlay.remove();
       unfollow?.();
+      unmark?.();
       names?.remove();
       hung?.remove();
       ringLayer.remove();
@@ -841,7 +847,7 @@ export function Viewer3D({ preview, thickness, color, owners, below, underside, 
           </span>
         )}
       </div>
-      {axis && <p className="axis-note">{[axisCaption(turned ? { ...axis, mark: { ...axis.mark, round: true } } : axis, !(showPath && hideStock)), walls?.note && !turned && !(showPath && hideStock) ? walls.note : ""].filter(Boolean).join(" ")}</p>}
+      {axis && <p className="axis-note">{[axisCaption(axis, !(showPath && hideStock), firstTop), walls?.note && !turned && !(showPath && hideStock) ? walls.note : ""].filter(Boolean).join(" ")}</p>}
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
