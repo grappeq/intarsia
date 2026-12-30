@@ -21,6 +21,7 @@ use crate::build::{self, Built, Part, Preview};
 use crate::parts::Parts;
 use crate::gcode::{Segment, Segments};
 use crate::geom::boolean::union;
+use crate::geom::row::Row;
 use crate::geom::{Point, Region};
 use crate::ops::rest::Cells;
 use crate::progress::{self, Stage};
@@ -2677,8 +2678,9 @@ fn seat_inserts(
         let mut cells: Vec<usize> = Vec::new();
         let mut seat = f32::NEG_INFINITY;
         for j in 0..h {
+            let row = Row::of(piece, stock.map.centre(x0, y0 + j)[1]);
             for i in 0..w {
-                if piece.contains(stock.map.centre(x0 + i, y0 + j)) {
+                if row.contains(stock.map.centre(x0 + i, y0 + j)[0]) {
                     cells.push(j * w + i);
                     seat = seat.max(stock.map.at(x0 + i, y0 + j));
                 }
