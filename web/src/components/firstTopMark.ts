@@ -107,14 +107,29 @@ function triangle(surface: Surface, middle: number, long: number, step: number):
   return geometry;
 }
 
+/** The faint one from above and from below: the undersides are dark, so that a dark mark is lost in them. */
+const FAINT = { above: 0.28, below: 0.45 };
+
+/** How the faint one is drawn for a camera at height `eye`, the bar's axis at `axis`: in `color`, or near-white from below. */
+export const faintInk = (color: string, eye: number, axis: number): { color: string; opacity: number } =>
+  eye < axis ? { color: NEAR_WHITE, opacity: FAINT.below } : { color, opacity: FAINT.above };
+
 /** Drawn twice: faint through whatever hides it, and full where it is seen. */
 function twice(name: string, geometry: THREE.BufferGeometry, color: string): THREE.Group {
   const group = new THREE.Group();
   group.name = name;
-  for (const [depthTest, opacity, order] of [[false, 0.28, 8], [true, 0.85, 9]] as const) {
+  for (const [depthTest, opacity, order] of [[false, FAINT.above, 8], [true, 0.85, 9]] as const) {
     const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = order;
+    if (!depthTest) {
+      const [eye, axis] = [new THREE.Vector3(), new THREE.Vector3()];
+      mesh.onBeforeRender = (_renderer, _scene, camera) => {
+        const faint = faintInk(color, eye.setFromMatrixPosition(camera.matrixWorld).z, axis.setFromMatrixPosition(mesh.matrixWorld).z);
+        material.color.set(faint.color);
+        material.opacity = faint.opacity;
+      };
+    }
     group.add(mesh);
   }
   return group;
@@ -139,8 +154,10 @@ export function buildFirstTop(view: AxisView, ink: string, stock?: MarkStock): T
 
   const { body } = chuck;
   const onChuck = OF_CHUCK * Math.min(body.to - body.from, body.radius);
+  // Clear of the name "chuck", which from below stands over the front of a body drawn behind its jaws, and over the middle of one without.
+  const chuckMiddle = view.jaws ? (body.from + body.to) / 2 : body.to - onChuck * 0.75;
   const chuckSurface = bent(mark, body.radius, () => body.radius);
-  group.add(twice(ON_CHUCK, triangle(chuckSurface, body.to - onChuck * 0.75, onChuck, onChuck / 8), ink));
+  group.add(twice(ON_CHUCK, triangle(chuckSurface, chuckMiddle, onChuck, onChuck / 8), ink));
   return group;
 }
 

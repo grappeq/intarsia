@@ -1,4 +1,4 @@
-/* The switches "Clearances" and "Show chucks" of the 3D views, the legend, and the words on the picture. */
+/* The switches "Clearances", "Show chucks" and "Show first top" of the 3D views, the legend, and the words on the picture. */
 .clearances-bar {
   display: flex;
   flex-wrap: wrap;

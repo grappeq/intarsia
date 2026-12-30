@@ -120,6 +120,14 @@ describe("the mark of the first top", () => {
     }
   });
 
+  it("lies on the middle of the chuck's body where the jaws are drawn before it, clear of the chuck's name", () => {
+    const view = axisView(held(), rect, 40, false)!;
+    const behind: AxisView = { ...view, chuck: { body: { from: -66, to: -20, radius: 25 } }, jaws: { first: { face: -20, blocks: [] }, second: null, thick: 8, tilt: 0 } as unknown as AxisView["jaws"] };
+    const [from, to] = span(points(behind, ON_CHUCK).map((p) => p.x));
+    expect((from + to) / 2).toBeCloseTo(-43, 0);
+    expect(to).toBeLessThan(view.labels[0].at[0] - 10);
+  });
+
   it("is drawn faint through what hides it and full where seen, in near-black or near-white on the stock", () => {
     const view = axisView(held({ jawsGrip: null }), rect, 40, false)!;
     const colours = (stock: string) => {
@@ -131,6 +139,25 @@ describe("the mark of the first top", () => {
     expect(`#${full.color.getHexString()}`).toBe("#ffffff");
     expect(`#${chuck.color.getHexString()}`).toBe("#1a1f25");
     expect(inkOn("#e8d3a8")).toBe("#14181d");
+  });
+});
+
+describe("the faint one, seen through what hides it", () => {
+  it("is near-white for a camera under the bar, whose undersides are dark, and in its own ink from above", () => {
+    const group = buildFirstTop(axisView(held(), rect, 40, false)!, "#1a1f25");
+    // As a view has it: the bar's axis is not at the height 0.
+    group.position.z = -20;
+    group.updateMatrixWorld(true);
+    const [faint, full] = group.getObjectByName(ON_CHUCK)!.children as THREE.Mesh[];
+    const seenFrom = (z: number) => {
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(0, -100, z);
+      camera.updateMatrixWorld(true);
+      for (const mesh of [faint, full]) mesh.onBeforeRender(null!, null!, camera, null!, null!, null!);
+      return [faint, full].map((mesh) => mesh.material as THREE.MeshBasicMaterial).map((m) => [`#${m.color.getHexString()}`, m.opacity]);
+    };
+    expect(seenFrom(-60)).toEqual([["#ffffff", 0.45], ["#1a1f25", 0.85]]);
+    expect(seenFrom(-10)).toEqual([["#1a1f25", 0.28], ["#1a1f25", 0.85]]);
   });
 });
 
