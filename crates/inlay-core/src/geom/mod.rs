@@ -4,6 +4,8 @@
 //! arithmetic snap to an integer grid of [`UNITS_PER_MM`] units per millimetre.
 
 pub mod boolean;
+#[cfg(test)]
+mod many_sides;
 pub mod medial;
 pub mod offset;
 pub mod row;
