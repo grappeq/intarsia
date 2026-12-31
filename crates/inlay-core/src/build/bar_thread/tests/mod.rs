@@ -2,11 +2,13 @@
 //! ([`measured`]) and held against published tables ([`cuts`]) and against the part beside the
 //! thread ([`ends`]), and what refuses it and is said ([`said`]).
 //! Its cut held against the part, which has no thread: a sound one ([`checked`]) and one that went
-//! wrong ([`faults`]). And what it leaves of the bar for the steps after it ([`stands`]).
+//! wrong ([`faults`]). Where one read from a drawing lies ([`drawn`]). And what it leaves of the
+//! bar for the steps after it ([`stands`]).
 
 mod checked;
 mod faults;
 mod cuts;
+mod drawn;
 mod ends;
 mod measured;
 mod said;

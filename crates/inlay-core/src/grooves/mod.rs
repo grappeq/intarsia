@@ -8,7 +8,7 @@ mod middle;
 mod skin;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::f64::consts::TAU;
 

@@ -9,6 +9,7 @@ pub mod axis;
 pub mod between;
 pub mod analysis;
 pub mod build;
+pub mod drawn_threads;
 pub mod edges;
 pub mod export;
 pub mod features;
