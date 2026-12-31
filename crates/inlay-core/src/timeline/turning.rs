@@ -153,11 +153,19 @@ impl Pass<'_> {
         Some(self.stock.round_stock()?.stock().map().z.clone())
     }
 
+    /// Takes in all that step `index` asks of its part beyond what that has, once it has cut the
+    /// stock: `before` is the stock over each part before it, as [`Pass::ask`] takes it, and `round` the
+    /// bar as [`Pass::before_turning`] gave it.
+    pub(super) fn ask_of_its_part(&mut self, index: usize, before: &[Option<Vec<f32>>], round: Option<&[f32]>) {
+        self.ask(index, before);
+        self.ask_round(index, round);
+    }
+
     /// Takes in what step `index` asks of its part while it turns the bar, once it has cut the
     /// stock, `before` as [`Pass::before_turning`] gave it: line by line round the bar, and as each
     /// side of the list sees that. Those sides' maps are of what the check hangs on, so that a list
     /// that turns to others is checked anew.
-    pub(super) fn ask_round(&mut self, index: usize, before: Option<&[f32]>) {
+    fn ask_round(&mut self, index: usize, before: Option<&[f32]>) {
         let Some(before) = before.filter(|before| !before.is_empty()) else { return };
         let Some(groove) = crate::build::groove_asked(self.project, index, self.parts) else { return };
         let (Some(part), Some(now)) = (self.sides.round(groove.model), self.stock.round_stock()) else { return };
