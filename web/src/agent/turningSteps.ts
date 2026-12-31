@@ -4,6 +4,8 @@
 import type { Built, LeftStanding, Project, Setup, Step, StepType, Tool } from "../core/types";
 import { defaultInlay, insertAfter, STEP_LABELS } from "../state/model";
 import { grooveMills } from "../model/grooves";
+import { STANDARDS } from "../model/threads";
+import { FLANKS } from "../model/barThread";
 import { abovePartOff, farPartOf, insertAt } from "../model/newStepPlace";
 import { holdsAtTheChuck } from "../model/partEnds";
 import { endOf, farHeld, isTurningType, NOTHING_AT_THE_FAR_END, newTurningStep, partEndChange, partRefused, turnedModel, type TurningType } from "../model/turningNew";
@@ -11,8 +13,7 @@ import { endOf, farHeld, isTurningType, NOTHING_AT_THE_FAR_END, newTurningStep, 
 export { isTurningType };
 
 /** The types an agent may add. */
-// The thread on the bar has no commands of its own yet, so it is not offered to be added.
-export const STEP_TYPES = (Object.keys(STEP_LABELS) as StepType[]).filter((type) => type !== "bar_thread");
+export const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
 
 /** The settings a default of theirs does not have. */
 export const TURNING_KEYS = { lathe: ["from", "to", "faces"], grooves: ["twice"], part_off: ["end"], bar_thread: ["drawn", "from", "to", "twice"] };
@@ -27,8 +28,25 @@ const MODEL_NOTE = "The id of the part it turns, as project_get's models list gi
 const FACES_NOTE =
   'Cut these faces of the part alone, the bar turned only as far as they need; null turns the part all round again. An object: picked, the ids of faces as model_faces lists them, in place of those picked (never first, count, area or middle); addAllAlike true, which then adds every face alike the one picked last (same kind, size and distance from the axis); moves, "along" (default: the bar held still in every cut); or "round" (the bar rocking as it cuts over curved faces; flat faces and hollows are still cut along; it can take several times as long). What is left out stays. With faces, from and to are not used, and ridge starts at 0.005 unless you set one.';
 
+/** What a thread on the bar's settings mean. No size here is one of an M3 or an M6, which reads as G-code. */
+const THREAD_NOTES: Record<string, string> = {
+  peg: "The id of a peg as model_faces lists them: from and to become its ends, the step is by its numbers, and unless the call names a size the step takes the thread the list offers for the peg (of the table the size is from now, else the first that has one). Not with from, to or drawn.",
+  from: "Where the thread begins and ends, mm from the part's low end, the one towards the chuck, 0 to 100000, from under to: a peg's ends, or shorter. Given by peg or typed; null takes it away.",
+  drawn: "The id of a thread drawn on the part, as model_faces lists them: it is cut as it is drawn, and size, diameter, pitch, hand, starts, fit, from, to and peg are not taken; thinner is. null goes back to a thread by its numbers.",
+  size: `A thread of the tables by name, as "M8×1.25" ("M8x1.25" will do), "M10×1.5", "#10-32" or "1/4-20": it sets diameter and pitch. The tables: ${STANDARDS.map((s) => s.label).join(", ")}. Or type diameter and pitch.`,
+  diameter: "The thread's outer diameter by its name, mm, 1 to 30.",
+  pitch: "mm, 0.2 to 4, and under half the diameter.",
+  hand: '"right" (default) or "left".',
+  starts: "Grooves side by side, 1 (default) to 8.",
+  fit: '"as_bought" (default): as thin as a bought screw, so that a bought nut goes on. "exact": the table\'s own numbers, nothing off.',
+  thinner: "Cut this much thinner besides, mm across, -0.2 to 0.5. Default 0.",
+  toolId: "A V-bit (tool id) of 60° or sharper, its tip flat a quarter of the pitch at most, as wide as the groove at the crest or wider. Default: the only such V-bit of the tool list, else none.",
+  ridge: "The most left standing between passes side by side, mm, 0.005 to 0.5. Default 0.02.",
+  twice: "true runs the last pass of each way twice.",
+};
+
 const NOTES: Record<TurningType, Record<string, string>> = {
-  bar_thread: {},
+  bar_thread: { model: MODEL_NOTE, ...THREAD_NOTES },
   lathe: {
     model: MODEL_NOTE,
     from: "Where the stretch turned begins, mm from the part's low end, the one towards the chuck, 0 to 100000. Absent, or null to take it away: the part's own end.",
@@ -70,13 +88,13 @@ export function turningSettings(type: TurningType) {
 const fields = (type: TurningType) => Object.entries(NOTES[type]).map(([key, note]) => `task.${key}: ${note}`).join(" ");
 
 /** What step_add says of these, after what it says of every other type. */
-export const TURNING_ADD_SAID = ` Three more types turn the bar as they cut, only where the stock is a bar on the 4th axis (stock_set held: "axis"), with no shapes (shapeIds is refused) but a part of the drawing, task.model. lathe ${WHAT.lathe}: ${fields("lathe")} grooves ${WHAT.grooves}: ${fields("grooves")} part_off ${WHAT.part_off}: ${fields("part_off")} A lathe profile or grooves go to the end of the list, or after \`after\`; a parting off goes last, one at the far end above the same part's parting off by the chuck, unless \`after\` names a place; nothing can cut a part after its parting off by the chuck. A lathe profile cuts no neck: at a held far end it leaves a stem, which a part_off step with end \"far\" cuts. So where the list ends in a parting off, a new step of any other type goes just above it, unless \`after\` names a place; the answer's \`placed\` then says so. A cut while the bar turns has not been tried on the machine: tell the user so with the file, and to run it in air first, then on scrap.`;
+export const TURNING_ADD_SAID = ` Four more types turn the bar as they cut, only where the stock is a bar on the 4th axis (stock_set held: "axis"), with no shapes (shapeIds is refused) but a part of the drawing, task.model. lathe ${WHAT.lathe}: ${fields("lathe")} grooves ${WHAT.grooves}: ${fields("grooves")} bar_thread (Thread on the bar) ${WHAT.bar_thread}: ${fields("bar_thread")} part_off ${WHAT.part_off}: ${fields("part_off")} A lathe profile, grooves or a thread on the bar go to the end of the list, or after \`after\`; a parting off goes last, one at the far end above the same part's parting off by the chuck, unless \`after\` names a place; nothing can cut a part after its parting off by the chuck. A lathe profile cuts no neck: at a held far end it leaves a stem, which a part_off step with end \"far\" cuts. So where the list ends in a parting off, a new step of any other type goes just above it, unless \`after\` names a place; the answer's \`placed\` then says so. A cut while the bar turns has not been tried on the machine: tell the user so with the file, and to run it in air first, then on scrap.`;
 
 /** What step_update says of them. */
-export const TURNING_UPDATE_SAID = " A lathe profile or a parting off takes the task fields step_settings names (model, from, to, clearingToolIds, allowance, ridge; faces; toolId, neck and end of a parting off), from and to null for the part's own end; it takes no shapes. step_update moves no step: the far end of a part is parted first, so after giving a parting off the other end, the far one may have to be put above the one by the chuck of the same part with step_move. Another task.model on a lathe profile takes all of that part: from and to are the part's own ends again, unless the call names them. Grooves take model, picked, addAllAlike, clearingToolIds, ridge and twice; another task.model starts with none picked.";
+export const TURNING_UPDATE_SAID = " A lathe profile or a parting off takes the task fields step_settings names (model, from, to, clearingToolIds, allowance, ridge; faces; toolId, neck and end of a parting off), from and to null for the part's own end; it takes no shapes. step_update moves no step: the far end of a part is parted first, so after giving a parting off the other end, the far one may have to be put above the one by the chuck of the same part with step_move. Another task.model on a lathe profile takes all of that part: from and to are the part's own ends again, unless the call names them. Grooves take model, picked, addAllAlike, clearingToolIds, ridge and twice; another task.model starts with none picked. A thread on the bar takes model, peg, from, to, drawn, size, diameter, pitch, hand, starts, fit, thinner, toolId, ridge and twice, as step_add; another task.model starts with no peg or drawn thread.";
 
 /** What step_build says of a turned step's result. */
-export const TURNING_BUILD_SAID = " A file of a lathe profile, grooves or a parting off also says what it came to: leftStanding, the places of the part's outline where the mills leave more than the part (from and to, mm from the part's low end; deep, the most out from the axis, mm; groove true where it lies between two walls too close for the mills; neck true where the neck covers the part); parted, how the part hangs after a parting off (model, neck in mm across, 0 where it is cut through, at, mm along the bar from the first jaws' tips, and end \"far\" for the far end; no end means the one by the chuck); slowest, how fast the material furthest out goes in the slowest cut, as a share of the row's feed; barTurns, of picked faces, how far the bar turns at each place (faces that touch and are cut in one go), in degrees (360 or more: all the way round; 0: held still, as for a flat face, though it is turned between places). Its time is minutes.";
+export const TURNING_BUILD_SAID = " A file of a lathe profile, grooves, a thread on the bar or a parting off also says what it came to: leftStanding, the places of the part's outline where the mills leave more than the part (from and to, mm from the part's low end; deep, the most out from the axis, mm; groove true where it lies between two walls too close for the mills; neck true where the neck covers the part); parted, how the part hangs after a parting off (model, neck in mm across, 0 where it is cut through, at, mm along the bar from the first jaws' tips, and end \"far\" for the far end; no end means the one by the chuck); slowest, how fast the material furthest out goes in the slowest cut, as a share of the row's feed; barTurns, of picked faces, how far the bar turns at each place (faces that touch and are cut in one go), in degrees (360 or more: all the way round; 0: held still, as for a flat face, though it is turned between places). Its time is minutes.";
 
 /**
  * Where step_add puts a step that would go to `index` (undefined: the end, or after the step named): with no step named and a
@@ -119,6 +137,9 @@ export function turningAdded(type: TurningType, input: { shapeIds?: number[]; ta
   const task = made.step.task;
   const mills = grooveMills(tools);
   if (task.type === "grooves" && mills.length === 1) task.clearingToolIds = [mills[0].id];
+  // A thread takes the only V that can cut one, as by the button.
+  const vees = tools.filter((t) => t.kind === "v_bit" && (t.tipAngle ?? 90) <= FLANKS);
+  if (task.type === "bar_thread" && vees.length === 1) task.toolId = vees[0].id;
   return made.step;
 }
 

@@ -14,7 +14,7 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000 + 0;
 /** The grooves of a part as model_faces says them, beside its faces. */
 export function grooveRows(list: GrooveList) {
   return {
-    grooves: list.grooves.map((g, id) => ({ id, from: r3(g.from), to: r3(g.to), length: r3(g.length), width: r3(g.width), depth: r3(g.depth), kind: g.alike })),
+    grooves: list.grooves.map((g, id) => ({ id, from: r3(g.from), to: r3(g.to), length: r3(g.length), width: r3(g.width), depth: r3(g.depth), kind: g.alike, ...(list.threads.some((t) => t.grooves.includes(id)) ? { looksLikeThread: true } : {}) })),
     ...(list.cannot.length > 0 ? { notCut: list.cannot.map((one) => ({ from: r3(one.from), to: r3(one.to), why: one.why })) } : {}),
   };
 }

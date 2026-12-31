@@ -1241,8 +1241,8 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
   } else if (task.type === "flat" || task.type === "pocket" || task.type === "lathe")
     list(task.clearingToolIds, "task.clearingToolIds");
   else if (task.type === "grooves") list(task.clearingToolIds, "task.clearingToolIds", [...GROOVE_MILLS]);
-  else if (task.type === "facing" || task.type === "part_off")
-    need(task.toolId, ["flat_end"], "task.toolId");
+  else if (task.type === "facing" || task.type === "part_off" || task.type === "bar_thread")
+    need(task.toolId, [task.type === "bar_thread" ? "v_bit" : "flat_end"], "task.toolId");
   else if (task.type === "contour") {
     need(task.toolId, ["flat_end", "ball_end", "v_bit"], "task.toolId");
     const problem = contourSettingsProblem(
@@ -2308,7 +2308,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "model_remove",
     title: "Take a model's part away",
     description:
-      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe, grooves or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed, as is a lathe, grooves, bar_thread or part_off step of the part: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
     inputSchema: object(
       { id: { type: "integer", description: "The model's id, from project_get." } },
       ["id"],

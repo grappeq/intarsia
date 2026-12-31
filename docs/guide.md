@@ -2002,8 +2002,8 @@ an inlay and locating holes are cut with the material on the bed.
 **At a slant** (any angle but those four):
 
 - Built: a facing of all of the bar, and a drilling or a pocket on a part's shapes seen at that
-  angle, with depths from the part. **Lathe profile**, **Grooves** and **Part off** turn the bar
-  themselves, so
+  angle, with depths from the part. **Lathe profile**, **Grooves**, **Thread on the bar** and
+  **Part off** turn the bar themselves, so
   the angle it stands at is no matter to them. Every other step is refused in words.
 - A facing's picture is the bar's section as it stands, with 0 at the highest the uncut bar
   reaches. A depth taken from a part before a turn was put above the facing stays as it was, and
@@ -2157,12 +2157,13 @@ that is not given out is listed in `notGivenOut` with the line that says why.
 
 ### Turning a part on the 4th axis
 
-Three steps cut while the bar turns. They are offered only for a bar on the 4th axis, under
+Four steps cut while the bar turns. They are offered only for a bar on the 4th axis, under
 "4th axis", and each is of one part of a 3D model.
 
 - **Lathe profile** turns the part's outline: cylinders, cones, square shoulders, grooves and
   domed ends.
 - **Grooves** cuts grooves that wind round the part: see [Grooves](#grooves).
+- **Thread on the bar** cuts an outside thread on a peg: see [Thread on the bar](#thread-on-the-bar).
 - **Part off** cuts the slot that takes the part off the bar, at its end by the chuck or at its far end.
 
 **What you set.** In a lathe profile with **Cut** on **All round**: the part (where there are several), the stretch (**From**, **To**, counted from the
@@ -2333,6 +2334,58 @@ A **Grooves** step cuts picked grooves of a part, the bar turning as the mill go
 **It has not been tried on the machine.** As with the other cuts that turn the bar, run the file
 in air first, with nothing in the chuck and a hand on the stop, then on scrap material, and measure
 it.
+
+#### Thread on the bar
+
+A **Thread on the bar** step cuts an outside thread on a part, with a V cutter, the bar turning
+once for each lead. It is for a screw end or a stud that takes a nut.
+
+**Draw the peg in one of two ways.**
+
+- **Plain.** A round stretch of one thickness, 1 mm long or more. Choose it in the panel, or type
+  **From** and **To**, mm from the part's end by the chuck. The size comes from the table or is
+  typed, with the hand and the number of starts.
+- **With the thread on it.** Choose **The thread on the part**: it is cut as drawn. One drawn in
+  pieces, or that crosses another or sinks into the part, is refused: draw the peg plain.
+
+A standard size on a plain peg is worked out faster than a drawn thread.
+
+**Fit**, of a plain peg:
+
+- **As a bought screw**: a little thinner than the table's numbers, as bought screws are, so that a
+  bought nut goes on.
+- **Exact**: the table's numbers, nothing off.
+- **Thinner by** cuts that much thinner again, -0.2 to 0.5 mm across. It is the one fit a drawn
+  thread has.
+
+**The cutter** is one V-bit:
+
+- 60 degrees or sharper,
+- its tip flat a quarter of the pitch at most,
+- as wide as the thread's groove at the crest, or wider.
+
+**Before the step.** Turn the bar down to the peg with a **Lathe profile** above this step. A bar
+that still stands thicker than the peg is refused.
+
+**Also refused**
+
+- A peg that is not round and of one thickness, no thicker than the thread's root, or so thick
+  that no crest would stay between two turns.
+- A flat or ball end mill, a thread mill, a blunter V, or a shank that would run into the peg.
+- Something holding the bar, or another part, in the way: a thread is not cut short.
+- A picked thread that is no longer where it was, or a drawn groove that is no thread (cut it with
+  **Grooves**).
+
+**Warned of**, and still cut: a peg thicker or thinner than a screw of that size is, a root that
+stays high, and a stretch, by a shoulder or where a drawn thread fades out, where the thread is
+not whole.
+
+**Ridge between passes** (0.02 mm) is the most left between them. **Last pass twice** runs each
+way's last pass again. A drawn thread is never cut deeper than it is drawn, except by
+**Thinner by**.
+
+**It has not been tried on a machine yet.** Run the file in air first, with nothing in the chuck
+and a hand on the stop, then on scrap material, and measure it with the nut.
 
 ### The stock, step by step
 

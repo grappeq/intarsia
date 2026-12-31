@@ -6,7 +6,7 @@ import { partEndAsSaid, placeAbove, placedAboveSaid, STEP_TYPES, turningBuiltSai
 describe("the steps that turn the bar as they cut", () => {
   it("have a name and are among the types an agent adds", () => {
     expect([STEP_LABELS.lathe, STEP_LABELS.part_off]).toEqual(["Lathe profile", "Part off"]);
-    expect(STEP_TYPES).toEqual(["vcarve", "flat", "pocket", "facing", "contour", "chamfer", "drill", "thread", "finish", "glue", "saw", "turn", "lathe", "grooves", "part_off"]);
+    expect(STEP_TYPES).toEqual(["vcarve", "flat", "pocket", "facing", "contour", "chamfer", "drill", "thread", "finish", "glue", "saw", "turn", "lathe", "grooves", "bar_thread", "part_off"]);
   });
 
   it("name their mills", () => {
