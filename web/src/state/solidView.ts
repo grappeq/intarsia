@@ -53,8 +53,8 @@ export function drawnStepOpen(step: Pick<Step, "task" | "regionIds"> | undefined
   return design.regions.some((region) => step.regionIds.includes(region.id) && kind(region) === "drawn");
 }
 
-/** Whether what a step cuts is clicked on the part in 3D alone: the faces of a lathe profile on picked faces, and grooves. */
-export const pickedOnPart = (task: Task | undefined): boolean => task?.type === "grooves" || (task?.type === "lathe" && task.faces !== undefined);
+/** Whether what a step cuts is clicked on the part in 3D: the faces of a lathe profile on picked faces, grooves, and a thread on the bar's peg or drawn thread. */
+export const pickedOnPart = (task: Task | undefined): boolean => task?.type === "grooves" || task?.type === "bar_thread" || (task?.type === "lathe" && task.faces !== undefined);
 
 /**
  * Whether what is done while editing needs the drawing, which then stays until Edit is left or 3D asked for: a drawing tool is taken up, or drawn shapes alone are

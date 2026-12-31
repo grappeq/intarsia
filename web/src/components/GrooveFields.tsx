@@ -6,7 +6,9 @@ import type { Built, GroovesStep, PlacedModel } from "../core/types";
 import { along, grooveLines, grooveRow, groovesWords, NO_GROOVE_HERE, withAllGrooves, withoutGone, type GrooveLine } from "../model/grooves";
 import { RANGES } from "../model/turningPanel";
 import { useGrooveLists } from "../model/useGrooveLists";
-import { threadLines } from "../model/barThread";
+import { drawnWords, threadLines } from "../model/barThread";
+import { clickThread, threadPicked } from "../model/barPicking";
+import { barPointed, useBarPointed } from "../state/barPointed";
 import { grooveChoice, useGrooveChoice, useGroovePointed } from "../state/grooveChoice";
 import { fmt } from "../state/model";
 import { useApp } from "../state/store";
@@ -14,6 +16,7 @@ import { formatMinutes } from "./fileStatus";
 import { HelpTip, Tip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 import { ShowIn3d, useAsked3d } from "./pickedIn3d";
+import "./barThread.css";
 import "./grooveFields.css";
 
 type Change = (change: Partial<GroovesStep>) => void;
@@ -27,7 +30,14 @@ export function GrooveFields({ task, onChange }: { task: GroovesStep; onChange: 
   const lit = useGroovePointed() === "groove";
   const row = list && grooveRow(list, task.picked);
   useAsked3d(activeStepId);
-  useEffect(() => () => grooveChoice.point(null), [activeStepId]);
+  useEffect(
+    () => () => {
+      grooveChoice.point(null);
+      barPointed.set(null);
+    },
+    [activeStepId],
+  );
+  const pointed = useBarPointed();
   return (
     <div className="field">
       <span className="field-label">Grooves</span>
@@ -66,6 +76,27 @@ export function GrooveFields({ task, onChange }: { task: GroovesStep; onChange: 
           Not cut: {along(one.from)} to {along(one.to)} mm <Tip entry={{ title: "Why it is not cut", text: one.why }} />
         </p>
       ))}
+      {/* A drawn thread is a groove too: listed last, and cut here if wanted. */}
+      {list?.threads.map((thread, i) => {
+        const clicked = clickThread(list, task.picked, thread);
+        const key = `drawn-${i}`;
+        return (
+          <button
+            key={key}
+            type="button"
+            className={pointed?.key === key && pointed.from === "view" ? "bar-pick hot" : "bar-pick"}
+            aria-pressed={threadPicked(list, task.picked, thread)}
+            disabled={"refused" in clicked}
+            title={"refused" in clicked ? clicked.refused : undefined}
+            onClick={() => "picked" in clicked && onChange({ picked: clicked.picked })}
+            onPointerEnter={() => barPointed.set({ key, from: "row" })}
+            onPointerLeave={() => barPointed.set(null)}
+          >
+            <strong>Looks like a thread</strong>
+            <small>{drawnWords(thread).detail}</small>
+          </button>
+        );
+      })}
       {model && !said && <p className="hint">Looking for grooves…</p>}
       <ShowIn3d stepId={activeStepId} />
     </div>

@@ -202,7 +202,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const [x, y, z] = angle !== undefined ? pointAtAngle(angle, stock, [width, depth, thickness], place) : lay ? pointLying(lay, stock, place) : place;
     return [...own, { id: -1, label: "▲", x, y, z, room: 0 }];
   }, [tags, face, lie, marked, arranging, first0, first1, first2, width, depth, thickness]); // eslint-disable-line react-hooks/exhaustive-deps
-  const picking = usePartPicking(project, active, models, arranging);
+  const picking = usePartPicking(project, active, models, arranging, laid, [stock[1] / 2, stock[2] / 2]);
   const tip = useRef<HTMLDivElement>(null);
   // Kept over the scenes: a press may have the view made anew before the release (`pressedFace`).
   const facePress = useRef<FacePress | null>(null);

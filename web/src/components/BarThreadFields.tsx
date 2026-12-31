@@ -13,6 +13,9 @@ import { formatMinutes } from "./fileStatus";
 import { BarTeeth } from "./BarTeeth";
 import { NumberField } from "./NumberField";
 import { NOT_TAKEN } from "./numberEntry";
+import { ShowIn3d, useAsked3d } from "./pickedIn3d";
+import { barPointed, useBarPointed } from "../state/barPointed";
+import { useApp } from "../state/store";
 import { LastPassTwice, Pair, ThreadSize, useThreadTyped } from "./ThreadSize";
 import { ProfilePicture } from "./TurningPictures";
 import "./barThread.css";
@@ -31,6 +34,12 @@ export function BarThreadFields({ task, outline, view, onChange }: { task: BarTh
   // The chosen row is kept in sight of the list, which scrolls.
   const picks = useRef<HTMLDivElement>(null);
   const chosen = rows.find((row) => row.on)?.key;
+  // The part is clicked in 3D while the panel is open; a place pointed at there lights its row, and the row its place.
+  const { activeStepId } = useApp();
+  useAsked3d(activeStepId);
+  useEffect(() => () => barPointed.set(null), [activeStepId]);
+  const pointed = useBarPointed();
+  const hot = pointed?.from === "view" ? pointed.key : null;
   useEffect(() => {
     const box = picks.current;
     const on = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -92,13 +101,14 @@ export function BarThreadFields({ task, outline, view, onChange }: { task: BarTh
       {rows.length > 0 && (
         <div ref={picks} className="bar-picks" role="group" aria-label="The part's pegs and threads">
           {rows.map((row) => (
-            <button key={row.key} type="button" className="bar-pick" aria-pressed={row.on} onClick={() => !row.on && onChange(row.change)}>
+            <button key={row.key} type="button" className={row.key === hot ? "bar-pick hot" : "bar-pick"} aria-pressed={row.on} onClick={() => !row.on && onChange(row.change)} onPointerEnter={() => barPointed.set({ key: row.key, from: "row" })} onPointerLeave={() => barPointed.set(null)}>
               <strong>{row.title}</strong>
               <small>{row.detail}</small>
             </button>
           ))}
         </div>
       )}
+      <ShowIn3d stepId={activeStepId} />
       {refused && <p className="hint warn">{refused}</p>}
       {!refused && !view.known && <p className="hint">Looking for pegs and threads…</p>}
       {thread && (

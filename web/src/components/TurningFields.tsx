@@ -2,13 +2,14 @@
 // picture and the numbers of a lathe profile and of a parting off, and what a made file came to.
 
 import { useRef } from "react";
-import type { BarThreadStep, Built, GroovesStep, LatheStep, PartOffStep, StepType } from "../core/types";
+import type { BarThreadStep, Built, GroovesStep, LatheStep, PartOffStep, Step, StepType } from "../core/types";
 import type { BarView } from "../model/useBarView";
 import { BarThreadFields } from "./BarThreadFields";
 import { NOT_TAKEN } from "./numberEntry";
 import { useTurnedOutline } from "../model/useTurnedOutline";
 import { addedByButton, neckSaid, neckTaken, NOTHING_AT_THE_FAR_END, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
 import { addedGrooves, whereAsked } from "../model/grooves";
+import { addedBarThread } from "../model/barThreadNew";
 import { grooveLists } from "../model/live";
 import { grooveChoice } from "../state/grooveChoice";
 import { GrooveFields } from "./GrooveFields";
@@ -44,13 +45,20 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
   const add = async (type: TurningType) => {
     if (adding.current) return;
     adding.current = true;
-    const made = type === "grooves" ? await whereAsked(project.id, () => now().project.id, addedGrooves(project, defaults, selection, tools, grooveChoice.get(), (model) => grooveLists.ask(project, model))) : addedByButton(type, project, defaults, selection, tools);
+    const listOf = (model: Parameters<typeof grooveLists.ask>[1]) => grooveLists.ask(project, model);
+    const asked =
+      type === "grooves"
+        ? addedGrooves(project, defaults, selection, tools, grooveChoice.get(), listOf)
+        : type === "bar_thread"
+          ? addedBarThread(project, defaults, selection, tools, grooveChoice.get(), listOf)
+          : Promise.resolve(addedByButton(type, project, defaults, selection, tools));
+    const made = await whereAsked<{ step: Step; used?: boolean } | { refused: string }>(project.id, () => now().project.id, asked);
     adding.current = false;
     if (!made) return;
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: insertNew(p.steps, undefined, made.step) }) });
     dispatch({ type: "setActiveStep", id: made.step.id });
-    if (type === "grooves") grooveChoice.clear();
+    if (type === "grooves" || ("used" in made && made.used)) grooveChoice.clear();
   };
   return (
     <>

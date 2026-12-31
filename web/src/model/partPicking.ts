@@ -2,6 +2,7 @@
 // how each is lit, and what a click does. The view knows no word of either. Free of the window.
 
 import type { GrooveList } from "../core/types";
+import { clickThread } from "./barPicking";
 import { ANOTHER_KIND, clickGroove, pickedGrooves, type P3 } from "./grooves";
 import { faceHit, faceLooks, type FacePicking } from "./latheFaces";
 
@@ -47,16 +48,30 @@ export interface GroovePickingInput {
   set(part: number, picked: P3[]): void;
   /** A picked groove is pointed at, or nothing is. */
   onPicked?(pointed: boolean): void;
+  /** By triangle of a part, its drawn thread from 1 (`threadTriangles`): with no step open a click anywhere on one picks it whole. */
+  surface?(part: number): Uint16Array | null;
+  /** Grooves lit as pointed at besides, as of a thread whose row is. */
+  alsoHot?(part: number): readonly number[];
+  /** The groove pointed at, or null. */
+  onHot?(hot: { part: number; groove: number } | null): void;
+  /** Why a click does nothing on a part whose list is not known yet, or null for a part that is not picked on. */
+  unread?(part: number): string | null;
 }
 
 export function groovePicking(input: GroovePickingInput): PartPicking {
   const grooveAt = (list: GrooveList, triangle: number) => (list.of[triangle] ?? 0) - 1;
+  // With no step open a drawn thread is one thing, its crests with it.
+  const threadAt = (list: GrooveList, surface: Uint16Array | null, triangle: number) => (input.free && surface ? list.threads[(surface[triangle] ?? 0) - 1] : undefined);
+  const threadOf = (list: GrooveList, groove: number) => (input.free ? list.threads.find((thread) => thread.grooves.includes(groove)) : undefined);
   return {
     through: input.free,
     key: `grooves:${input.free}:${input.lit}:${input.key}`,
     hit(part, triangle) {
       const list = input.list(part);
-      const at = list ? grooveAt(list, triangle) : -1;
+      const why = list ? null : (input.unread?.(part) ?? null);
+      if (why) return { reason: why };
+      const thread = list && threadAt(list, input.surface?.(part) ?? null, triangle);
+      const at = thread ? thread.grooves[0] : list ? grooveAt(list, triangle) : -1;
       if (!list || at < 0) return null;
       const clicked = clickGroove(list, input.picked(part), at);
       return "refused" in clicked && !input.free ? { reason: ANOTHER_KIND } : { pick: at };
@@ -66,10 +81,14 @@ export function groovePicking(input: GroovePickingInput): PartPicking {
       const list = input.list(part);
       if (!list) return looks;
       const picked = new Set(pickedGrooves(list, input.picked(part)));
+      const surface = input.surface?.(part) ?? null;
+      const also = new Set(input.alsoHot?.(part));
+      const hotThread = threadOf(list, hot);
       for (let i = 0; i < count; i++) {
-        const at = grooveAt(list, i);
+        const thread = threadAt(list, surface, i);
+        const at = thread ? thread.grooves[0] : grooveAt(list, i);
         if (at < 0) continue;
-        if (at === hot || (input.lit && picked.has(at))) looks[i] = 2;
+        if (at === hot || (hotThread && hotThread === thread) || also.has(at) || (input.lit && picked.has(at))) looks[i] = 2;
         else if (picked.has(at)) looks[i] = 1;
       }
       return looks;
@@ -77,6 +96,13 @@ export function groovePicking(input: GroovePickingInput): PartPicking {
     click(part, pick) {
       const list = input.list(part);
       if (!list) return;
+      const thread = threadOf(list, pick);
+      if (thread) {
+        const whole = clickThread(list, input.picked(part), thread);
+        // Another kind picked before: the thread starts the choice anew.
+        input.set(part, "picked" in whole ? whole.picked : thread.grooves.map((groove) => list.grooves[groove].at));
+        return;
+      }
       const clicked = clickGroove(list, input.picked(part), pick);
       if ("picked" in clicked) input.set(part, clicked.picked);
       else if (input.free) input.set(part, [list.grooves[pick].at]);
@@ -84,6 +110,7 @@ export function groovePicking(input: GroovePickingInput): PartPicking {
     point(hot) {
       const list = hot && input.list(hot.part);
       input.onPicked?.(!!list && pickedGrooves(list, input.picked(hot.part)).includes(hot.pick));
+      input.onHot?.(list && hot ? { part: hot.part, groove: hot.pick } : null);
     },
   };
 }
