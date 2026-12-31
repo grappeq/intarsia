@@ -302,7 +302,7 @@ impl Thread {
 
     /// Whether its pitch is one of the unified series, as typed to the
     /// thousandth of a mm, and none of ISO 965-1's.
-    fn is_unified(&self) -> bool {
+    pub(crate) fn is_unified(&self) -> bool {
         TD1_GRADE_6.iter().all(|(p, _)| (p - self.pitch).abs() >= 1e-6)
             && UNIFIED_TPI.iter().any(|tpi| (IN / tpi - self.pitch).abs() <= TYPED_PITCH)
     }
