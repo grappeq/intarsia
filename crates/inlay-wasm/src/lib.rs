@@ -5,6 +5,7 @@
 
 mod axis;
 mod bar_angles;
+mod bar_thread;
 mod clearances;
 mod directions;
 mod edge_maps;

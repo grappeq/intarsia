@@ -41,7 +41,7 @@ pub use left::{left_over, what_is_left, LeftOver, Pass};
 pub use on_the_bar::{turned_outline, TurnedOutline};
 pub use outline::{Corner, Outline};
 pub use reach::{FlatMill, Heights};
-pub use round::{least_round, round_along, RoundStretch};
+pub use round::{least_round, round_along, round_for, RoundStretch};
 
 #[cfg(test)]
 pub(crate) mod tests;

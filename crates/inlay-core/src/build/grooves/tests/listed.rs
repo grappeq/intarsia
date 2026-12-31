@@ -168,7 +168,7 @@ fn what_is_no_groove_is_said() {
 
     let round = bar(SHORT, ROUND, |_| 0.0, |_, _| R);
     let none = list(&placed(&round, |_| (), Vec::new()), &round);
-    assert_eq!(none, Listed { grooves: Vec::new(), of: vec![0; round.len()], cannot: Vec::new() });
+    assert_eq!(none, Listed { grooves: Vec::new(), of: vec![0; round.len()], cannot: Vec::new(), threads: Vec::new() });
 }
 
 /// What the step says of the part, in the step's words.

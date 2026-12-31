@@ -11,7 +11,7 @@ use crate::tools::{Tool, ToolKind};
 
 /// What the step cuts with.
 pub(super) const WHAT: &str = "a V cutter of 60° or a sharper one";
-const NO_PEG: &str = "No peg is picked: pick the peg the thread goes on, or type from where to where it goes.";
+pub(super) const NO_PEG: &str = "No peg is picked: pick the peg the thread goes on, or type from where to where it goes.";
 
 /// To a hundredth, down.
 pub(super) fn down(value: f64) -> String {

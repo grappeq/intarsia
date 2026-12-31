@@ -53,34 +53,67 @@ pub(in super::super) struct Into {
     pub(in super::super) twice: bool,
 }
 
+/// What is left over a depth by no more than this is not gone over again, mm.
+const NONE: f64 = 1e-6;
+
+/// How a way is gone down, as the mill goes and as a file says it.
+struct Down {
+    run: Vec<Place>,
+    /// The stretches in which there is anything to cut.
+    all: Vec<[usize; 2]>,
+    /// How high material stands at each place.
+    tops: Vec<f64>,
+    /// The most that is over a place, and in how many depths it is taken.
+    deep: f64,
+    count: usize,
+}
+
+impl Down {
+    /// See [`cut`]. None where there is nothing to cut.
+    fn of(into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> Option<Down> {
+        let run: Vec<Place> = run.iter().rev().map(|p| Place { x: thousandth(p.x), angle: thousandth(p.angle), low: thousandth_up(p.low) }).collect();
+        let known: Vec<f64> = tops.iter().rev().map(|[top, _]| *top).collect();
+        let all = stretches(&run, into.width, |i| known[i] - run[i].low > nothing);
+        let most: Vec<f64> = tops.iter().rev().map(|[_, most]| *most).collect();
+        let mut tops: Vec<f64> = run.iter().map(|place| place.low).collect();
+        for i in all.iter().flat_map(|[from, end]| *from..=*end) {
+            tops[i] = most[i];
+        }
+        let deep = run.iter().zip(&tops).map(|(place, top)| top - place.low).fold(0.0, f64::max);
+        let count = (deep / into.stepdown - 1e-9).ceil().max(1.0) as usize;
+        (!all.is_empty()).then_some(Down { run, all, tops, deep, count })
+    }
+
+    /// How low the mill goes at a place in the depth `k`, counted from 1.
+    fn to(&self, k: usize, i: usize) -> f64 {
+        let low = self.run[i].low;
+        if k == self.count { low } else { low.max(self.tops[i] - self.deep * k as f64 / self.count as f64) }
+    }
+}
+
+/// In how many depths [`cut`] goes down at each place of a run, 0 where there is nothing to cut.
+pub(in super::super) fn depths(into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> Vec<usize> {
+    let Some(down) = Down::of(into, run, tops, nothing) else { return vec![0; run.len()] };
+    let at = |i: usize| (0..down.count).take_while(|k| down.to(*k, i) > down.run[i].low + NONE).count();
+    (0..run.len()).rev().map(at).collect()
+}
+
 /// The passes over a run of a way, at whose places material stands as high as `tops`, as it is
 /// known and at the most. Whether there was anything to cut, more than `nothing`.
 pub(in super::super) fn cut(path: &mut TurnedPath, into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> bool {
-    // As the mill goes, and as a file says it.
-    let run: Vec<Place> = run.iter().rev().map(|p| Place { x: thousandth(p.x), angle: thousandth(p.angle), low: thousandth_up(p.low) }).collect();
-    let known: Vec<f64> = tops.iter().rev().map(|[top, _]| *top).collect();
-    let all = stretches(&run, into.width, |i| known[i] - run[i].low > nothing);
-    let most: Vec<f64> = tops.iter().rev().map(|[_, most]| *most).collect();
-    let mut tops: Vec<f64> = run.iter().map(|place| place.low).collect();
-    for i in all.iter().flat_map(|[from, end]| *from..=*end) {
-        tops[i] = most[i];
-    }
-    let deep = run.iter().zip(&tops).map(|(place, top)| top - place.low).fold(0.0, f64::max);
-    if all.is_empty() {
-        return false;
-    }
-    let count = (deep / into.stepdown - 1e-9).ceil().max(1.0) as usize;
-    let mut stands: Vec<f64> = run.iter().zip(&tops).map(|(place, top)| top.max(place.low)).collect();
+    let Some(down) = Down::of(into, run, tops, nothing) else { return false };
+    let Down { run, all, tops, count, .. } = &down;
+    let mut stands: Vec<f64> = run.iter().zip(tops).map(|(place, top)| top.max(place.low)).collect();
     let furthest = tops.iter().copied().fold(0.0, f64::max);
-    for k in 1..=count {
-        let to: Vec<Place> = run.iter().zip(&tops).map(|(p, top)| if k == count { *p } else { Place { low: p.low.max(top - deep * k as f64 / count as f64), ..*p } }).collect();
-        for [from, end] in stretches(&run, into.width, |i| stands[i] > to[i].low + 1e-6) {
+    for k in 1..=*count {
+        let to: Vec<Place> = run.iter().enumerate().map(|(i, p)| Place { low: down.to(k, i), ..*p }).collect();
+        for [from, end] in stretches(run, into.width, |i| stands[i] > to[i].low + NONE) {
             follow(path, &legs(&to[from..=end], stands[from..=end].to_vec(), into), into.slope, furthest);
         }
         stands = to.iter().map(|p| p.low).collect();
     }
-    for [from, end] in all.into_iter().filter(|_| into.twice) {
-        follow(path, &run[from..=end], into.slope, furthest);
+    for [from, end] in all.iter().filter(|_| into.twice) {
+        follow(path, &run[*from..=*end], into.slope, furthest);
     }
     true
 }

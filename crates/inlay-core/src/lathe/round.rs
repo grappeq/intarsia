@@ -24,7 +24,7 @@ pub struct RoundStretch {
     pub from: f64,
     pub to: f64,
     /// Whether the part stands within 0.05 mm of its outline over a tenth of the
-    /// turn or more.
+    /// turn or more, or over the share of it that is asked for.
     pub round: bool,
 }
 
@@ -36,6 +36,12 @@ pub struct RoundStretch {
 /// is one: a shoulder is met to the bit. What is shorter than 0.01 mm along the
 /// bar may be missed.
 pub fn round_along(triangles: &[Triangle], outline: &Outline) -> Vec<RoundStretch> {
+    round_for(triangles, outline, SHARE)
+}
+
+/// The same with another `share` of the turn, 0 to 1, for which it must stand on its outline.
+pub fn round_for(triangles: &[Triangle], outline: &Outline, share: f64) -> Vec<RoundStretch> {
+    let is_round = |near: &[&Triangle], outline: &Outline, x: f64| Some(share_at(near, outline, x)? >= share);
     let mut triangles = settled(triangles);
     triangles.retain(|t| least(t) < most(t));
     triangles.sort_by(|a, b| least(a).total_cmp(&least(b)));
@@ -132,11 +138,6 @@ fn asked(corners: &[f64]) -> Vec<f64> {
         }
     }
     places
-}
-
-/// Whether the part is round at `x`; None where there is no part.
-fn is_round(triangles: &[&Triangle], outline: &Outline, x: f64) -> Option<bool> {
-    Some(share_at(triangles, outline, x)? >= SHARE)
 }
 
 /// How much of the turn the part stands on its outline for at `x`, 0 to 1; None where there is no part.

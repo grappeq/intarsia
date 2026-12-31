@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use serde::Serialize;
 
+use super::super::bar_thread::listed::{of_the_list, ListedThread};
 use super::super::turning_tasks::{part_of, NEEDS_THE_AXIS, NO_PART};
 use super::*;
 
@@ -15,6 +16,8 @@ pub struct Listed {
     /// Of each triangle handed in, its groove counted from 1, or 0 for none.
     pub of: Vec<u16>,
     pub cannot: Vec<Cannot>,
+    /// The threads among the grooves, each with those that are its starts.
+    pub threads: Vec<ListedThread>,
 }
 
 /// A groove. Lengths are mm; `from` and `to` count along the bar from the part's low end, as the
@@ -71,10 +74,12 @@ pub fn listed(project: &Project, id: u32, triangles: &[Triangle]) -> Result<List
         grooves.push(ListedGroove { at, from, to, length: groove.length, width: groove.width, depth: groove.depth, alike });
         number.push(grooves.len() as u16);
     }
+    let outline = OnTheAxis::of(project, model.triangles()).map(|part| part.outline).unwrap_or_default();
+    let threads = of_the_list(&whole, &outline, low, &found, &number, &grooves);
     let cannot = found.cannot.iter().map(|CannotCut { from, to, why }| {
         // Its words count from the bar's low end.
         let said = |low: f64| format!("from {:.1} to {:.1} mm", from - low, to - low);
         Cannot { from: from - low, to: to - low, why: why.replace(&said(0.0), &said(low)) }
     });
-    Ok(Listed { grooves, of: found.of.iter().map(|of| number[usize::from(*of)]).collect(), cannot: cannot.chain(unheld).collect() })
+    Ok(Listed { grooves, of: found.of.iter().map(|of| number[usize::from(*of)]).collect(), cannot: cannot.chain(unheld).collect(), threads })
 }

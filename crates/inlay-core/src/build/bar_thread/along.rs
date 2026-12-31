@@ -199,11 +199,16 @@ impl<'a> Along<'a> {
         all[deepest - before..deepest + after].to_vec()
     }
 
+    /// The first place of a way and the last at which its tip, that is to go so `low`, is down.
+    pub(super) fn down(&self, way: &[Place], low: f64) -> Option<[f64; 2]> {
+        let down = |place: &&Place| place.low <= low + DOWN;
+        Some([way.iter().find(down)?.x, way.iter().rev().find(down)?.x])
+    }
+
     /// From where to where the thread is whole, of a way on the groove's middle whose tip is to go
     /// so `low`: where the V is down half a groove's width to both sides. None where it is nowhere.
     pub(super) fn whole(&self, way: &[Place], low: f64) -> Option<[f64; 2]> {
-        let down = |place: &&Place| place.low <= low + DOWN;
-        let [first, last] = [way.iter().find(down)?.x, way.iter().rev().find(down)?.x];
+        let [first, last] = self.down(way, low)?;
         let whole = [(first + self.half).max(self.asked[0]), (last - self.half).min(self.asked[1])];
         (whole[1] > whole[0]).then_some(whole)
     }

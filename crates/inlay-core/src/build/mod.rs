@@ -81,7 +81,7 @@ use self::tied::*;
 mod mouths;
 pub(crate) use self::mouths::may_run_out_into;
 mod bar_thread;
-pub use self::bar_thread::BarThread;
+pub use self::bar_thread::{facts, pegs, BarThread};
 pub(crate) use self::bar_thread::{groove_asked, GrooveAsked};
 mod grooves;
 pub use self::grooves::{listed, Grooves};

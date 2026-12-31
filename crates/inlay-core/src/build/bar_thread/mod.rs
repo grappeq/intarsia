@@ -10,11 +10,16 @@
 //! - **What is refused and said** in words is mostly [`said`]'s.
 //! - **What it asks to be cut and leaves of the bar**, for the check of the cut bar against the part
 //!   and for how far the bar sticks out, is [`stands`]'.
+//! - **For the page** are the pegs of a part ([`pegs`]), the threads drawn on it ([`listed`]) and what
+//!   a step comes to before it is built ([`facts`]).
 
 mod across;
 mod along;
 mod drawn;
+pub mod facts;
+pub mod listed;
 mod numbers;
+pub mod pegs;
 mod said;
 mod stands;
 mod task;
@@ -37,7 +42,7 @@ use crate::project::{PlacedModel, Project};
 use crate::sim::ToolProfile;
 use crate::surface::gaps;
 use crate::toolpath::ProgramTool;
-use crate::tools::{Tool, ToolKind};
+use crate::tools::{CuttingSettings, Tool, ToolKind};
 use across::{Across, Pass};
 use along::{Along, Turns, DOWN, OVER};
 use numbers::Numbers;
@@ -132,6 +137,9 @@ pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &
     turned.built(made)
 }
 
+/// A cutter with its row, and what is said of them.
+type Rows<'a> = (Vec<(&'a Tool, CuttingSettings)>, Vec<String>, Vec<String>);
+
 struct Job<'a> {
     project: &'a Project,
     index: usize,
@@ -145,9 +153,42 @@ struct Job<'a> {
     asked: &'a Asked,
 }
 
-impl Job<'_> {
-    fn made(&self, turned: &Turned, mut bar: Bar) -> Result<Made, Vec<String>> {
-        let Job { project, index, task, part, tool, cutter, .. } = *self;
+/// How the V is to go by a thread's numbers and what stands beside it, whatever stands of the bar.
+struct Laid<'a> {
+    across: Across<'a>,
+    /// How low its tip goes.
+    low: f64,
+    along: Along<'a>,
+    /// Its way on the middle of each groove.
+    middles: Vec<Vec<Place>>,
+}
+
+impl Laid<'_> {
+    /// The stretch that is of all grooves' `one`.
+    fn of_all(&self, one: impl Fn(&[Place]) -> Option<[f64; 2]>) -> Option<[f64; 2]> {
+        self.middles.iter().map(|way| one(way)).reduce(|all, one| all.zip(one).map(|([a, b], [c, d])| [a.max(c), b.min(d)])).flatten().filter(|[a, b]| b > a)
+    }
+
+    /// From where to where along the bar the thread is whole.
+    fn whole(&self) -> Option<[f64; 2]> {
+        self.of_all(|way| self.along.whole(way, self.low))
+    }
+
+    /// The first place and the last at which the V is down on the middle.
+    fn down(&self) -> Option<[f64; 2]> {
+        self.of_all(|way| self.along.down(way, self.low))
+    }
+
+    /// The passes of each groove.
+    fn passes(&self, ridge: f64) -> Vec<Pass> {
+        self.across.passes(ridge).into_iter().map(|pass| self.along.out_of_the_corner(pass, &self.across, &Turns::of(self.across.numbers, 0))).collect()
+    }
+}
+
+impl<'a> Job<'a> {
+    /// Refused for what of the cutter and the numbers does not go together, and of the peg.
+    fn laid(&self) -> Result<Laid<'a>, Vec<String>> {
+        let Job { part, tool, cutter, .. } = *self;
         let Asked { numbers, stretch, skin } = self.asked;
         let (stretch, skin, thick) = (*stretch, *skin, 2.0 * skin);
         if let Some(why) = said::tip_too_wide(tool, numbers.pitch).or_else(|| said::peg_refused(numbers, thick)) {
@@ -161,25 +202,46 @@ impl Job<'_> {
         self.fits(&across, low)?;
         let along = Along::of(&part.outline, cutter, stretch, [low, skin], numbers.pitch, across.half(skin));
         let along = if let Some(tip) = self.tip { along.drawn_on(tip, numbers.nearer) } else { along };
-        self.turned_down(&bar, &along)?;
+        let middles = (0..numbers.starts).map(|start| along.way(Pass { aside: 0.0, low }, &Turns::of(numbers, start))).collect();
+        Ok(Laid { across, low, along, middles })
+    }
 
-        let low_end = part.ends[0];
-        let [from, to] = stretch.map(|x| hundredth(x - low_end));
-        let middles: Vec<Vec<Place>> = (0..numbers.starts).map(|start| along.way(Pass { aside: 0.0, low }, &Turns::of(numbers, start))).collect();
-        let Some(whole) = middles.iter().map(|way| along.whole(way, low)).reduce(|all, one| all.zip(one).map(|([a, b], [c, d])| [a.max(c), b.min(d)])).flatten().filter(|[a, b]| b > a) else {
-            let (keeps, mend) = if task.drawn.is_some() { ("the part", "Draw it longer") } else { ("what stands beside it", "Take a longer stretch") };
-            return Err(vec![format!("The thread would be whole nowhere from {from} to {to} mm: {keeps} keeps \"{}\" up. {mend}, or draw a groove beside it.", tool.name)]);
-        };
-        let passes: Vec<Pass> = across.passes(task.ridge).into_iter().map(|pass| along.out_of_the_corner(pass, &across, &Turns::of(numbers, 0))).collect();
-        let ways: Vec<Vec<Place>> = (0..numbers.starts).flat_map(|start| passes.iter().map(move |pass| (start, *pass))).map(|(start, pass)| along.way(pass, &Turns::of(numbers, start))).filter(|way| way.len() > 1).collect();
-        self.room(&ways)?;
+    /// What refuses a thread that is whole nowhere.
+    fn whole_nowhere(&self) -> String {
+        let [from, to] = self.asked.stretch.map(|x| hundredth(x - self.part.ends[0]));
+        let (keeps, mend) = if self.task.drawn.is_some() { ("the part", "Draw it longer") } else { ("what stands beside it", "Take a longer stretch") };
+        format!("The thread would be whole nowhere from {from} to {to} mm: {keeps} keeps \"{}\" up. {mend}, or draw a groove beside it.", self.tool.name)
+    }
 
+    /// How the cutter goes into the bar by its row, with that and what is said of it.
+    fn goes_in(&self, turned: &Turned<'a>) -> Result<(Rows<'a>, Into), Vec<String>> {
+        let Job { project, index, task, tool, .. } = *self;
         let step = &project.steps[index];
         let slope = Setup::of(project, step).ramp_slope_for(project, project.cut_material(step, false));
         let ids: Vec<String> = task.tool_id.iter().cloned().collect();
-        let (rows, mut warnings, mut notes) = turned.mills_of(&ids, |_| (ToolKind::VBit, WHAT))?;
-        let Some((_, row)) = rows.first() else { return Err(vec![format!("Choose {WHAT}.")]) };
+        let rows = turned.mills_of(&ids, |_| (ToolKind::VBit, WHAT))?;
+        let Some((_, row)) = rows.0.first() else { return Err(vec![format!("Choose {WHAT}.")]) };
         let into = Into { stepdown: row.stepdown, slope, width: tool.diameter, twice: task.twice };
+        Ok((rows, into))
+    }
+
+    fn made(&self, turned: &Turned, mut bar: Bar) -> Result<Made, Vec<String>> {
+        let Job { project, task, part, tool, cutter, .. } = *self;
+        let Asked { numbers, stretch, skin } = self.asked;
+        let (stretch, thick) = (*stretch, 2.0 * skin);
+        let laid = self.laid()?;
+        let Laid { low, along, middles, .. } = &laid;
+        let low = *low;
+        self.turned_down(&bar, along)?;
+
+        let low_end = part.ends[0];
+        let whole = laid.whole().ok_or_else(|| vec![self.whole_nowhere()])?;
+        let passes = laid.passes(task.ridge);
+        let ways: Vec<Vec<Place>> = (0..numbers.starts).flat_map(|start| passes.iter().map(move |pass| (start, *pass))).map(|(start, pass)| along.way(pass, &Turns::of(numbers, start))).filter(|way| way.len() > 1).collect();
+        self.room(&ways)?;
+
+        let ((rows, mut warnings, mut notes), into) = self.goes_in(turned)?;
+        let Some((_, row)) = rows.first() else { return Err(vec![format!("Choose {WHAT}.")]) };
         let number = project.machine.first_tool;
         let mut path = turned.path(f64::INFINITY)?;
         let mut started = false;
@@ -203,7 +265,7 @@ impl Job<'_> {
         warnings.extend(said::of_the_root(numbers, tool, low));
         let ends = [[stretch[0], whole[0]], [whole[1], stretch[1]]];
         if task.drawn.is_some() {
-            for ([from, to], by) in shallower(&middles, ends, low, [numbers.lead(), along.half]) {
+            for ([from, to], by) in shallower(middles, ends, low, [numbers.lead(), along.half]) {
                 warnings.push(format!("The thread is not whole from {} to {} mm: the part keeps \"{}\" up there, by up to {} mm.", hundredth(from - low_end), hundredth(to - low_end), tool.name, hundredth(by)));
             }
         }

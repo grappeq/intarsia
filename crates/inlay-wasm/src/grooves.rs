@@ -6,12 +6,21 @@ use wasm_bindgen::prelude::*;
 
 /// The grooves of the project's part `model`, whose file has `triangles`, nine numbers each, at the
 /// size it is placed at: `{ grooves: [{ at: [x, y, z], from, to, length, width, depth, alike }],
-/// of, cannot: [{ from, to, why }] }`. `at` is a point of the groove's middle in the axes of the
+/// of, cannot: [{ from, to, why }], threads }`. `at` is a point of the groove's middle in the axes of the
 /// model's file, what a step's `task.picked` holds of it; `from` and `to` where it lies along the
 /// bar, counted from the part's low end; `alike` the number of its kind, from 0: any grooves of one
 /// number are cut in one step. `of` has for each triangle the groove it is of, counted from 1, or 0
 /// for none. `cannot` is the hollows that are not cut, in the same count, `why` in words. Lengths
-/// are mm. A part the step would refuse is refused in the step's words.
+/// are mm.
+///
+/// `threads` is the threads drawn on the part: `[{ at: [x, y, z], grooves, from, to, lead, pitch,
+/// starts, hand, root, crest, name }]`. `grooves` has the places in the list above, from 0, of the
+/// grooves that are its starts, and `at` is the point of the first of them, what a thread's
+/// `task.drawn` holds; that of any other picks the thread too. `from` and `to` are where its crests
+/// begin and end, `hand` "right" or "left", `root` and `crest` how thick it is there, and `name` the table's
+/// thread that it is, as "M6×1", or null.
+///
+/// A part the step would refuse is refused in the step's words.
 #[wasm_bindgen(js_name = modelGrooves)]
 pub fn model_grooves(triangles: &[f32], project_json: &str, model: u32) -> Result<String, JsError> {
     grooves(triangles, project_json, model).map_err(|e| JsError::new(&e))
@@ -56,8 +65,8 @@ mod tests {
         }]);
         let said: Value = serde_json::from_str(&grooves(&part, &project.to_string(), 4).unwrap()).unwrap();
         let names = |value: &Value| value.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-        assert_eq!(names(&said), ["cannot", "grooves", "of"]);
-        assert_eq!(said["cannot"], json!([]));
+        assert_eq!(names(&said), ["cannot", "grooves", "of", "threads"]);
+        assert_eq!((&said["cannot"], &said["threads"]), (&json!([]), &json!([])));
         assert_eq!(said["of"].as_array().unwrap().len(), part.len() / 9);
         let [groove] = &said["grooves"].as_array().unwrap()[..] else { panic!("{said}") };
         assert_eq!(names(groove), ["alike", "at", "depth", "from", "length", "to", "width"]);

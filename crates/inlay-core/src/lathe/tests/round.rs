@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
 use super::shapes::{about_the_axis, ring, skin, test_part, turned, Ring};
-use crate::lathe::{least_round, round_along, Outline, RoundStretch};
+use crate::lathe::{least_round, round_along, round_for, Outline, RoundStretch};
 use crate::model::Triangle;
 
 fn along(part: &[Triangle]) -> Vec<RoundStretch> {
@@ -53,6 +53,21 @@ fn a_square_and_a_hexagonal_stretch_are_not_round_and_end_at_their_corners() {
         let part = about_the_axis(&skin(&rings, 120), 33.3);
         let expected = [(0.0, 12.0, true), (12.0, 20.0, false), (20.0, 31.0, true)];
         assert_eq!(along(&part), expected.map(|(from, to, round)| RoundStretch { from, to, round }), "{sides} sides");
+    }
+}
+
+/// A stretch with a hollow over some share of the turn, by the share it must be round for.
+#[test]
+fn round_over_the_share_that_is_asked_for() {
+    for hollow in [0.4, 0.6, 0.95] {
+        let hollowed = |x: f64| -> Ring { (x, Box::new(move |turn: f64| if turn.rem_euclid(TAU) < TAU * hollow { 5.0 } else { 6.0 })) };
+        let part = about_the_axis(&skin(&[ring(0.0, 6.0), ring(12.0, 6.0), hollowed(12.0), hollowed(20.0), ring(20.0, 6.0), ring(31.0, 6.0)], 360), 33.3);
+        for share in [0.1, 0.5, 0.7] {
+            let round = round_for(&part, &Outline::of(&part), share);
+            assert_eq!(round.iter().all(|one| one.round), 1.0 - hollow > share, "{hollow} {share}: {round:?}");
+            assert_eq!(round.iter().map(|one| one.to - one.from).sum::<f64>(), 31.0);
+        }
+        assert_eq!(round_for(&part, &Outline::of(&part), 0.1), along(&part));
     }
 }
 
