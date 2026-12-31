@@ -74,7 +74,7 @@ describe("the ends of the stretch", () => {
 });
 
 describe("what the facts say", () => {
-  const facts: BarThreadFacts = { numbers: null, peg: { from: 76, to: 88, across: 6 }, v: { root: 4.7, down: [76, 87], whole: [76, 86.4] }, passes: 2, depths: 4, why: [] };
+  const facts: BarThreadFacts = { numbers: null, peg: { from: 76, to: 88, across: 6 }, v: { root: 4.7, down: [76, 87], whole: [76, 86.4] }, passes: 2, depths: 4, why: [], warnings: [] };
 
   it("says the passes and how much at a shoulder has no thread", () => {
     expect(factLines(facts, (place) => (place < 76 ? 5 : 0))).toEqual([

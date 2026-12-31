@@ -154,9 +154,10 @@ export function BarThreadNumbers({ task, outline, view, built, onChange }: { tas
       <NumberField label="Ridge between passes" unit="mm" min={BAR_RIDGE[0]} max={BAR_RIDGE[1]} help="barRidge" value={task.ridge} onChange={(v) => v !== undefined && onChange({ ridge: v })} />
       <div className={facts.working ? "bar-stale" : undefined} aria-busy={facts.working}>
         {told && "failed" in told && <p className="hint warn">{told.failed}</p>}
-        {answer?.why.map((why) => (
-          <p key={why} className="hint warn">
-            {why}
+        {/* What the file built already says is not said twice. */}
+        {answer && [...answer.why, ...answer.warnings.filter((line) => !built?.warnings.includes(line))].map((line) => (
+          <p key={line} className="hint warn">
+            {line}
           </p>
         ))}
         <dl className="stats">

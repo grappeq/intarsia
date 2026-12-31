@@ -29,7 +29,7 @@ fn pegs_of(triangles: &[f32], project_json: &str, model: u32) -> Result<String, 
 /// What the thread on the bar of the project's step `step_id` comes to as it stands, `triangles` being
 /// those of its part: `{ numbers: { pitch, starts, lead, hand, root, pitchDiameter, wideAtRoot,
 /// wideAtSkin }, peg: { from, to, across }, v: { root, down: [from, to], whole: [from, to] }, passes,
-/// depths, why: [...] }`. The step need not be whole: what is not known yet is null, and `why` says
+/// depths, why: [...], warnings: [...] }`. The step need not be whole: what is not known yet is null, and `why` says
 /// what for, in the step's words.
 ///
 /// - `numbers`: as it is cut, the fit and "Thinner by" in them. `root` and `pitchDiameter` are across,
@@ -123,7 +123,7 @@ mod tests {
         let part = part();
         let facts = |task: Value, step: &str| facts_of(&part, &project(task).to_string(), step).map(|said| serde_json::from_str::<Value>(&said).unwrap());
         let said = facts(json!({ "from": 1.0, "to": 14.0, "diameter": 6.0, "pitch": 1.0, "toolId": "v" }), "thread").unwrap();
-        assert_eq!(names(&said), ["depths", "numbers", "passes", "peg", "v", "why"]);
+        assert_eq!(names(&said), ["depths", "numbers", "passes", "peg", "v", "warnings", "why"]);
         assert_eq!(names(&said["numbers"]), ["hand", "lead", "pitch", "pitchDiameter", "root", "starts", "wideAtRoot", "wideAtSkin"]);
         assert_eq!((names(&said["peg"]), names(&said["v"])), (["across", "from", "to"].map(String::from).to_vec(), ["down", "root", "whole"].map(String::from).to_vec()));
         assert_eq!((&said["numbers"]["hand"], &said["numbers"]["starts"], &said["passes"]), (&json!("right"), &json!(1), &json!(2)));

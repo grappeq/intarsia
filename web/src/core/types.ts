@@ -1100,6 +1100,8 @@ export interface BarThreadFacts {
   depths: number | null;
   /** Why what is null is null, in the step's words. */
   why: string[];
+  /** What the file will warn of the peg and of the root, known before it is built. */
+  warnings: string[];
 }
 
 /** A part cut off the bar at one of its ends, the bar turning as the mill cuts (version 31). Its panel adds it. */

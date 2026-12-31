@@ -37,6 +37,9 @@ pub struct Facts {
     /// Why what is none above is none, in the step's words. What else refuses the step is said once it
     /// is built.
     pub why: Vec<String>,
+    /// What the file will warn of the peg and of the root, in its words: these alone are known before it
+    /// is built.
+    pub warnings: Vec<String>,
 }
 
 /// A thread's numbers as it is to be cut, with its fit and what it is cut thinner in them.
@@ -122,12 +125,14 @@ fn found(project: &Project, index: usize, task: &BarThread, triangles: &[Triangl
     let [from, to] = from_low(asked.stretch);
     out.numbers = Some(Said::of(&asked.numbers, Some(thick)));
     out.peg = Some(Stretch { from, to, across: thick });
+    out.warnings.extend(asked.numbers.screw.as_ref().and_then(|screw| said::of_the_peg(screw, thick)));
 
     let tool = said::checked(project, task)?;
     let tip = task.drawn.map(|_| Tip::new(&OnTheAxis::about(project, &model.as_given())));
     let job = Job { project, index, task, placed, part: &part, tool, cutter: &Cutter::of(tool), tip: tip.as_ref(), asked: &asked };
     let laid = job.laid()?;
     let Laid { low, along, middles, .. } = &laid;
+    out.warnings.extend(said::of_the_root(&asked.numbers, tool, *low));
     let whole = laid.whole();
     out.v = Some(V { root: 2.0 * low, down: laid.down().map(from_low), whole: whole.map(from_low) });
     let whole = whole.ok_or_else(|| vec![job.whole_nowhere()])?;

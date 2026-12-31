@@ -48,6 +48,8 @@ fn agrees(scene: &Scene, part: &[Triangle], x: f64) -> Facts {
     let is = of(scene, part);
     assert_eq!(is.why, [""; 0]);
     let (file, cut) = cut(scene);
+    // The file warns of all that is said before it, in the same words.
+    assert!(is.warnings.iter().all(|line| file.warnings.contains(line)), "{:?} {:?}", is.warnings, file.warnings);
     let (numbers, peg, v) = (is.numbers.clone().unwrap(), is.peg.unwrap(), is.v.unwrap());
     let places: Vec<f64> = file.warnings.iter().filter_map(|line| line.strip_prefix("The thread is not whole from ")).flat_map(|line| [0, 2].map(|k| line.split(' ').nth(k).unwrap().parse().unwrap())).collect();
     let whole = v.whole.unwrap();
@@ -104,6 +106,21 @@ fn of_a_drawn_thread() {
     let is = agrees(&scene, &part, 3.4);
     let numbers = is.numbers.unwrap();
     assert!(near(numbers.root, 10.0 - 1.2268 * 1.5 - 0.1, 0.02) && near(numbers.pitch_diameter, 10.0 - 0.6495 * 1.5 - 0.1, 0.02), "{numbers:?}");
+}
+
+/// A peg over the largest screw, one under the least, and a root that a wide tip leaves high.
+#[test]
+fn what_the_file_will_warn_of() {
+    let said = |peg: f64, tool: &str| {
+        let profile = [[0.0, peg / 2.0], [12.0, peg / 2.0], [12.0, 5.0], [16.0, 5.0]];
+        let mut scene = in_a(Far::Tailstock, 10.0, &profile, thread(0.0, 12.0, |task| task.tool_id = Some(tool.into())));
+        scene.p.steps.insert(0, lathe("turned", |_| ()));
+        agrees(&scene, &turned(&profile, 120), 2.3).warnings
+    };
+    assert_eq!(said(5.94, "v"), [""; 0]);
+    assert!(matches!(&said(6.0, "v")[..], [line] if line.contains("5.97 at the most")));
+    assert!(matches!(&said(5.6, "v")[..], [line] if line.contains("at the least")));
+    assert!(matches!(&said(5.94, "blunt")[..], [line] if line.starts_with("The root stays ")));
 }
 
 /// Each thing that is not there yet leaves out what hangs on it and no more, and says why.
