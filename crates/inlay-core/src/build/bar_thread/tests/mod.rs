@@ -2,19 +2,25 @@
 //! ([`measured`]) and held against published tables ([`cuts`]) and against the part beside the
 //! thread ([`ends`]), and what refuses it and is said ([`said`]).
 //! Its cut held against the part, which has no thread: a sound one ([`checked`]) and one that went
-//! wrong ([`faults`]). Where one read from a drawing lies ([`drawn`]). And what it leaves of the
-//! bar for the steps after it ([`stands`]).
+//! wrong ([`faults`]). And what it leaves of the bar for the steps after it ([`stands`]).
+//!
+//! One that is drawn on the part: where it lies as it is read ([`drawn`]), what its file cuts
+//! ([`drawn_cut`]), its cut held against the part ([`drawn_checked`]), and what refuses it
+//! ([`drawn_said`]).
 
 mod checked;
 mod faults;
 mod cuts;
 mod drawn;
+mod drawn_checked;
+mod drawn_cut;
+mod drawn_said;
 mod ends;
 mod measured;
 mod said;
 mod stands;
 
-use super::grooves::judged::judged;
+use super::grooves::judged::{goes_into, judged};
 use super::turning_tasks::{Far, Scene};
 use super::*;
 use crate::axis::BarShape;

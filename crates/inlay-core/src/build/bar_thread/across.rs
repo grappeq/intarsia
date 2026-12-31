@@ -1,4 +1,4 @@
-//! Where the passes of a V lie across a thread's groove, by the thread's numbers.
+//! Where the passes of a V lie across a thread's groove, by the thread's numbers ([`Numbers`]).
 //!
 //! - **One right against each flank** at the root, and between them so many that no more stands
 //!   there than asked.
@@ -13,7 +13,7 @@
 
 use std::f64::consts::TAU;
 
-use crate::screws::Screw;
+use super::numbers::Numbers;
 use crate::sim::ToolProfile;
 
 /// How much of the pitch a ridge at the root may be high: a nut's crests come no nearer to the
@@ -35,7 +35,7 @@ pub(super) struct Pass {
 
 /// A groove across, from its root up to the skin of the peg, and the V that cuts it.
 pub(super) struct Across<'a> {
-    pub(super) screw: &'a Screw,
+    pub(super) numbers: &'a Numbers,
     /// How far out the peg reaches from the axis.
     pub(super) skin: f64,
     /// The V: its underside alone counts.
@@ -45,13 +45,13 @@ pub(super) struct Across<'a> {
 impl Across<'_> {
     /// Half the groove's width along the bar, so far from the axis.
     pub(super) fn half(&self, out: f64) -> f64 {
-        self.screw.wide_at(2.0 * out) / 2.0
+        self.numbers.wide_at(2.0 * out) / 2.0
     }
 
     /// How far to one side along the bar the V cuts, its tip at `low`, what is `out` from the axis.
     fn reach(&self, low: f64, out: f64) -> f64 {
         let ToolProfile { radius, tip_radius, slope, .. } = *self.mill;
-        let on = self.screw.lead() / TAU;
+        let on = self.numbers.lead() / TAU;
         // With the bar turned on by so much, in radians.
         let at = |turned: f64| {
             let (sin, cos) = turned.sin_cos();
@@ -84,7 +84,7 @@ impl Across<'_> {
     /// The lowest the V's tip comes in the groove: its root, or for a tip wider than that where it
     /// rests on both flanks.
     pub(super) fn lowest(&self) -> f64 {
-        let root = self.screw.root() / 2.0;
+        let root = self.numbers.root / 2.0;
         if self.aside(root) >= 0.0 {
             return root;
         }
@@ -105,7 +105,7 @@ impl Across<'_> {
         let mut out = if 2.0 * aside <= ONE {
             vec![Pass { aside: 0.0, low }]
         } else {
-            let stands = ridge.min(NUT_ROOM * self.screw.thread.pitch);
+            let stands = ridge.min(NUT_ROOM * self.numbers.pitch);
             let count = (2.0 * aside / (2.0 * tip_radius + 2.0 * stands / slope) - 1e-9).ceil().max(1.0) as usize;
             let mut at: Vec<f64> = (0..=count).map(|k| aside * (2.0 * k as f64 / count as f64 - 1.0)).collect();
             at.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then(a.total_cmp(b)));
@@ -113,8 +113,8 @@ impl Across<'_> {
         };
         // How much further from a flank the V's own side is for each mm up from its tip, along the
         // bar, and what is so far from it along the bar is so far square to it.
-        let steep = crate::screws::FLANKS.to_radians().tan();
-        let (opens, square) = (1.0 / steep - 1.0 / slope, crate::screws::FLANKS.to_radians().sin());
+        let steep = self.numbers.steep;
+        let (opens, square) = (1.0 / steep - 1.0 / slope, steep.atan().sin());
         if opens <= 1e-9 {
             return out;
         }

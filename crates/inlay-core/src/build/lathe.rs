@@ -149,7 +149,7 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
 pub(super) fn bends<'p>(counted: &Counted, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, name: Option<&str>, free: Option<f64>, left: Vec<Outline>, sweeps: f64) -> Option<String> {
     let project = counted.project;
     let profiles = standing(counted, index, at_hand);
-    let threads = super::bar_thread::above(project, index, at_hand);
+    let threads = super::bar_thread::above(project, index, counted.parts, at_hand);
     let [long, ..] = crate::views::size_of(project);
     // At a held far end the bar is free all the same where a step above cut it through.
     let freed = cut_off_at(counted, index, at_hand);

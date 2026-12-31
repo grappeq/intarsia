@@ -71,7 +71,7 @@ fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], at
     }
     ends.retain(|&(model, end)| !is_parted_off(counted, index, model, end));
     let thread = match task {
-        Task::BarThread(_) => super::super::bar_thread::above(project, index + 1, at_hand).pop().filter(|(at, _)| *at == index),
+        Task::BarThread(_) => super::super::bar_thread::above(project, index + 1, counted.parts, at_hand).pop().filter(|(at, _)| *at == index),
         _ => None,
     };
     // A thread that runs out over an end is cut into the stem there, however it is laid.

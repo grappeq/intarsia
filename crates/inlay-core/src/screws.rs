@@ -28,7 +28,7 @@ const IN: f64 = 25.4;
 /// The angle between the flanks, degrees.
 pub const FLANKS: f64 = 60.0;
 /// tan 60°: how much higher a flank stands for each mm across the groove.
-const STEEP: f64 = 1.732_050_807_568_877_2;
+pub const STEEP: f64 = 1.732_050_807_568_877_2;
 /// The pitch diameter is the outside less so many pitches: 3H / 4.
 const TO_PITCH_DIAMETER: f64 = 0.649_519_052_838_329;
 /// The root is the outside less so many pitches: 17H / 12.

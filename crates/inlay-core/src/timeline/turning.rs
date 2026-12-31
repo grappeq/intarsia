@@ -171,7 +171,7 @@ impl Pass<'_> {
         let (Some(part), Some(now)) = (self.sides.round(groove.model), self.stock.round_stock()) else { return };
         let (part, now) = (part.lines(), now.stock());
         let asked = Rc::make_mut(&mut self.asked);
-        asked.keep_round(groove.model, &asks::lines_asked(&groove, now), part, [before, &now.map().z], self.smallest);
+        asked.keep_round(groove.model, &asks::lines_asked(&groove, part, now), part, [before, &now.map().z], self.smallest);
 
         // The part as the bar would show it, with what was asked and without: where the two are
         // one nothing is asked, whatever the part's own map says there.
@@ -205,7 +205,7 @@ impl Pass<'_> {
         let Some(after) = self.stock.round_stock() else { return };
         // What the step itself asked, and no other.
         let groove = crate::build::groove_asked(self.project, index, self.parts);
-        let asked = groove.map(|groove| (groove.model, asks::lines_asked(&groove, after.stock())));
+        let asked = groove.and_then(|groove| Some((groove.model, asks::lines_asked(&groove, self.sides.round(groove.model)?.lines(), after.stock()))));
         for (model, name, _) in self.checked {
             let Some(part) = self.sides.round(*model) else {
                 went.warnings.push(not_checked(name));

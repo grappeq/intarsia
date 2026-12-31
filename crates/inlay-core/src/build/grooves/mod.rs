@@ -107,25 +107,51 @@ fn place_of(project: &Project, placed: &PlacedModel, model: &Model, found: &Foun
     places.find(|place| held_by(project, placed, model, found, *place) == Some(at))
 }
 
+/// The grooves of a part, `whole` about the axis, for points that pick them.
+pub(super) struct ToPick<'a> {
+    project: &'a Project,
+    placed: &'a PlacedModel,
+    model: &'a Model,
+    pub(super) found: Found,
+    about: (Tip, Outline),
+    /// From where to where along the bar the part is.
+    ends: [f64; 2],
+}
+
+impl<'a> ToPick<'a> {
+    pub(super) fn of(project: &'a Project, placed: &'a PlacedModel, model: &'a Model, whole: &[Triangle]) -> Result<ToPick<'a>, Vec<String>> {
+        let (found, ends) = found_in(placed, whole)?;
+        Ok(ToPick { project, placed, model, found, about: (Tip::new(whole), Outline::of(whole)), ends })
+    }
+
+    /// Which of them a point of the part's file picks: none where it has moved since. The page's
+    /// rule too (`grooveOfPick`), so that what it says is picked is what is cut.
+    pub(super) fn by(&self, point: P3) -> Option<usize> {
+        let ToPick { project, placed, model, found, about, .. } = self;
+        let at = held_by(project, placed, model, found, point)?;
+        let place = place_of(project, placed, model, found, at, about)?;
+        (norm([0, 1, 2].map(|k| place[k] - point[k])) <= found.grooves[at].width / 2.0).then_some(at)
+    }
+
+    /// Where along the bar a point of the part's file lies.
+    pub(super) fn along(&self, point: P3) -> Option<f64> {
+        from_the_file(self.project, self.placed, self.model, point).map(|p| p[0])
+    }
+}
+
 /// The picked grooves of a part, or every reason they are not cut: `whole` is all of it, about the axis.
 fn picked(project: &Project, task: &Grooves, placed: &PlacedModel, model: &Model, whole: &[Triangle]) -> Result<Vec<Groove>, Vec<String>> {
-    let (found, ends) = found_in(placed, whole)?;
-    let about = (Tip::new(whole), Outline::of(whole));
-    // The page's rule too (`grooveOfPick`), so that what it says is picked is what is cut.
-    let by = |point: P3| {
-        let at = held_by(project, placed, model, &found, point)?;
-        let place = place_of(project, placed, model, &found, at, &about)?;
-        (norm([0, 1, 2].map(|k| place[k] - point[k])) <= found.grooves[at].width / 2.0).then_some(at)
-    };
+    let all = ToPick::of(project, placed, model, whole)?;
     let mut held: Vec<usize> = Vec::new();
     for point in &task.picked {
-        match by(*point) {
+        match all.by(*point) {
             Some(at) if held.contains(&at) => {}
             Some(at) => held.push(at),
             None => return Err(vec![format!("A picked groove of \"{}\" is not where it was when it was picked: pick the grooves again.", placed.name)]),
         }
     }
     held.sort_unstable();
+    let ToPick { found, ends, .. } = all;
     let grooves: Vec<Groove> = held.iter().map(|at| found.grooves[*at].clone()).collect();
     if grooves.iter().any(|groove| !groove.is_like(&grooves[0])) {
         return Err(vec!["The picked grooves are not alike in length, width and depth: cut each kind in a step of its own.".to_string()]);

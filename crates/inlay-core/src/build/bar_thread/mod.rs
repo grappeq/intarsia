@@ -1,7 +1,9 @@
-//! A step that cuts an outside thread by its numbers on a round peg of a part, while the bar turns
-//! ([`BarThread`]): what refuses it, and its file. "The cut" of `docs/design/bar-thread-plan.md`.
+//! A step that cuts an outside thread on a part, while the bar turns ([`BarThread`]): by its numbers on
+//! a round peg, or as it is drawn on the part. What refuses it, and its file. "The cut" of
+//! `docs/design/bar-thread-plan.md`.
 //!
-//! - **The numbers** are [`crate::screws`]'. Where the V's passes lie across the groove for them is
+//! - **The numbers** ([`numbers`]) are [`crate::screws`]', or read from the picked thread ([`drawn`]):
+//!   from there on both are one. Where the V's passes lie across the groove for them is
 //!   [`across`]'s, and from where to where along the bar they go [`along`]'s.
 //! - **Each pass** goes along one groove after the other, depth by depth from what stands of the
 //!   bar, as the grooves of a part are cut ([`super::grooves::passes`], [`super::grooves::bar`]).
@@ -11,6 +13,8 @@
 
 mod across;
 mod along;
+mod drawn;
+mod numbers;
 mod said;
 mod stands;
 mod task;
@@ -26,16 +30,17 @@ use super::lathe::{bends, gaps_said, hundredth, others_within, out_of_the_bar, s
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{up, OnTheAxis, SAME_PLACE};
 use super::{num, Built, Means, Setup};
-use crate::lathe::faces::Cutter;
+use crate::lathe::faces::{Cutter, Tip};
 use crate::lathe::{beside_the_axis, least_round};
 use crate::parts::Parts;
-use crate::project::{Hand, PlacedModel, Project};
+use crate::project::{PlacedModel, Project};
 use crate::sim::ToolProfile;
 use crate::surface::gaps;
 use crate::toolpath::ProgramTool;
 use crate::tools::{Tool, ToolKind};
 use across::{Across, Pass};
-use along::{Along, Turns, OVER};
+use along::{Along, Turns, DOWN, OVER};
+use numbers::Numbers;
 use said::{down, WHAT};
 
 /// A peg is of one thickness where that differs by no more, mm across.
@@ -55,7 +60,7 @@ const SLOW: f64 = 0.99;
 /// the part begins and ends, where that is known.
 pub(super) fn refusals(project: &Project, task: &BarThread, ends: Option<[f64; 2]>) -> Vec<String> {
     let mut errors = said::checked(project, task).err().unwrap_or_default();
-    if let (Some(ends), Some(_), Some(_)) = (ends, task.from, task.to) {
+    if let (Some(ends), Some(_), Some(_), None) = (ends, task.from, task.to, task.drawn) {
         errors.extend(stretch_of(task.from, task.to, ends).err());
     }
     errors
@@ -78,6 +83,28 @@ fn peg(placed: &PlacedModel, part: &OnTheAxis, [from, to]: [f64; 2]) -> Result<f
     Err(errors)
 }
 
+/// What a step asks for on its part, for the moves and for what is asked of them alike.
+struct Asked {
+    numbers: Numbers,
+    /// From where to where along the bar the peg goes, or the crests of a drawn thread.
+    stretch: [f64; 2],
+    /// How far out that reaches from the axis.
+    skin: f64,
+}
+
+impl Asked {
+    fn of(project: &Project, task: &BarThread, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Asked, Vec<String>> {
+        let Some(point) = task.drawn else {
+            let stretch = stretch_of(task.from, task.to, part.ends).map_err(|why| vec![why])?;
+            return Ok(Asked { numbers: Numbers::typed(task, part.ends[0]), stretch, skin: peg(placed, part, stretch)? / 2.0 });
+        };
+        let model = parts.of(placed).ok_or_else(|| vec![parts.why_not(placed)])?;
+        let thread = drawn::picked(project, placed, model, &OnTheAxis::about(project, &model.as_given()), point)?;
+        let (stretch, skin) = drawn::crests(&part.outline, &thread);
+        Ok(Asked { numbers: Numbers::drawn(&thread, task.thinner), stretch, skin })
+    }
+}
+
 /// Builds the step of the part `placed`, at hand as `part`, or every reason it is not cut. `parts`
 /// holds those of the steps above it, and `not_run` which of them the list found not to count as cut.
 pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
@@ -91,17 +118,16 @@ pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &
     if let Some((from, to)) = gaps(&whole) {
         return Err(vec![gaps_said(&placed.name, part.ends[0], [from, to])]);
     }
-    let stretch = stretch_of(task.from, task.to, part.ends).map_err(|why| vec![why])?;
     let turned = Turned::of(project, index)?;
-    let thick = peg(placed, part, stretch)?;
-    if let Some(out) = out_of_the_bar(project, placed, &part.triangles, stretch) {
+    let asked = Asked::of(project, task, placed, part, parts)?;
+    if let Some(out) = out_of_the_bar(project, placed, &part.triangles, asked.stretch) {
         return Err(vec![out]);
     }
     let bar = Bar::before(project, index, placed.id, part, parts, true).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
-    let mut made = Job { project, index, task, placed, part, tool, cutter: &Cutter::of(tool), stretch, thick }.made(&turned, bar)?;
+    let mut made = Job { project, index, task, placed, part, tool, cutter: &Cutter::of(tool), tip: task.drawn.map(|_| Tip::new(&whole)).as_ref(), asked: &asked }.made(&turned, bar)?;
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
-    let left = GrooveAsked::of(project, task, part).map(|groove| groove.leaves());
+    let left = GrooveAsked::of(project, task, part, parts).map(|groove| groove.leaves());
     made.warnings.extend(bends(&Counted { project, parts, not_cut: not_run }, index, &at_hand, None, None, left.into_iter().collect(), turned.sweeps()));
     turned.built(made)
 }
@@ -114,38 +140,38 @@ struct Job<'a> {
     part: &'a OnTheAxis,
     tool: &'a Tool,
     cutter: &'a Cutter,
-    /// From where to where along the bar the thread is asked for.
-    stretch: [f64; 2],
-    /// How thick the peg is, across.
-    thick: f64,
+    /// All of the part, where the thread is drawn on it.
+    tip: Option<&'a Tip>,
+    asked: &'a Asked,
 }
 
 impl Job<'_> {
     fn made(&self, turned: &Turned, mut bar: Bar) -> Result<Made, Vec<String>> {
-        let Job { project, index, task, part, tool, cutter, stretch, thick, .. } = *self;
-        let (screw, skin) = (task.screw(), thick / 2.0);
-        if let Some(why) = said::peg_refused(&screw, thick) {
+        let Job { project, index, task, part, tool, cutter, .. } = *self;
+        let Asked { numbers, stretch, skin } = self.asked;
+        let (stretch, skin, thick) = (*stretch, *skin, 2.0 * skin);
+        if let Some(why) = said::tip_too_wide(tool, numbers.pitch).or_else(|| said::peg_refused(numbers, thick)) {
             return Err(vec![why]);
         }
-        let across = Across { screw: &screw, skin, mill: &cutter.profile };
+        let across = Across { numbers, skin, mill: &cutter.profile };
         let low = across.lowest();
         if thick <= 2.0 * low {
-            return Err(vec![said::tip_refused(&screw, tool, thick)]);
+            return Err(vec![said::tip_refused(numbers, tool, thick)]);
         }
         self.fits(&across, low)?;
-        let along = Along::of(&part.outline, cutter, stretch, [low, skin], task.pitch, across.half(skin));
+        let along = Along::of(&part.outline, cutter, stretch, [low, skin], numbers.pitch, across.half(skin));
+        let along = if let Some(tip) = self.tip { along.drawn_on(tip, numbers.nearer) } else { along };
         self.turned_down(&bar, &along)?;
 
-        let hand = if task.hand == Hand::Right { 1.0 } else { -1.0 };
-        let lead = screw.lead();
-        let turns = |start: u32| Turns { lead, hand, at: part.ends[0] - hand * lead * f64::from(start) / f64::from(task.starts) };
         let low_end = part.ends[0];
         let [from, to] = stretch.map(|x| hundredth(x - low_end));
-        let whole = along.whole(&along.way(Pass { aside: 0.0, low }, &turns(0)), low);
-        let Some(whole) = whole else {
-            return Err(vec![format!("The thread would be whole nowhere from {from} to {to} mm: what stands beside it keeps \"{}\" up. Take a longer stretch, or draw a groove beside it.", tool.name)]);
+        let middles: Vec<Vec<Place>> = (0..numbers.starts).map(|start| along.way(Pass { aside: 0.0, low }, &Turns::of(numbers, start))).collect();
+        let Some(whole) = middles.iter().map(|way| along.whole(way, low)).reduce(|all, one| all.zip(one).map(|([a, b], [c, d])| [a.max(c), b.min(d)])).flatten().filter(|[a, b]| b > a) else {
+            let (keeps, mend) = if task.drawn.is_some() { ("the part", "Draw it longer") } else { ("what stands beside it", "Take a longer stretch") };
+            return Err(vec![format!("The thread would be whole nowhere from {from} to {to} mm: {keeps} keeps \"{}\" up. {mend}, or draw a groove beside it.", tool.name)]);
         };
-        let ways: Vec<Vec<Place>> = (0..task.starts).flat_map(|start| across.passes(task.ridge).into_iter().map(move |pass| (start, pass))).map(|(start, pass)| along.way(pass, &turns(start))).filter(|way| way.len() > 1).collect();
+        let passes: Vec<Pass> = across.passes(task.ridge).into_iter().map(|pass| along.out_of_the_corner(pass, &across, &Turns::of(numbers, 0))).collect();
+        let ways: Vec<Vec<Place>> = (0..numbers.starts).flat_map(|start| passes.iter().map(move |pass| (start, *pass))).map(|(start, pass)| along.way(pass, &Turns::of(numbers, start))).filter(|way| way.len() > 1).collect();
         self.room(&ways)?;
 
         let step = &project.steps[index];
@@ -173,9 +199,15 @@ impl Job<'_> {
             return Err(vec!["There is nothing to cut: the bar is no thicker than the thread's root.".to_string()]);
         }
 
-        warnings.extend(said::of_the_peg(&screw, thick));
-        warnings.extend(said::of_the_root(&screw, tool, low));
-        for [from, to] in [[stretch[0], whole[0]], [whole[1], stretch[1]]].into_iter().filter(|[from, to]| to - from > SHORT) {
+        warnings.extend(numbers.screw.as_ref().and_then(|screw| said::of_the_peg(screw, thick)));
+        warnings.extend(said::of_the_root(numbers, tool, low));
+        let ends = [[stretch[0], whole[0]], [whole[1], stretch[1]]];
+        if task.drawn.is_some() {
+            for ([from, to], by) in shallower(&middles, ends, low, [numbers.lead(), along.half]) {
+                warnings.push(format!("The thread is not whole from {} to {} mm: the part keeps \"{}\" up there, by up to {} mm.", hundredth(from - low_end), hundredth(to - low_end), tool.name, hundredth(by)));
+            }
+        }
+        for [from, to] in ends.into_iter().filter(|[from, to]| task.drawn.is_none() && to - from > SHORT) {
             warnings.push(format!("The thread is not whole from {} to {} mm: what stands beside it keeps \"{}\" up there.", hundredth(from - low_end), hundredth(to - low_end), tool.name));
         }
         let (moves, slowest) = path.finish();
@@ -189,10 +221,11 @@ impl Job<'_> {
         let (tool, wide) = (self.tool, 2.0 * across.half(across.skin));
         let mut errors = Vec::new();
         if tool.diameter < wide {
-            errors.push(format!("\"{}\" is {} mm wide, and the thread's groove is {} at the peg's skin: take a V as wide as that or wider.", tool.name, num(tool.diameter), up(wide)));
+            let at = if self.tip.is_some() { "its crest" } else { "the peg's skin" };
+            errors.push(format!("\"{}\" is {} mm wide, and the thread's groove is {} at {at}: take a V as wide as that or wider.", tool.name, num(tool.diameter), up(wide)));
         }
         if let Some(shank) = self.cutter.shank.filter(|shank| shank.from < across.skin - low) {
-            errors.push(format!("The shank of \"{}\" is {} mm wide from {} mm over its tip on, and the thread is {} mm deep: it would run into the peg.", tool.name, num(shank.diameter), num(shank.from), up(across.skin - low)));
+            errors.push(format!("The shank of \"{}\" is {} mm wide from {} mm over its tip on, and the thread is {} mm deep: it would run into the {}.", tool.name, num(shank.diameter), num(shank.from), up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" }));
         }
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
@@ -200,7 +233,8 @@ impl Job<'_> {
     /// Whether the bar stands no thicker than the peg where the thread is to be, and where it goes
     /// on past an end of the part.
     fn turned_down(&self, bar: &Bar, along: &Along) -> Result<(), Vec<String>> {
-        let Job { part, stretch: [from, to], thick, .. } = *self;
+        let part = self.part;
+        let ([from, to], thick) = (self.asked.stretch, 2.0 * self.asked.skin);
         let free = |k: usize| along.on[k].filter(|x| (x - part.ends[k]).abs() < SAME_PLACE);
         let [a, b] = [free(0).map_or(from + 2.0 * SAME_PLACE, |x| x - OVER), free(1).map_or(to - 2.0 * SAME_PLACE, |x| x + OVER)];
         let hair = ToolProfile::flat(0.01);
@@ -211,7 +245,8 @@ impl Job<'_> {
         if stands <= thick + THICKER {
             return Ok(());
         }
-        Err(vec![format!("The bar still stands {} mm thick where the thread is to be, and the peg is {}: turn it down to the peg by a lathe profile above this step.", up(stands), down(thick))])
+        let (is, to) = if self.tip.is_some() { ("the drawn thread", "that") } else { ("the peg", "the peg") };
+        Err(vec![format!("The bar still stands {} mm thick where the thread is to be, and {is} is {}: turn it down to {to} by a lathe profile above this step.", up(stands), down(thick))])
     }
 
     /// Whether the cutter may go everywhere it is to: a thread cut short is no thread.
@@ -231,4 +266,25 @@ impl Job<'_> {
         }
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
+}
+
+/// From where to where along the bar a drawn thread stays higher than `low`, and by how much at the
+/// most: at its `ends`, as far as those are not whole, and wherever between them the V is held up on the
+/// middle of a groove. Places nearer to one another than a `lead` are one. Where the V is down all
+/// through one, it is held up `half` the groove's width past it, and that counts.
+fn shallower(middles: &[Vec<Place>], ends: [[f64; 2]; 2], low: f64, [lead, half]: [f64; 2]) -> Vec<([f64; 2], f64)> {
+    let up = |[from, to]: [f64; 2]| middles.iter().flatten().filter(move |place| place.low > low + DOWN && (from..=to).contains(&place.x));
+    let whole = [ends[0][1], ends[1][0]];
+    let mut all: Vec<[f64; 2]> = ends.into_iter().filter(|[from, to]| to - from > SHORT).chain(up(whole).map(|place| [place.x; 2])).collect();
+    all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut out: Vec<[f64; 2]> = Vec::new();
+    for [from, to] in all {
+        match out.last_mut() {
+            Some(last) if from - last[1] < lead => last[1] = last[1].max(to),
+            _ => out.push([from, to]),
+        }
+    }
+    let most = |span: [f64; 2]| up(span).map(|place| place.low - low).fold(0.0, f64::max);
+    let held = |[from, to]: [f64; 2]| if most([from, to]) > 0.0 { most([from, to]) } else { most([from - half, to + half]) };
+    out.into_iter().filter(|[from, to]| to - from > SHORT).map(|span| (span, held(span))).collect()
 }

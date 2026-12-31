@@ -8,8 +8,12 @@ use crate::timeline::tests::maps_of;
 use crate::timeline::{timeline_given, Cache, Timeline};
 
 /// The list of a part turned to a profile, taken through with every map of the part.
-pub(super) fn listed(scene: &Scene, profile: &[[f64; 2]]) -> Timeline {
-    let part = turned(profile, 120);
+fn listed(scene: &Scene, profile: &[[f64; 2]]) -> Timeline {
+    listed_of(scene, turned(profile, 120))
+}
+
+/// The same of any part.
+pub(super) fn listed_of(scene: &Scene, part: Vec<Triangle>) -> Timeline {
     let mut maps = maps_of(&scene.p, &[(1, part.clone())]);
     let placed = &scene.p.design.as_ref().unwrap().models[0];
     crate::between::edge_maps::give(&mut maps, &scene.p, &part, placed);
@@ -18,7 +22,7 @@ pub(super) fn listed(scene: &Scene, profile: &[[f64; 2]]) -> Timeline {
 }
 
 /// How deep the part is cut into, as anything of the list says it.
-fn cuts(t: &Timeline) -> Vec<(String, f64)> {
+pub(super) fn cuts(t: &Timeline) -> Vec<(String, f64)> {
     let mut out = Vec::new();
     let mut add = |what: String, found: Option<f64>| out.extend(found.map(|most| (what, most)));
     for went in &t.steps {

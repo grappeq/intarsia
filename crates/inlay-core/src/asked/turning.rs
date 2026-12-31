@@ -1,5 +1,6 @@
 //! What a step that cuts while the bar turns asks of its part beyond what that has: the groove of
-//! a thread by its numbers, on a peg that the part has plain.
+//! a thread by its numbers, on a peg that the part has plain, or how much thinner than it is drawn
+//! a thread of the part is cut.
 //!
 //! - **It is of the step's numbers** ([`crate::build::groove_asked`]) and never of its moves, so that
 //!   the check finds what the moves cut that was not asked for: deeper than the root, wider than
@@ -19,13 +20,23 @@ use super::Asked;
 use crate::around::Around;
 use crate::build::GrooveAsked;
 
-/// For each line of `like`, in the order of its map, how far down `groove` asks it: a number as the
-/// map's are. NaN where it asks nothing.
-pub(crate) fn lines_asked(groove: &GrooveAsked, like: &Around) -> Vec<f32> {
+/// For each line of `like`, in the order of its map, how far down `groove` asks it of the `part`, whose
+/// lines are in the same order: a number as the map's are. NaN where it asks nothing.
+pub(crate) fn lines_asked(groove: &GrooveAsked, part: &[f32], like: &Around) -> Vec<f32> {
     let map = like.map();
     let places: Vec<f64> = (0..map.nx).map(|column| map.centre(column, 0)[0]).collect();
     let line = |row: usize, x: f64| groove.floor(x, like.direction(row)).map_or(f32::NAN, |out| (out - like.sweeps()) as f32);
-    (0..map.ny).flat_map(|row| places.iter().map(move |x| (row, *x))).map(|(row, x)| line(row, x)).collect()
+    let all = (0..map.ny).flat_map(|row| places.iter().map(move |x| (row, *x))).map(|(row, x)| line(row, x));
+    let under = groove.under() as f32;
+    if under.is_infinite() {
+        return all.collect();
+    }
+    if part.len() != map.z.len() {
+        // Nothing is let off that cannot be held against the part.
+        return vec![f32::NAN; map.z.len()];
+    }
+    // Where the part is shallower than the root nothing deeper than it is asked but what is taken off.
+    all.zip(part).map(|(asked, part)| if asked.is_nan() || part.is_nan() { f32::NAN } else { asked.max(*part - under) }).collect()
 }
 
 /// The lines of a part ([`crate::around::lines_of`]) as low as `asked` where that is lower: what a

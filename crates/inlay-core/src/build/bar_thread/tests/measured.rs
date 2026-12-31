@@ -166,3 +166,27 @@ impl Is {
         out
     }
 }
+
+impl Cut {
+    /// How far a place of this cut is off the nearest one of another at the most, mm: along the bar,
+    /// up, and round the bar `out` from its axis: of its places over a part so `long`
+    /// where the tip is under that, and so in the thread.
+    pub(super) fn off(&self, other: &Cut, out: f64, long: f64) -> f64 {
+        let mut most = 0.0f64;
+        for (k, pieces) in self.kept.iter().enumerate() {
+            let near: Vec<&[At; 2]> = [KEPT - 1, 0, 1].iter().flat_map(|by| &other.kept[(k + by) % KEPT]).collect();
+            for at in pieces.iter().map(|piece| piece[0]).filter(|at| at.low < out && (0.0..=long).contains(&at.x)) {
+                let point = |to: &At| [to.x - at.x, to.low - at.low, ((to.up - at.up) - (to.up - at.up).round()) * TAU * out];
+                let off = near.iter().filter(|piece| (piece[0].x - at.x).abs() < 1.0).map(|[a, b]| {
+                    let (a, b) = (point(a), point(b));
+                    let way = [0, 1, 2].map(|k| b[k] - a[k]);
+                    let square: f64 = way.iter().map(|v| v * v).sum();
+                    let share = if square > 0.0 { (-(0..3).map(|k| a[k] * way[k]).sum::<f64>() / square).clamp(0.0, 1.0) } else { 0.0 };
+                    (0..3).map(|k| (a[k] + way[k] * share).powi(2)).sum::<f64>()
+                });
+                most = most.max(off.fold(f64::INFINITY, f64::min));
+            }
+        }
+        most.sqrt()
+    }
+}

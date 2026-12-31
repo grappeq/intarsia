@@ -17,6 +17,8 @@ pub enum End {
     Relief,
     /// Square in the bar.
     Square,
+    /// At a shoulder that stands a pitch and a half over the thread.
+    Shoulder,
     /// Rising out of the bar over two turns.
     Fades,
 }
@@ -32,12 +34,15 @@ pub struct Screw {
     pub end: End,
     /// Where one of its grooves is at x = 0, in turns from the back up to the top.
     pub turned: f64,
+    /// Whether its root is round, of 0.144 of the pitch, as the standard has it at the most: it
+    /// meets the flanks 0.072 of the pitch over the root.
+    pub round: bool,
 }
 
 impl Screw {
     /// Right-handed, with one start, a groove at the back at x = 0, and flat ends.
     pub fn of(diameter: f64, pitch: f64) -> Screw {
-        Screw { diameter, pitch, starts: 1, hand: Hand::Right, chamfer: false, end: End::Face, turned: 0.0 }
+        Screw { diameter, pitch, starts: 1, hand: Hand::Right, chamfer: false, end: End::Face, turned: 0.0, round: false }
     }
 
     fn lead(&self) -> f64 {
@@ -48,7 +53,7 @@ impl Screw {
         self.diameter - 1.2268 * self.pitch
     }
 
-    fn long(&self) -> f64 {
+    pub fn long(&self) -> f64 {
         12.0 * self.pitch
     }
 
@@ -64,11 +69,13 @@ impl Screw {
         let (skin, root, lead, long) = (diameter / 2.0, self.root() / 2.0, self.lead(), self.long());
         let step = 2.0 * (1.0 - off / skin).acos();
         // The corners of the section, so that the flanks end where they are drawn to.
-        let [low, high] = [pitch / 12.0, pitch * 7.0 / 16.0].map(|half| half / lead * TAU);
+        let [low, high] = [if self.round { pitch / 8.0 } else { pitch / 12.0 }, pitch * 7.0 / 16.0].map(|half| half / lead * TAU);
         let round: Vec<Stretch> = (0..starts).flat_map(|k| {
             let at = TAU * f64::from(k) / f64::from(starts);
-            [[-high, -low], [-low, low], [low, high], [high, TAU / f64::from(starts) - high]].map(|[a, b]| (at + a, at + b, ((b - a) / step).ceil() as usize))
+            let least = |a: f64| if self.round && a == -low { 8.0 } else { 1.0 };
+            [[-high, -low], [-low, low], [low, high], [high, TAU / f64::from(starts) - high]].map(|[a, b]| (at + a, at + b, ((b - a) / step).ceil().max(least(a)) as usize))
         }).collect();
+        let hollow = pitch * 3f64.sqrt() / 12.0;
         let rows = |from: f64, to: f64, by: f64| (from, to, ((to - from) / (lead * step / TAU).min(by)).ceil() as usize);
         // Under the root, and with rows close together where the flanks run out in it.
         let cone = 0.75 * pitch;
@@ -77,20 +84,22 @@ impl Screw {
         match end {
             End::Face => along.push(rows(from, long, f64::MAX)),
             End::Chamfer => along.extend([rows(from, long - cone, f64::MAX), rows(long - cone, long, pitch / 50.0)]),
-            End::Relief | End::Square => along.extend([rows(from, 9.0 * pitch, f64::MAX), rows(9.0 * pitch, long, f64::MAX)]),
+            End::Relief | End::Square | End::Shoulder => along.extend([rows(from, 9.0 * pitch, f64::MAX), rows(9.0 * pitch, long, f64::MAX)]),
             End::Fades => along.extend([rows(from, 8.0 * pitch, f64::MAX), rows(8.0 * pitch, long, pitch / 50.0)]),
         }
         let land = |x: f64| {
             let falls = |far: f64| (cone - far).max(0.0);
             let low = if chamfer { falls(x) } else { 0.0 };
             let high = if end == End::Chamfer { falls(long - x) } else { 0.0 };
-            if end == End::Relief && x > 9.0 * pitch { root - 0.1 * pitch } else { skin - low.max(high) }
+            if end == End::Relief && x > 9.0 * pitch { root - 0.1 * pitch } else if end == End::Shoulder && x > 9.0 * pitch { skin + 1.5 * pitch } else { skin - low.max(high) }
         };
         let rises = |x: f64| if end == End::Fades { (x / pitch - 8.0).max(0.0) * 0.35 * pitch } else { 0.0 };
         bar(&along, &round, |x| self.turn(x), |x, a| {
             let off = from_nearest(starts as usize, a).abs() * lead / TAU;
-            let floor = root + rises(x) + ((off - pitch / 12.0) * 3f64.sqrt()).max(0.0);
-            if end == End::Square && x > 9.0 * pitch { land(x) } else { floor.min(land(x)) }
+            let flat = ((off - pitch / 12.0) * 3f64.sqrt()).max(0.0);
+            let up = if self.round && off < pitch / 8.0 { hollow - (hollow * hollow - off * off).sqrt() } else { flat };
+            let floor = root + rises(x) + up;
+            if matches!(end, End::Square | End::Shoulder) && x > 9.0 * pitch { land(x) } else { floor.min(land(x)) }
         })
     }
 
@@ -137,7 +146,7 @@ fn is_as_drawn(screw: &Screw, off: f64, what: &str) {
     let to = match screw.end {
         End::Face => [12.0, 12.0],
         End::Chamfer => [11.6, 12.0],
-        End::Relief => [9.0, 9.0],
+        End::Relief | End::Shoulder => [9.0, 9.0],
         End::Square => [8.9, 9.05],
         End::Fades => [9.0, 9.8],
     };

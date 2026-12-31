@@ -30,7 +30,7 @@ fn found_both(cut: Step, asked: Option<Step>, change: impl Fn(&mut RoundMove)) -
     let part: Vec<f32> = (0..map.z.len()).map(|i| if (LOW..=LOW + 16.0).contains(&map.centre(i % map.nx, 0)[0]) { map.z[i] } else { f32::NAN }).collect();
     let lines = asked.map_or(Vec::new(), |asked| {
         scene.p.steps[0] = asked;
-        lines_asked(&groove_asked(&scene.p, 0, &scene.parts).unwrap(), &bar)
+        lines_asked(&groove_asked(&scene.p, 0, &scene.parts).unwrap(), &part, &bar)
     });
     [&lines[..], &[]].map(|asked| cut_into(&as_asked(&part, asked), &map.z, &bar, SMALLEST))
 }

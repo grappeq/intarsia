@@ -3,9 +3,10 @@
 use super::super::thread::article;
 use super::super::turning_tasks::up;
 use super::super::{checked_tool, num};
+use super::numbers::Numbers;
 use super::BarThread;
 use crate::project::{Project, Task};
-use crate::screws::{Screw, Thin, Tip, FLANKS, WIDEST_TIP};
+use crate::screws::{Screw, Thin, FLANKS, WIDEST_TIP};
 use crate::tools::{Tool, ToolKind};
 
 /// What the step cuts with.
@@ -23,13 +24,18 @@ pub(super) fn named(screw: &Screw, what: &str) -> String {
     format!("{} {name} {what}", article(&name))
 }
 
+/// "an M6 thread", or that it is the one drawn.
+fn the_thread(numbers: &Numbers) -> String {
+    numbers.screw.as_ref().map_or("the drawn thread".to_string(), |screw| named(screw, "thread"))
+}
+
 /// How wide the flat at a V's tip is, mm.
 pub(super) fn tip_of(tool: &Tool) -> f64 {
     tool.tip_diameter.unwrap_or(0.0)
 }
 
 /// What refuses the step's cutter, and the V where it is one.
-fn cutter<'a>(project: &'a Project, task: &BarThread, screw: &Screw, errors: &mut Vec<String>) -> Option<&'a Tool> {
+fn cutter<'a>(project: &'a Project, task: &BarThread, errors: &mut Vec<String>) -> Option<&'a Tool> {
     let id = task.tool_id.as_deref();
     let why = project.tools.iter().find(|tool| Some(tool.id.as_str()) == id).and_then(|tool| {
         let [kind, why] = match tool.kind {
@@ -50,16 +56,24 @@ fn cutter<'a>(project: &'a Project, task: &BarThread, screw: &Screw, errors: &mu
     if angle > FLANKS + 1e-9 {
         errors.push(format!("\"{}\" is a V of {}°, and the flanks of a thread stand at 60°: it would cut them away. On the bar a thread takes {WHAT}.", tool.name, num(angle)));
     }
-    if let Tip::TooWide { finest } = screw.tip(tip_of(tool)) {
-        errors.push(format!("The tip of \"{}\" is {} mm wide, and a thread with a pitch of {} mm takes one of {} mm at the most: the finest pitch it cuts is {} mm.", tool.name, num(tip_of(tool)), num(task.pitch), down(WIDEST_TIP * task.pitch), up(finest)));
-    }
+    errors.extend(tip_too_wide(tool, task.pitch).filter(|_| task.drawn.is_none()));
     Some(tool)
 }
 
-/// What refuses the step by its settings alone, and its cutter where nothing does.
+/// What refuses a tip so wide that a nut would not go on a thread of a pitch.
+pub(super) fn tip_too_wide(tool: &Tool, pitch: f64) -> Option<String> {
+    let tip = tip_of(tool);
+    (tip > WIDEST_TIP * pitch + 1e-9).then(|| format!("The tip of \"{}\" is {} mm wide, and a thread with a pitch of {} mm takes one of {} mm at the most: the finest pitch it cuts is {} mm.", tool.name, num(tip), num(pitch), down(WIDEST_TIP * pitch), up(tip / WIDEST_TIP)))
+}
+
+/// What refuses the step by its settings alone, and its cutter where nothing does. Of a drawn thread
+/// that is the cutter: its numbers are not known without the part.
 pub(super) fn checked<'a>(project: &'a Project, task: &BarThread) -> Result<&'a Tool, Vec<String>> {
     let (mut errors, screw) = (Vec::new(), task.screw());
-    let tool = cutter(project, task, &screw, &mut errors);
+    let tool = cutter(project, task, &mut errors);
+    if task.drawn.is_some() {
+        return tool.filter(|_| errors.is_empty()).ok_or(errors);
+    }
     if task.from.is_none() || task.to.is_none() {
         errors.push(NO_PEG.to_string());
     }
@@ -70,7 +84,8 @@ pub(super) fn checked<'a>(project: &'a Project, task: &BarThread) -> Result<&'a 
 }
 
 /// What refuses a peg so thick across, by the thread's numbers.
-pub(super) fn peg_refused(screw: &Screw, peg: f64) -> Option<String> {
+pub(super) fn peg_refused(numbers: &Numbers, peg: f64) -> Option<String> {
+    let Some(screw) = &numbers.screw else { return drawn_refused(numbers, peg) };
     let thread = named(screw, "thread");
     if peg <= screw.root() {
         return Some(format!("The peg is {} mm thick, and the root of {thread} is {}: there is nothing to cut.", down(peg), up(screw.root())));
@@ -78,8 +93,25 @@ pub(super) fn peg_refused(screw: &Screw, peg: f64) -> Option<String> {
     (peg >= screw.no_crest_from()).then(|| format!("The peg is {} mm thick: {thread} leaves no crest between two turns from {} mm on. It takes a peg of {} mm at the most.", up(peg), down(screw.no_crest_from()), down(screw.largest())))
 }
 
+/// What refuses a drawn thread so thick across at its crest for how much thinner it is to be cut.
+fn drawn_refused(numbers: &Numbers, crest: f64) -> Option<String> {
+    let (root, thinner) = (numbers.root, 2.0 * numbers.nearer);
+    if root <= 0.0 {
+        return Some(format!("Cut that thin, the drawn thread leaves nothing of the part: its root would be {} mm thick.", down(root)));
+    }
+    if crest <= root {
+        return Some(format!("The drawn thread is {} mm thick, and its root would be {}: there is nothing to cut.", down(crest), up(root)));
+    }
+    // One drawn with a sharp crest has none to lose, and is cut as it is drawn.
+    let most = numbers.across_where(numbers.pitch) + thinner - crest;
+    (thinner > 0.0 && thinner >= most).then(|| format!("Cut that thin, the drawn thread leaves no crest between two turns. It may be cut {} mm thinner at the most.", down(most.max(0.0))))
+}
+
 /// What refuses a tip that is too wide for the groove as shallow as it is in a peg so thick across.
-pub(super) fn tip_refused(screw: &Screw, tool: &Tool, peg: f64) -> String {
+pub(super) fn tip_refused(numbers: &Numbers, tool: &Tool, peg: f64) -> String {
+    let Some(screw) = &numbers.screw else {
+        return format!("The groove of the drawn thread is {} mm wide at its crest: the tip of \"{}\", {} mm wide, does not go into it. Take a V with a narrower tip.", up(numbers.wide_at(peg)), tool.name, num(tip_of(tool)));
+    };
     format!("The peg is {} mm thick, and the groove of {} is {} mm wide at its skin: the tip of \"{}\", {} mm wide, does not go into it. Take a V with a narrower tip.", down(peg), named(screw, "thread"), up(screw.wide_at(peg)), tool.name, num(tip_of(tool)))
 }
 
@@ -99,8 +131,8 @@ pub(super) fn of_the_peg(screw: &Screw, peg: f64) -> Option<String> {
 }
 
 /// What is said of a root that stays higher than the thread's own: so far from the axis.
-pub(super) fn of_the_root(screw: &Screw, tool: &Tool, root: f64) -> Option<String> {
-    let by = root - screw.root() / 2.0;
+pub(super) fn of_the_root(numbers: &Numbers, tool: &Tool, root: f64) -> Option<String> {
+    let by = root - numbers.root / 2.0;
     // Under a hundredth it is what a cut along a steep thread is wider than the V.
-    (by >= 0.01).then(|| format!("The root stays {} mm high: the tip of \"{}\" is {} mm wide, and the root of {} is {}.", up(by), tool.name, num(tip_of(tool)), named(screw, "thread"), down(screw.wide_at_root())))
+    (by >= 0.01).then(|| format!("The root stays {} mm high: the tip of \"{}\" is {} mm wide, and the root of {} is {}.", up(by), tool.name, num(tip_of(tool)), the_thread(numbers), down(numbers.wide_at_root)))
 }

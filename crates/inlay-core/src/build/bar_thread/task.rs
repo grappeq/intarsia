@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::project::{default_thread_diameter, default_thread_pitch, Hand, PlacedModel, ThreadLimits};
 use crate::screws::{Screw, ThreadFit};
 use crate::threads::Thread;
+use crate::toolpath::P3;
 
-/// An outside thread by its numbers on a round peg of a part, cut while the bar turns.
+/// An outside thread cut while the bar turns: by its numbers on a round peg of a part, or as it is
+/// drawn on the part where one is picked ([`BarThread::drawn`]).
 ///
 /// Its size is said as that of the thread in a hole ([`crate::project::Task::Thread`]): the
 /// diameter and the pitch, from a table or typed, a line of a table known by the two.
@@ -15,6 +17,12 @@ use crate::threads::Thread;
 pub struct BarThread {
     /// The placed part's id among the drawing's models.
     pub model: u32,
+    /// The thread drawn on the part that is cut, by a point of the middle of any one of its
+    /// grooves, as [`crate::build::Grooves::picked`] holds one: in the axes of the model's file, the
+    /// part at the size it is placed at. Then the numbers are the drawing's, and `from`, `to`, the
+    /// size, `hand`, `starts` and `fit` are kept and not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<P3>,
     /// Where the thread begins and ends, mm from the part's low end, the one towards the
     /// chuck. None until a peg is picked or the two are typed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +71,7 @@ impl BarThread {
     pub fn new(model: u32) -> BarThread {
         BarThread {
             model,
+            drawn: None,
             from: None,
             to: None,
             diameter: default_thread_diameter(),
@@ -81,6 +90,7 @@ impl BarThread {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let within = |v: f64, [low, high]: [f64; 2]| v.is_finite() && (low..=high).contains(&v);
         let check = |ok: bool, why: &str| if ok { Ok(()) } else { Err(why.to_string()) };
+        check(self.drawn.iter().flatten().all(|v| v.is_finite()), "the place of a picked thread must be three numbers")?;
         let places = [self.from, self.to].into_iter().flatten();
         check(places.into_iter().all(|at| within(at, [0.0, PlacedModel::MOST_LENGTH])), "where a thread on the bar begins and ends must be from 0 to 100000 mm from the part's low end")?;
         check(within(self.diameter, ThreadLimits::DIAMETER), "a thread's diameter must be from 1 to 30 mm")?;
@@ -90,7 +100,7 @@ impl BarThread {
         check(within(self.ridge, [0.005, 0.5]), "the ridge left between passes along a thread must be from 0.005 to 0.5 mm")
     }
 
-    /// The numbers it is cut by.
+    /// The numbers it is cut by where no drawn thread is picked.
     pub(super) fn screw(&self) -> Screw {
         Screw { thread: Thread::new(self.diameter, self.pitch), starts: self.starts, fit: self.fit, thinner: self.thinner }
     }

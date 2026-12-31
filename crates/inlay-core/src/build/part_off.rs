@@ -153,7 +153,7 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
 fn threaded_thinner<'p>(counted: &Counted, index: usize, task: &PartOff, part: &OnTheAxis, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<String> {
     // Just past the end: one that ends there takes nothing of the neck.
     let past = parting::face(part.ends, task.end) + if task.end == End::Chuck { -2.0 * SAME_PLACE } else { 2.0 * SAME_PLACE };
-    let there = super::bar_thread::above(counted.project, index, at_hand).into_iter().map(|(at, left)| (at, 2.0 * left.at(past)));
+    let there = super::bar_thread::above(counted.project, index, counted.parts, at_hand).into_iter().map(|(at, left)| (at, 2.0 * left.at(past)));
     let thinner = there.filter(|(at, thick)| *thick > 0.0 && task.neck > thick + SAME_PLACE && counted.is_cut(*at));
     let (at, thick) = thinner.reduce(|least, one| if one.1 < least.1 { one } else { least })?;
     // To a hundredth, down: as thick can be left.

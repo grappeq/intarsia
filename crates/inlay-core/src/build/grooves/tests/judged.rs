@@ -200,6 +200,12 @@ pub(super) fn stands(scene: &Scene, file: &Built, along: f64, angle: f64) -> f64
     stock.distance(along, angle).unwrap()
 }
 
+/// How far a file goes into a part alone.
+pub(in super::super) fn goes_into(scene: &Scene, file: &Built, part: &[Triangle]) -> f64 {
+    let cuts: Vec<RoundMove> = moves_of(&scene.p, file, module_of(&scene.p).a_sign).into_iter().filter(|m| !m.rapid).collect();
+    into(&cuts, &file.program.tools.iter().map(|t| (t.number, ToolProfile::of(&t.tool))).collect(), part)
+}
+
 /// Judges a file of the bar as it was put in, or as the file `before` it left it.
 pub(in super::super) fn judged(scene: &Scene, file: &Built, part: &[Triangle], before: Option<&Built>) -> Judged {
     let read = |file: &Built| -> (Vec<RoundMove>, Mills) {
