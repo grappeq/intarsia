@@ -752,8 +752,8 @@ part takes more than an hour and a quarter**, and nearly all of it is the axis's
 - **It is the last cut of its part.** A step below it that cuts the same part is refused. The far
   end's neck is cut by the profile, before it: the chuck drives the bar through the low end.
 - **What the operator does** is among the lines before a run: which necks, how thick, where.
-- **A neck that joins nothing** is refused: where the part has no material at the axis at its low
-  end, as with a bore wider than the neck.
+- **A neck where the part has no material**, as at a hole as wide, is warned of and cut: the bar
+  may still be solid there.
 - **The mill must reach**: its cutting edges as long as the slot is deep. 8a's check says it.
 
 ### A cut to the axis
@@ -845,7 +845,7 @@ for the steps. `project.rs`, `timeline.rs`, `heights.rs` and `commands.ts` take 
 | 8b-2 | **The two steps in the project.** Version 31, both tasks in a file of their own, their checks and refusals, `cuts_while_turning`, the list laid from the axis | A file of 30 reads as it did, one of 31 goes round. Each refusal has a test. Neither step writes a move yet, and says so | `builder-core` |
 | 8b-3 | **The profile, roughed.** Depths, passes, the way round, the speed, the calling back, several mills, both ends | On the test part no cut goes within the allowance of the outline. The turning never passes `turnRate`. The hand's test | `builder-core` |
 | 8b-4 | **The profile, finished.** Cylinders, slopes, corners squared, grooves, what is not reached | The first five of the table of wrong cuts | `builder-core` |
-| 8b-5a | **Parting off.** The low end's own finish, the slot, the neck, right through; a neck that joins nothing and another part in the slot refused | A neck of 2 stands 2 across. With 0 and the far end free it is refused. The profile, flats at a locked angle and the parting off in one list | `builder-core` |
+| 8b-5a | **Parting off.** The low end's own finish, the slot, the neck, right through; another part in the slot refused, a neck where the part has no material warned of | A neck of 2 stands 2 across. With 0 and the far end free it is refused. The profile, flats at a locked angle and the parting off in one list | `builder-core` |
 | 8b-5b | **The checks of a bar cut through.** `to-axis` where it is meant, from the part's own end; cut through and a neck too thin, by the stock; stick-out and `in_the_bar`; the slowest cut without those next to the axis | Each stretch that is not meant is still an error, with the rim over the axis too | `builder-core` |
 | 8b-6 | **What the page is given.** `give_round` in the wasm, the mark, the material left, the firmware line, the round stock as numbers for 3D. The simulation timed, natively and in the page, and made faster if the example takes over 10 s in the page | The part is checked in the page with no step's word that it is not. The times are written here. The gate's test | `builder-core` |
 | 8b-7 | **The steps on the screen**, after the mockup: the panel, the list, the lines before a run, the agent's commands | A user and an agent can add both steps; the page and an agent give out no file, with the lock's line (the lock is since taken out) | `builder` |
@@ -951,8 +951,9 @@ sticks out (`build/lathe/above.rs`).
   is, 0 where it is free, and where along the bar from its end in the chuck. In words it is among
   the lines before a run: "The part hangs on a neck of 2 mm. Stop the spindle, then saw it." In a
   joined file the name of its step stands before it.
-- **A neck that joins nothing** is asked just inside the part, where the neck meets it: refused where
-  under a hundredth of its section is the part's. Under nine tenths it is built, and says over how
+- **What a neck joins** is asked just inside the part, where the neck meets it. It is built always. Where
+  under a hundredth of its section is the part's it says that it holds only while the bar
+  is solid there. Under nine tenths it says over how
   many mm² it joins: a bore a little narrower than the neck, or an end thinner than it.
 - **What its neck covers of the part** is said as a profile's is, over 1 mm along the part.
 - **On a free bar** a slot with bar still past the part is said by the rule of a bar that sticks out:

@@ -143,7 +143,8 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
         let joins = parting::joined_share(part, task.end, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
         if joins < NONE {
-            errors.push(format!("The neck joins nothing: \"{}\" has no material within {} mm across at its {end} end.", placed.name, num(task.neck)));
+            // Of the part as drawn, with a hole there or beside the axis: the bar may still be solid.
+            said.push(format!("\"{}\" has no material within {} mm across at its {end} end: the neck holds the part only while the bar is solid there.", placed.name, num(task.neck)));
         } else if joins < JOINS {
             said.push(format!("The neck joins \"{}\" over {} of its {} mm² only.", placed.name, hundredth(all * joins), hundredth(all)));
         }

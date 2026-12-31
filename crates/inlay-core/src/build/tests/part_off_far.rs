@@ -557,7 +557,15 @@ fn what_else_refuses_it_names_the_far_end() {
         }
         about_the_axis(&cup, 13.0)
     };
-    assert_eq!(scene_of(&cup, Far::Tailstock, far_off("x", 1, 2.0)).why("x"), ["The neck joins nothing: \"part1.step\" has no material within 2 mm across at its far end."]);
+    // Cut all the same: the bar may still be solid there.
+    let scene = scene_of(&cup, Far::Tailstock, far_off("x", 1, 2.0));
+    let file = whole(&scene, "x");
+    assert_eq!(file.warnings, ["\"part1.step\" has no material within 2 mm across at its far end: the neck holds the part only while the bar is solid there."]);
+    let (stock, problems) = cut_as_built(&scene, &file, CELL);
+    assert_eq!(problems, []);
+    let [most, least] = stands(&stock, HIGH, HIGH + 0.7 * 2.0 * R);
+    assert!(least >= 1.0 - UNDER && most <= 1.0 + OVER, "{most} {least}");
+    assert_eq!(stands(&stock, 0.0, HIGH), [7.0; 2]);
     assert_eq!(scene_of(&cup, Far::Tailstock, far_off("x", 1, 0.0)).why("x"), NOTHING);
     assert_eq!(scene_of(&cup, Far::Tailstock, near_off("x", 1, 2.0)).why("x"), NOTHING);
 }
