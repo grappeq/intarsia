@@ -139,18 +139,27 @@ pub(super) fn built(project: &Project, index: usize, task: &Lathe, placed: &Plac
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
     let counted = Counted { project, parts, not_cut: not_run };
-    let profiles = standing(&counted, index, &at_hand);
-    let [long, ..] = crate::views::size_of(project);
-    let name = free.map(|_| placed.name.as_str());
-    // At a held far end the bar is free all the same where a step above cut it through.
-    let freed = cut_off_at(&counted, index, &at_hand);
-    let ends = freed.map_or(long, |(end, _)| long.min(end));
-    of_it.warnings.extend(sticks_out_past(&profiles, &counted, ends.min(free.unwrap_or(f64::INFINITY)), |cut, ends| {
-        let mut lefts = above::left_by(project, cut, &at_hand, turned.sweeps());
-        lefts.push(left.clone());
-        sticks_out(project, name, &lefts, ends, freed.map(|(_, by)| by))
-    }));
+    of_it.warnings.extend(bends(&counted, index, &at_hand, free.map(|_| placed.name.as_str()), free, vec![left], turned.sweeps()));
     turned.built(of_it)
+}
+
+/// How far the bar sticks out past where it is thin, once step `index` left of it what `left` says
+/// besides the profiles and the threads above it: see [`sticks_out`]. The step turns away all past
+/// `free`, where the part `name` ends. The bar sweeps `sweeps` from its axis.
+pub(super) fn bends<'p>(counted: &Counted, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>, name: Option<&str>, free: Option<f64>, left: Vec<Outline>, sweeps: f64) -> Option<String> {
+    let project = counted.project;
+    let profiles = standing(counted, index, at_hand);
+    let threads = super::bar_thread::above(project, index, at_hand);
+    let [long, ..] = crate::views::size_of(project);
+    // At a held far end the bar is free all the same where a step above cut it through.
+    let freed = cut_off_at(counted, index, at_hand);
+    let ends = freed.map_or(long, |(end, _)| long.min(end));
+    sticks_out_past(&profiles, &threads, counted, ends.min(free.unwrap_or(f64::INFINITY)), |cut, threads, ends| {
+        let mut lefts = above::left_by(project, cut, at_hand, sweeps);
+        lefts.extend(threads.iter().map(|(_, left)| left.clone()));
+        lefts.extend(left.iter().cloned());
+        sticks_out(project, name, &lefts, ends, freed.map(|(_, by)| by))
+    })
 }
 
 /// What a profile comes to by itself, before what the steps above it make of it is said:

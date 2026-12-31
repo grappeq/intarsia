@@ -136,6 +136,7 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
             above.retain(|profile| counted.is_cut(profile.at));
             errors.extend(parting::thinner_already(&above, task, part));
         }
+        errors.extend(threaded_thinner(counted, index, task, part, at_hand));
         let joins = parting::joined_share(part, task.end, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
         if joins < NONE {
@@ -145,6 +146,19 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
         }
     }
     if errors.is_empty() { Ok(said) } else { Err(errors) }
+}
+
+/// Why the neck cannot be as thick as asked: a thread above runs on past the part's end there, down
+/// to its root. In words.
+fn threaded_thinner<'p>(counted: &Counted, index: usize, task: &PartOff, part: &OnTheAxis, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<String> {
+    // Just past the end: one that ends there takes nothing of the neck.
+    let past = parting::face(part.ends, task.end) + if task.end == End::Chuck { -2.0 * SAME_PLACE } else { 2.0 * SAME_PLACE };
+    let there = super::bar_thread::above(counted.project, index, at_hand).into_iter().map(|(at, left)| (at, 2.0 * left.at(past)));
+    let thinner = there.filter(|(at, thick)| *thick > 0.0 && task.neck > thick + SAME_PLACE && counted.is_cut(*at));
+    let (at, thick) = thinner.reduce(|least, one| if one.1 < least.1 { one } else { least })?;
+    // To a hundredth, down: as thick can be left.
+    let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
+    Some(format!("A neck of {} mm cannot be left: the thread of \"{}\" above goes {most} mm thick past the part's {} end. Leave a neck of {most} mm or less.", num(task.neck), counted.project.steps[at].name, task.end.said()))
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
@@ -184,7 +198,7 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
         let hangs_to = slot[1].max(part.ends[1]);
         let past = |ends: f64| if ends > hangs_to + SAME_PLACE { sticks_out(project, None, &necked, ends, freed.map(|(_, by)| by)) } else { None };
         let ends = freed.map_or(long, |(end, _)| long.min(end));
-        warnings.extend(sticks_out_past(&standing(&counted, index, &at_hand), &counted, ends, |_, ends| past(ends)));
+        warnings.extend(sticks_out_past(&standing(&counted, index, &at_hand), &[], &counted, ends, |_, _, ends| past(ends)));
     } else if let Some((_, by)) = cut_off(&counted, index, &at_hand).into_iter().filter(|(end, _)| task.end == End::Far && *end > slot[1]).reduce(|least, one| if one.0 < least.0 { one } else { least }) {
         warnings.push(format!("\"{by}\" above cuts the bar through further out: nothing holds the piece between the two once this step cuts it off. Leave a neck."));
     }

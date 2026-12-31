@@ -26,6 +26,8 @@ use crate::heights::{capital, list_of_shapes, plain_cut, shape_cuts, shapes_name
 use crate::project::{FeatureKind, Project, Side, Step, Task};
 use crate::sim::HeightMap;
 
+pub(crate) mod turning;
+
 /// A width in whole thousandths of a mm, as the file keeps a width typed
 /// and the page compares it: two widths are one where these are.
 pub fn thousandths(mm: f64) -> i64 {
@@ -260,15 +262,23 @@ pub fn ring_said(project: &Project, step: &Step) -> Option<String> {
 /// lies when [`crate::turn::shapes::lie_of`] lays it with that face up, its
 /// heights below that face, as the stock of that side has them. Of a slant of
 /// a bar on the 4th axis (`slants`), its cells and its heights as the stock
-/// has them with the bar turned there, the one grid of every side at it.
+/// has them with the bar turned there, the one grid of every side at it. And of
+/// the round stock of a bar (`rounds`), line by line ([`turning`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Asked {
     parts: Vec<(u32, Vec<f32>)>,
     faces: Vec<(u32, crate::turn::Face, Vec<f32>)>,
     slants: Vec<(u32, crate::turn::Slant, Vec<f32>)>,
+    rounds: Vec<(u32, Vec<f32>)>,
 }
 
 impl Asked {
+    /// Of part `model` alone the floors `floors`, as the side they are seen from has
+    /// them: to be taken in ([`Asked::add_seen`], [`Asked::add_seen_at`]).
+    pub(crate) fn seen(model: u32, floors: Vec<f32>) -> Asked {
+        Asked { parts: vec![(model, floors)], ..Asked::default() }
+    }
+
     /// The floors asked of part `model` from the face first up, one a cell;
     /// empty where none is.
     pub fn of(&self, model: u32) -> &[f32] {

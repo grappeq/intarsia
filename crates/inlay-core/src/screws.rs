@@ -199,6 +199,11 @@ impl Screw {
         self.wide_at_root() + (across - self.root()) / STEEP
     }
 
+    /// Where the groove is so wide along the bar, across: [`Screw::wide_at`] the other way round.
+    pub fn across_where(&self, wide: f64) -> f64 {
+        self.root() + (wide - self.wide_at_root()) * STEEP
+    }
+
     /// How thick a peg is, across, that leaves no crest between two turns: the groove is a
     /// pitch wide at its skin. A peg as thick or thicker is not to be cut.
     pub fn no_crest_from(&self) -> f64 {

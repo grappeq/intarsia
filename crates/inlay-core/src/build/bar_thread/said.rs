@@ -69,13 +69,18 @@ pub(super) fn checked<'a>(project: &'a Project, task: &BarThread) -> Result<&'a 
     tool.filter(|_| errors.is_empty()).ok_or(errors)
 }
 
-/// What refuses a peg so thick across, by the thread's numbers and the root that the V comes down to.
-pub(super) fn peg_refused(screw: &Screw, peg: f64, root: f64) -> Option<String> {
+/// What refuses a peg so thick across, by the thread's numbers.
+pub(super) fn peg_refused(screw: &Screw, peg: f64) -> Option<String> {
     let thread = named(screw, "thread");
-    if peg <= root {
-        return Some(format!("The peg is {} mm thick, and the root of {thread} is {}: there is nothing to cut.", down(peg), up(root)));
+    if peg <= screw.root() {
+        return Some(format!("The peg is {} mm thick, and the root of {thread} is {}: there is nothing to cut.", down(peg), up(screw.root())));
     }
     (peg >= screw.no_crest_from()).then(|| format!("The peg is {} mm thick: {thread} leaves no crest between two turns from {} mm on. It takes a peg of {} mm at the most.", up(peg), down(screw.no_crest_from()), down(screw.largest())))
+}
+
+/// What refuses a tip that is too wide for the groove as shallow as it is in a peg so thick across.
+pub(super) fn tip_refused(screw: &Screw, tool: &Tool, peg: f64) -> String {
+    format!("The peg is {} mm thick, and the groove of {} is {} mm wide at its skin: the tip of \"{}\", {} mm wide, does not go into it. Take a V with a narrower tip.", down(peg), named(screw, "thread"), up(screw.wide_at(peg)), tool.name, num(tip_of(tool)))
 }
 
 /// What is said of a peg so thick across that is cut, whatever the fit.

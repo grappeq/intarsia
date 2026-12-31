@@ -48,7 +48,7 @@ fn a_peg_that_is_no_peg_for_the_thread() {
     assert!(refused(6.2, |_| ()).starts_with("The peg is 6.2 mm thick: an M6 thread leaves no crest "));
     assert_eq!(refused(4.6, |_| ()), "The peg is 4.6 mm thick, and the root of an M6 thread is 4.7: there is nothing to cut.");
     // Over the root, but not over what a blunt tip leaves of it.
-    assert!(refused(4.72, |task| task.tool_id = Some("blunt".into())).ends_with(": there is nothing to cut."));
+    assert_eq!(refused(4.72, |task| task.tool_id = Some("blunt".into())), "The peg is 4.72 mm thick, and the groove of an M6 thread is 0.19 mm wide at its skin: the tip of \"blunt\", 0.2 mm wide, does not go into it. Take a V with a narrower tip.");
     assert_eq!(refused(1.0, |task| (task.diameter, task.pitch, task.thinner) = (1.0, 0.49, 0.5)).lines().last().unwrap(), "Cut that thin, an M1×0.49 thread leaves nothing of the peg: its root would be -0.16 mm thick.");
 }
 

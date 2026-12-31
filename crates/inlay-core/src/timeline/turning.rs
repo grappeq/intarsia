@@ -16,6 +16,8 @@
 //!   beside the worst of the others at the end of the list ([`WorstRound`]).
 //! - **What it cut into a part it says in words**, drawn as well as tied to the
 //!   model: its place is on no page of the bar.
+//! - **What it asks of the part beyond what that has**, a thread's groove on a plain peg, is no cut
+//!   into it ([`crate::asked::turning`]): by the step's numbers and not by its moves.
 //! - In a list that is not laid from the axis there is no round stock. A cut
 //!   that turns is given to the flat stock there, which says an internal error.
 //!
@@ -28,8 +30,9 @@ use std::rc::Rc;
 use serde::Serialize;
 
 use super::{Pass, Snapshot, StepRun, Stretch, Timeline, Window, Workpiece};
-use crate::around::{self, BarAngles, CutRound, RoundLeft, RoundMove, Shown, Stroke};
-use crate::axis::{module_of, turns_between, InFile};
+use crate::around::{self, Around, BarAngles, CutRound, RoundLeft, RoundMove, Shown, Stroke};
+use crate::asked::{turning as asks, Asked};
+use crate::axis::{module_of, turns_between, Angle, InFile};
 use crate::build::Built;
 use crate::gcode::{Interpreted, Segment};
 use crate::project::Project;
@@ -150,6 +153,37 @@ impl Pass<'_> {
         Some(self.stock.round_stock()?.stock().map().z.clone())
     }
 
+    /// Takes in what step `index` asks of its part while it turns the bar, once it has cut the
+    /// stock, `before` as [`Pass::before_turning`] gave it: line by line round the bar, and as each
+    /// side of the list sees that. Those sides' maps are of what the check hangs on, so that a list
+    /// that turns to others is checked anew.
+    pub(super) fn ask_round(&mut self, index: usize, before: Option<&[f32]>) {
+        let Some(before) = before.filter(|before| !before.is_empty()) else { return };
+        let Some(groove) = crate::build::groove_asked(self.project, index, self.parts) else { return };
+        let (Some(part), Some(now)) = (self.sides.round(groove.model), self.stock.round_stock()) else { return };
+        let (part, now) = (part.lines(), now.stock());
+        let asked = Rc::make_mut(&mut self.asked);
+        asked.keep_round(groove.model, &asks::lines_asked(&groove, now), part, [before, &now.map().z], self.smallest);
+
+        // The part as the bar would show it, with what was asked and without: where the two are
+        // one nothing is asked, whatever the part's own map says there.
+        let mut angles: Vec<Angle> = [0.0, 180.0].into_iter().filter_map(Angle::of).collect();
+        for angle in crate::turn::lyings(self.project).into_iter().filter_map(|lying| lying.angle()) {
+            if !angles.contains(&angle) {
+                angles.push(angle);
+            }
+        }
+        // Off the part the bar is taken as uncut.
+        let uncut = Around::uncut(crate::views::Shape::of(self.project).expect("a bar on the axis"), crate::views::size_of(self.project)[0], now.map().cell);
+        let lines = |asked: &[f32]| asks::as_asked(part, asked).iter().zip(&uncut.map().z).map(|(part, uncut)| if part.is_nan() { *uncut } else { part.min(*uncut) }).collect();
+        let seen = |asked: &[f32]| self.stock.as_if_turned_to(lines(asked), &angles).unwrap_or_default();
+        let (with, without) = (seen(asked.of_round(groove.model)), seen(&[]));
+        for (with, without) in with.into_iter().zip(without) {
+            let floors = with.map.z.iter().zip(&without.map.z).map(|(with, without)| if with < without { *with } else { f32::NAN }).collect();
+            crate::between::asked::keep(asked, &Asked::seen(groove.model, floors), with.lying, &with.map);
+        }
+    }
+
     /// After a step that turned the bar in its cuts, `before` as
     /// [`Pass::before_turning`] gave it: what it cut into each part checked, and
     /// whether it asks the axis to turn faster than it can.
@@ -161,6 +195,9 @@ impl Pass<'_> {
             return;
         }
         let Some(after) = self.stock.round_stock() else { return };
+        // What the step itself asked, and no other.
+        let groove = crate::build::groove_asked(self.project, index, self.parts);
+        let asked = groove.map(|groove| (groove.model, asks::lines_asked(&groove, after.stock())));
         for (model, name, _) in self.checked {
             let Some(part) = self.sides.round(*model) else {
                 went.warnings.push(not_checked(name));
@@ -169,7 +206,8 @@ impl Pass<'_> {
                 }
                 continue;
             };
-            let Some(cut) = around::cut_into(part.lines(), &before, after.stock(), self.smallest) else { continue };
+            let own = asked.as_ref().filter(|(of, _)| of == model).map_or(&[][..], |(_, lines)| lines);
+            let Some(cut) = around::cut_into(&asks::as_asked(part.lines(), own), &before, after.stock(), self.smallest) else { continue };
             went.warnings.push(cut.said(name));
             if let Some(against) = went.against.iter_mut().find(|against| against.model == *model) {
                 against.round.cut_round = Some(cut);
@@ -193,7 +231,9 @@ impl Pass<'_> {
         if let Some(last) = self.last_snapshot.round.as_ref().filter(|_| !cut) {
             return Some(last.clone());
         }
-        let parts: Vec<_> = self.checked.iter().filter_map(|(id, ..)| self.sides.round(*id)).map(|part| [part.lines(), part.most_lines()]).collect();
+        let parts: Vec<_> = self.checked.iter().filter_map(|(id, ..)| Some((self.sides.round(*id)?, self.asked.of_round(*id)))).collect();
+        let parts: Vec<_> = parts.into_iter().map(|(part, asked)| (asks::as_asked(part.lines(), asked), part.most_lines())).collect();
+        let parts: Vec<_> = parts.iter().map(|(least, most)| [&least[..], *most]).collect();
         let parts = (!self.checked.is_empty()).then_some(&parts[..]);
         Some(Rc::new(Shown::of(self.stock.round_stock()?.stock(), parts, self.smallest)))
     }

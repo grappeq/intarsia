@@ -117,6 +117,7 @@ fn the_shape_of_a_thread() {
         assert!(near(it.taken_off(), off, 1e-12));
         assert!(near(exact.root() - it.root(), off, 1e-12) && near(exact.pitch_diameter() - it.pitch_diameter(), off, 1e-12));
         assert_eq!(it.wide_at_root(), exact.wide_at_root());
+        assert!(near(it.across_where(it.wide_at(5.5)), 5.5, 1e-12));
         assert!(near(it.wide_at(it.root()), it.wide_at_root(), 1e-12) && near(it.wide_at(it.pitch_diameter()), 0.5, 1e-9));
         // Of the bought screw's limits neither the fit nor "Thinner by" says anything.
         assert_eq!((it.largest(), it.least()), (exact.largest(), exact.least()));

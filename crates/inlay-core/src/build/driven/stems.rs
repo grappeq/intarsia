@@ -16,6 +16,8 @@
 //!   its own, and the parting off at that end is there to cut it. Below that the part hangs on its
 //!   neck there, or is free. A profile on picked faces cuts no stem, and is told of one as any
 //!   other step is.
+//! - **A thread on the bar runs on over a stem** past an end it goes to, and is told how thick that
+//!   leaves it.
 //! - **Past a far stem** thinner than [`THIN`] it is said as past a neck: that stem alone drives
 //!   the bar there ([`past_thin`]). It is said to a second profile of the same part too, whose
 //!   wider mill comes past it, and not to the parting off of that end. A thicker one says
@@ -68,10 +70,19 @@ fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], at
         }
     }
     ends.retain(|&(model, end)| !is_parted_off(counted, index, model, end));
+    let thread = match task {
+        Task::BarThread(_) => super::super::bar_thread::above(project, index + 1, at_hand).pop().filter(|(at, _)| *at == index),
+        _ => None,
+    };
+    // A thread that runs out over an end is cut into the stem there, however it is laid.
+    let mend = thread.map_or("Keep this step clear of it.".to_string(), |(_, left)| {
+        let root = 2.0 * left.points().iter().map(|p| p[1]).fold(0.0, f64::max);
+        format!("The thread runs on over it and leaves {} mm, as thick as its root.", hundredth(root))
+    });
     let line = |(model, end): (u32, End)| {
         let (stem, across) = cut_into.iter().find(|(stem, _)| (stem.model, stem.end) == (model, end))?;
         let does = if end == End::Chuck { "drives the part" } else { "joins the part to what holds the bar's far end" };
-        Some(format!("This step cuts into the stem that \"{}\" above leaves, {} mm thick at {} mm from the jaws' tips: only that stem {does}. Keep this step clear of it.", stem.name, hundredth(*across), hundredth(stem.face)))
+        Some(format!("This step cuts into the stem that \"{}\" above leaves, {} mm thick at {} mm from the jaws' tips: only that stem {does}. {mend}", stem.name, hundredth(*across), hundredth(stem.face)))
     };
     (ends.iter().copied().filter_map(line).collect(), ends)
 }

@@ -282,15 +282,17 @@ pub(in super::super) fn stems<'a, 'p>(counted: &Counted<'a>, index: usize, at_ha
     standing(counted, index, at_hand).into_iter().map(Rc::new).flat_map(|profile| [End::Chuck, End::Far].map(|end| of(&profile, end))).flatten().collect()
 }
 
-/// What is `said` of a bar as some of the `profiles` leave it that ends where it does below
+/// What is `said` of a bar as some of the `profiles` and the `threads` above
+/// ([`super::super::bar_thread::above`]) leave it that ends where it does below
 /// those: where one turned away all that was past its part's free end, or at `end`. Of a
 /// longer bar and of a thinner one no less is said. So where nothing is of the longest as all
 /// of them leave it no more is asked, and else it is said as those that count as cut leave it.
-pub(in super::super) fn sticks_out_past(profiles: &[Profile], counted: &Counted, end: f64, said: impl Fn(&[&Profile], f64) -> Option<String>) -> Option<String> {
+pub(in super::super) fn sticks_out_past(profiles: &[Profile], threads: &[(usize, Outline)], counted: &Counted, end: f64, said: impl Fn(&[&Profile], &[(usize, Outline)], f64) -> Option<String>) -> Option<String> {
     let mut there: Vec<&Profile> = profiles.iter().collect();
-    said(&there, end)?;
+    said(&there, threads, end)?;
     there.retain(|profile| counted.is_cut(profile.at));
-    said(&there, there.iter().filter_map(|profile| profile.bar_to).fold(end, f64::min))
+    let threads: Vec<(usize, Outline)> = threads.iter().filter(|(at, _)| counted.is_cut(*at)).cloned().collect();
+    said(&there, &threads, there.iter().filter_map(|profile| profile.bar_to).fold(end, f64::min))
 }
 
 /// What each of the `profiles` whose part is at hand leaves of the bar, which sweeps

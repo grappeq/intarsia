@@ -18,8 +18,10 @@
 
 use std::rc::Rc;
 
-use super::{own, ByAngle, Lowered, Workpiece};
+use super::{own, ByAngle, FromAngle, Lowered, Workpiece};
 use crate::around::{Around, Cutting};
+use crate::axis::Angle;
+use crate::turn::Lying;
 use crate::views::walk::sectors::Sectors;
 use crate::views::THROUGH;
 
@@ -97,6 +99,30 @@ impl Workpiece {
         stock.lower_by(by.bar.section, &kept.iter().map(|view| &*view.own).collect::<Vec<_>>());
         let lowered = [Lowered::of(&own.map().z, &stock.map().z), Lowered::of(own.corners(), stock.corners())];
         Some(RoundUp { stock, own, lowered })
+    }
+
+    /// A bar like this one with the lines `lines` in place of its own and nothing else cut, as it is
+    /// seen at each of `angles`, in this stock's frame there: what this one would hold at those
+    /// angles, had it been turned to just that. Those of the corners are taken as uncut, for no view
+    /// reads them. None for a stock not laid from the axis.
+    pub(crate) fn as_if_turned_to(&self, lines: Vec<f32>, angles: &[Angle]) -> Option<Vec<FromAngle>> {
+        let (aside, by) = self.by_angle()?;
+        let mut alone = ByAngle::first(by.bar.section, aside.size, by.bar.cell);
+        let uncut = alone.own_round();
+        alone.round = Some(Rc::new(Kept { own: Rc::new(uncut.with(lines, uncut.corners().to_vec())), cut_on: 1 }));
+        let seen = |angle: Angle| {
+            let lying = Lying::at(angle);
+            let [_, wide, thickness] = alone.size(lying, aside.size);
+            let mut z = alone.coming(Vec::new(), angle).z;
+            // Right through where nothing is left, as [`Workpiece::lay_up`] has it.
+            for (z, under) in z.iter_mut().zip(alone.under(&[], angle)) {
+                if *z <= under + THROUGH as f32 {
+                    *z = -thickness as f32;
+                }
+            }
+            FromAngle { lying, map: alone.page(angle, wide, z), thickness, cut_by: Vec::new() }
+        };
+        Some(angles.iter().copied().map(seen).collect())
     }
 
     /// Of each place of `asked`, a cell along the bar and a thickness in mm: how thick

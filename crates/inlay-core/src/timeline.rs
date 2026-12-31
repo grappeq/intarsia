@@ -2235,6 +2235,7 @@ impl Pass<'_> {
                     went.segments = segments;
                     // Cut: what it asks of the parts, from what it cut.
                     self.ask(index, &before);
+                    self.ask_round(index, round.as_deref());
                 }
                 self.check(&mut went, &before, round.is_none(), touched);
                 self.after_turning(index, &mut went, round, file_of);

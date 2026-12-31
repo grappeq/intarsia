@@ -6,20 +6,23 @@
 //! - **Each pass** goes along one groove after the other, depth by depth from what stands of the
 //!   bar, as the grooves of a part are cut ([`super::grooves::passes`], [`super::grooves::bar`]).
 //! - **What is refused and said** in words is mostly [`said`]'s.
-//!
-//! Not asked here: whether the cut bar holds with the part, which has no thread, and how far the bar
-//! may stick out with the root as its thickness.
+//! - **What it asks to be cut and leaves of the bar**, for the check of the cut bar against the part
+//!   and for how far the bar sticks out, is [`stands`]'.
 
 mod across;
 mod along;
 mod said;
+mod stands;
 mod task;
 
+pub(super) use stands::above;
+pub(crate) use stands::{groove_asked, GrooveAsked};
 pub use task::BarThread;
 
 use super::grooves::bar::Bar;
 use super::grooves::passes::{self, within_a_turn, Into, Place};
-use super::lathe::{gaps_said, hundredth, others_within, out_of_the_bar, slowest_said, stretch_of, told_apart, within};
+use super::counts::Counted;
+use super::lathe::{bends, gaps_said, hundredth, others_within, out_of_the_bar, slowest_said, stretch_of, told_apart, within, AtHand};
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{up, OnTheAxis, SAME_PLACE};
 use super::{num, Built, Means, Setup};
@@ -75,8 +78,9 @@ fn peg(placed: &PlacedModel, part: &OnTheAxis, [from, to]: [f64; 2]) -> Result<f
     Err(errors)
 }
 
-/// Builds the step of the part `placed`, at hand as `part`, or every reason it is not cut.
-pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts) -> Result<Built, Vec<String>> {
+/// Builds the step of the part `placed`, at hand as `part`, or every reason it is not cut. `parts`
+/// holds those of the steps above it, and `not_run` which of them the list found not to count as cut.
+pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &PlacedModel, part: &OnTheAxis, parts: &Parts, not_run: &[usize]) -> Result<Built, Vec<String>> {
     let errors = refusals(project, task, Some(part.ends));
     if !errors.is_empty() {
         return Err(errors);
@@ -94,7 +98,11 @@ pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &
         return Err(vec![out]);
     }
     let bar = Bar::before(project, index, placed.id, part, parts, true).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
-    let made = Job { project, index, task, placed, part, tool, cutter: &Cutter::of(tool), stretch, thick }.made(&turned, bar)?;
+    let mut made = Job { project, index, task, placed, part, tool, cutter: &Cutter::of(tool), stretch, thick }.made(&turned, bar)?;
+    let others = AtHand::above(project, index, parts, Some(placed.id));
+    let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
+    let left = GrooveAsked::of(project, task, part).map(|groove| groove.leaves());
+    made.warnings.extend(bends(&Counted { project, parts, not_cut: not_run }, index, &at_hand, None, None, left.into_iter().collect(), turned.sweeps()));
     turned.built(made)
 }
 
@@ -116,13 +124,13 @@ impl Job<'_> {
     fn made(&self, turned: &Turned, mut bar: Bar) -> Result<Made, Vec<String>> {
         let Job { project, index, task, part, tool, cutter, stretch, thick, .. } = *self;
         let (screw, skin) = (task.screw(), thick / 2.0);
-        if let Some(why) = said::peg_refused(&screw, thick, screw.root()) {
+        if let Some(why) = said::peg_refused(&screw, thick) {
             return Err(vec![why]);
         }
         let across = Across { screw: &screw, skin, mill: &cutter.profile };
         let low = across.lowest();
-        if let Some(why) = said::peg_refused(&screw, thick, 2.0 * low) {
-            return Err(vec![why]);
+        if thick <= 2.0 * low {
+            return Err(vec![said::tip_refused(&screw, tool, thick)]);
         }
         self.fits(&across, low)?;
         let along = Along::of(&part.outline, cutter, stretch, [low, skin], task.pitch, across.half(skin));

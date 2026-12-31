@@ -301,7 +301,7 @@ pub(super) fn build(project: &Project, index: usize, part: Part, parts: &Parts, 
         Task::Lathe(task) => lathe::built(project, index, task, placed, &part, parts, not_run),
         Task::PartOff(task) => part_off::built(project, index, task, placed, &part, parts, not_run),
         Task::Grooves(task) => grooves::built(project, index, task, placed, &part, parts),
-        Task::BarThread(task) => bar_thread::built(project, index, task, placed, &part, parts),
+        Task::BarThread(task) => bar_thread::built(project, index, task, placed, &part, parts, not_run),
         _ => Err(vec!["Internal error: this step does not turn the bar.".to_string()]),
     }
 }

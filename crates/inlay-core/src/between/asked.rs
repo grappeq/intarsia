@@ -90,7 +90,7 @@ pub(crate) fn take_in(
 /// Keeps in `asked` what a step cut with the material lying as `lying` asked of
 /// the parts, `seen`, on the cells of `stock`, the stock of that side: as of
 /// the face up, or as of the slant.
-pub(super) fn keep(asked: &mut Asked, seen: &Asked, lying: Lying, stock: &HeightMap) {
+pub(crate) fn keep(asked: &mut Asked, seen: &Asked, lying: Lying, stock: &HeightMap) {
     match lying {
         Lying::Lie(lie) => asked.add_seen(seen, lie, stock.nx, stock.ny),
         Lying::Slant(slant) => asked.add_seen_at(seen, slant),
