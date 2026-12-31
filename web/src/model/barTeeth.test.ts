@@ -12,6 +12,8 @@ describe("the teeth of a thread on the bar", () => {
     // By the shoulder, at the start, of a long thread: the open end is not in the picture.
     expect(teeth.labels.map((l) => l.text)).toEqual(["Shoulder"]);
     expect(teethOf({ ...M6, to: 80 })!.labels.map((l) => l.text)).toEqual(["Shoulder", "Open end"]);
+    // The open end's stands over the teeth, clear of them and of the cutter by the shoulder.
+    expect(teethOf({ ...M6, to: 80 })!.labels.map((l) => l.y)).toEqual([146, 14]);
   });
 
   it("draws the cutter in the turn where it first comes down beside the shoulder", () => {

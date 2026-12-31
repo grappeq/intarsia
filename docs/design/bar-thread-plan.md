@@ -1,12 +1,12 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 5 of 8 done
+Plan of 2026-12-31 · 6 of 8 done
 
 - [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [x] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
 - [x] W? A thread drawn on the part, read from its groove and cut the same way · 2026-12-31 · f31dea44
 - [x] W? What the page is given: the pegs and the threads of a part, and what is said of the step · 2026-12-31 · 1a8fac79
-- [ ] W? The panel, picking in 3D, an agent's commands and the guide · to build
+- [x] W? The panel, picking in 3D, an agent's commands and the guide · 2026-12-31 · 3ab6aaa5
 - [ ] W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · waits for the owner
 - [x] W? A step below a thread is told how thin the thread made a stem or a neck, not how thick it was left · 2026-12-31 · e4888d25
 - [ ] W? By a shoulder the first pass goes down in more depths than it needs, over air: the bar counts as thick as the shoulder within the V's radius · to build

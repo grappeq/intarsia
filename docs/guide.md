@@ -2348,6 +2348,9 @@ once for each lead. It is for a screw end or a stud that takes a nut.
 - **With the thread on it.** Choose **The thread on the part**: it is cut as drawn. One drawn in
   pieces, or that crosses another or sinks into the part, is refused: draw the peg plain.
 
+Either is picked in the panel's list or by a click on it in the 3D view while the step is open.
+A drawn thread can be clicked before that too: **Thread on the bar** then makes the step of it.
+
 A standard size on a plain peg is worked out faster than a drawn thread.
 
 **Fit**, of a plain peg:

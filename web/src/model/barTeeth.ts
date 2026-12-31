@@ -80,7 +80,9 @@ export function teethOf(g: TeethIn): Teeth | null {
   const labels: Teeth["labels"] = [];
   const end = (r: number, x: number, side: "start" | "end") => {
     const text = shoulder(r) ? "Shoulder" : r <= 0 ? "Open end" : null;
-    if (text) labels.push({ text, x, y: HIGH - 4, end: side });
+    // Over the teeth, which it is wider than the air beside; under them where the cutter stands.
+    const over = r <= 0 && (side === "end" || atHigh);
+    if (text) labels.push({ text, x, y: over ? 14 : HIGH - 4, end: side });
   };
   if (first <= g.from) end(g.beyond.from, 4, "start");
   if (last >= g.to) end(g.beyond.to, WIDE - 4, "end");
