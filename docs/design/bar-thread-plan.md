@@ -1,8 +1,8 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 0 of 6 done
+Plan of 2026-12-31 · 1 of 6 done
 
-- [ ] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · to build
+- [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [ ] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · to build
 - [ ] W? A thread drawn on the part, read from its groove and cut the same way · to build
 - [ ] W? What the page is given: the pegs and the threads of a part, and what is said of the step · to build
@@ -70,7 +70,7 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
 - **As a bought screw**: the middle of class 6g, or 2A for UNC and UNF. M6 × 1 comes out 0.08 mm thinner
   at the flanks. **Exact**: nothing off. **Thinner by**: -0.2 to 0.5 mm more, across.
 - **What does not come along as it is**: it calls `VGroove`, `Way` and `ThreadFit`, which main has not, and
-  `Thread::is_unified`, which is private. The first two are left out, the fit goes with the step.
+  `Thread::is_unified`, which is private. The first two are left out, and the fit is in `screws.rs`.
 - **Size** from the table of the thread in a hole, or typed: 1 to 30 mm, pitch 0.2 to 4. Starts 1 to 8.
 - **The crest is not cut.** It is as the lathe profile left it.
 
