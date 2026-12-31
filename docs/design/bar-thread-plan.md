@@ -1,13 +1,14 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 1 of 6 done
+Plan of 2026-12-31 · 2 of 7 done
 
 - [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
-- [ ] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · to build
+- [x] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
 - [ ] W? A thread drawn on the part, read from its groove and cut the same way · to build
 - [ ] W? What the page is given: the pegs and the threads of a part, and what is said of the step · to build
 - [ ] W? The panel, picking in 3D, an agent's commands and the guide · to build
 - [ ] W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · waits for the owner
+- [ ] W? A step below a thread is told how thick the profile left a stem, not how thin the thread made it · to build
 
 An outside thread on a bar on the 4th axis: a V cutter over the axis goes along X while the bar turns,
 one lead to a turn. It stands on [the grooves' plan](grooves-plan.md) and
