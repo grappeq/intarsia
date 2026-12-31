@@ -17,7 +17,7 @@
 //!   neck there, or is free. A profile on picked faces cuts no stem, and is told of one as any
 //!   other step is.
 //! - **A thread on the bar runs on over a stem** past an end it goes to, and is told how thick that
-//!   leaves it.
+//!   leaves it. The steps below it are told of the stem as the thread left it ([`Threads`]).
 //! - **Past a far stem** thinner than [`THIN`] it is said as past a neck: that stem alone drives
 //!   the bar there ([`past_thin`]). It is said to a second profile of the same part too, whose
 //!   wider mill comes past it, and not to the parting off of that end. A thicker one says
@@ -26,6 +26,7 @@
 use super::super::counts::Counted;
 use super::super::lathe::{hundredth, stems, Stem};
 use super::super::turning_tasks::{End, OnTheAxis};
+use super::threaded::{hundredths, Thick, Threads};
 use super::{goes_on, Cuts};
 use crate::project::{Project, Task};
 
@@ -36,18 +37,19 @@ const THIN: f64 = 4.0;
 /// leave, those that count as cut. One line of each end of a part, of the thinnest stem there.
 pub(super) fn said_of<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let all = stems(counted, index, at_hand);
-    let (mut said, ends) = into_stems(counted, index, cuts, &all, at_hand);
-    said.extend(past_thin(counted, index, cuts, &all, &ends, at_hand));
+    let threads = Threads::above(counted, index, at_hand);
+    let (mut said, ends) = into_stems(counted, index, cuts, &all, &threads, at_hand);
+    said.extend(past_thin(counted, index, cuts, &all, &threads, &ends, at_hand));
     said
 }
 
-/// To the hundredth that is said, for the order of two and for what is thin.
-fn hundredths(across: f64) -> i64 {
-    (across * 100.0).round() as i64
+/// Where along the bar a stem stands, all of it: past the part and in it.
+fn all_along(stem: &Stem) -> [f64; 2] {
+    [stem.bar[0].min(stem.under[0]), stem.bar[1].max(stem.under[1])]
 }
 
 /// What is said of the cuts into `all` the stems, and of which ends of which parts.
-fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> (Vec<String>, Vec<(u32, End)>) {
+fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], threads: &Threads, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> (Vec<String>, Vec<(u32, End)>) {
     let project = counted.project;
     let task = &project.steps[index].task;
     let turns = task.cuts_while_turning();
@@ -61,8 +63,9 @@ fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], at
     let mut cut_into: Vec<(&Stem, f64)> = cut_into.filter_map(|stem| Some((stem, into(project, cuts, stem, !turns, at_hand)?))).collect();
     // Whether one counts is asked only of those that something would be said of.
     cut_into.retain(|(stem, _)| counted.is_cut(stem.at));
+    let mut cut_into: Vec<(&Stem, Thick)> = cut_into.into_iter().map(|(stem, across)| (stem, threads.leave(across, all_along(stem)))).collect();
     // To the hundredth that is said, so that two alike keep the order of the bar.
-    cut_into.sort_by_key(|(_, across)| hundredths(*across));
+    cut_into.sort_by_key(|(_, thick)| hundredths(thick.across));
     let mut ends: Vec<(u32, End)> = Vec::new();
     for (stem, _) in &cut_into {
         if !ends.contains(&(stem.model, stem.end)) {
@@ -80,9 +83,9 @@ fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], at
         format!("The thread runs on over it and leaves {} mm, as thick as its root.", hundredth(root))
     });
     let line = |(model, end): (u32, End)| {
-        let (stem, across) = cut_into.iter().find(|(stem, _)| (stem.model, stem.end) == (model, end))?;
+        let (stem, thick) = cut_into.iter().find(|(stem, _)| (stem.model, stem.end) == (model, end))?;
         let does = if end == End::Chuck { "drives the part" } else { "joins the part to what holds the bar's far end" };
-        Some(format!("This step cuts into the stem that \"{}\" above leaves, {} mm thick at {} mm from the jaws' tips: only that stem {does}. {mend}", stem.name, hundredth(*across), hundredth(stem.face)))
+        Some(format!("This step cuts into {}: only that stem {does}. {mend}", threads.said("stem", stem.name, (*thick, hundredth), stem.face)))
     };
     (ends.iter().copied().filter_map(line).collect(), ends)
 }
@@ -91,7 +94,7 @@ fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], at
 /// thinner than [`THIN`]. Nothing of the ends already `said`, nor of one that is parted off above:
 /// then its neck is what drives the bar. The parting off of that end itself is told nothing, for it
 /// is to come after the profile.
-fn past_thin<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], said: &[(u32, End)], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
+fn past_thin<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], threads: &Threads, said: &[(u32, End)], at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let mut models: Vec<u32> = Vec::new();
     for stem in all {
         let its_parting = matches!(&counted.project.steps[index].task, Task::PartOff(off) if off.model == stem.model && off.end == End::Far);
@@ -103,18 +106,27 @@ fn past_thin<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], sai
         let of_it = || all.iter().filter(move |stem| (stem.model, stem.end) == (model, End::Far));
         let past = |stem: &Stem, end: f64| cuts.come_into([end, f64::INFINITY], stem.sweeps);
         // Which count, and how thick they are, is asked only where something may be said.
-        if !of_it().any(|stem| stem.least < THIN && past(stem, stem.bar[1])) {
+        if !of_it().any(|stem| past(stem, stem.bar[1]) && (stem.least < THIN || threads.may_leave_under(THIN, all_along(stem)))) {
             return None;
         }
         let there: Vec<&Stem> = of_it().filter(|stem| counted.is_cut(stem.at)).collect();
         // Above a longer stem of the same part there is no material.
         let end = there.iter().map(|stem| stem.bar[1]).fold(f64::NEG_INFINITY, f64::max);
         let across = there.iter().filter_map(|stem| Some((*stem, stem.across(counted.project, at_hand)?)));
-        let (stem, across) = across.min_by_key(|(_, across)| hundredths(*across))?;
-        if hundredths(across) >= hundredths(THIN) || !past(stem, end) || is_parted_off(counted, index, model, End::Far) {
+        let thick = across.map(|(stem, across)| (stem, across, threads.leave(across, all_along(stem))));
+        let (stem, across, thick) = thick.min_by_key(|(_, _, thick)| hundredths(thick.across))?;
+        if hundredths(thick.across) >= hundredths(THIN) || !past(stem, end) || is_parted_off(counted, index, model, End::Far) {
             return None;
         }
-        Some(format!("This step cuts past the stem that \"{}\" above leaves, {} mm thick at {} mm from the jaws' tips: only that stem drives the bar there. Move this step above it.", stem.name, hundredth(across), hundredth(stem.face)))
+        // Above the thread is enough where the profile left enough.
+        let above = match thick.thread {
+            None => "it".to_string(),
+            Some(thread) => {
+                let first = if hundredths(across) < hundredths(THIN) { thread.min(stem.at) } else { thread };
+                format!("\"{}\"", counted.project.steps[first].name)
+            }
+        };
+        Some(format!("This step cuts past {}: only that stem drives the bar there. Move this step above {above}.", threads.said("stem", stem.name, (thick, hundredth), stem.face)))
     };
     models.into_iter().filter_map(line).collect()
 }
@@ -123,7 +135,7 @@ fn past_thin<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], sai
 /// file through which the bar `stands_still` or not.
 fn into<'p>(project: &Project, cuts: &Cuts, stem: &Stem, stands_still: bool, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<f64> {
     // How thick it is is worked out only where something is cut there.
-    if !cuts.come_into([stem.bar[0].min(stem.under[0]), stem.bar[1].max(stem.under[1])], stem.sweeps) {
+    if !cuts.come_into(all_along(stem), stem.sweeps) {
         return None;
     }
     let across = stem.across(project, at_hand)?;

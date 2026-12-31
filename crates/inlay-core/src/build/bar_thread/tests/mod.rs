@@ -2,7 +2,8 @@
 //! ([`measured`]) and held against published tables ([`cuts`]) and against the part beside the
 //! thread ([`ends`]), and what refuses it and is said ([`said`]).
 //! Its cut held against the part, which has no thread: a sound one ([`checked`]) and one that went
-//! wrong ([`faults`]). And what it leaves of the bar for the steps after it ([`stands`]).
+//! wrong ([`faults`]). And what it leaves of the bar for the steps after it ([`stands`]),
+//! above all of the stems and the necks that it runs on over ([`stems`]).
 //!
 //! One that is drawn on the part: where it lies as it is read ([`drawn`]), what its file cuts
 //! ([`drawn_cut`]), its cut held against the part ([`drawn_checked`]), and what refuses it
@@ -19,6 +20,7 @@ mod ends;
 mod measured;
 mod said;
 mod stands;
+mod stems;
 
 use super::grooves::judged::{goes_into, judged};
 use super::turning_tasks::{Far, Scene};

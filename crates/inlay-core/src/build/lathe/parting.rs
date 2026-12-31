@@ -117,13 +117,13 @@ fn stems<'a>(profiles: &[&Profile<'a>], task: &PartOff, part: &OnTheAxis) -> Vec
 }
 
 /// Why the neck cannot be as thick as asked: a lathe profile above leaves the bar
-/// thinner there. In words.
-pub(in super::super) fn thinner_already(profiles: &[&Profile], task: &PartOff, part: &OnTheAxis) -> Option<String> {
+/// thinner there. How thick that is, mm across, and in words.
+pub(in super::super) fn thinner_already(profiles: &[&Profile], task: &PartOff, part: &OnTheAxis) -> Option<(f64, String)> {
     let (name, [_, thick]) = stems(profiles, task, part).into_iter().reduce(|least, one| if one.1[1] < least.1[1] { one } else { least })?;
     (task.neck > thick + SAME_PLACE).then(|| {
         // To a hundredth, down: as thick can be left.
         let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
-        format!("A neck of {} mm cannot be left: \"{name}\" above turns the bar down to {most} mm beside the part's {} end. Leave a neck of {most} mm or less.", num(task.neck), task.end.said())
+        (thick, format!("A neck of {} mm cannot be left: \"{name}\" above turns the bar down to {most} mm beside the part's {} end. Leave a neck of {most} mm or less.", num(task.neck), task.end.said()))
     })
 }
 

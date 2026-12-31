@@ -1,6 +1,7 @@
 //! What a thread asks to be cut of its peg and what it leaves of the bar, for those that ask
 //! after it once it is cut: the check of the cut bar against the part, whose peg is plain
-//! ([`groove_asked`]), and how far the bar sticks out past where it is thin ([`above`]).
+//! ([`groove_asked`]), and how far the bar sticks out past where it is thin and how thick the stems
+//! and the necks are that the thread ran on over ([`above`]).
 //!
 //! **By the step's numbers and never by its moves**: a check that were fed by the moves would take
 //! any mistake in them as asked for. So nothing here knows of a pass, a place of a way or an angle

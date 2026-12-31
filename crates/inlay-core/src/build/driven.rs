@@ -14,6 +14,8 @@
 //!   that is, and no more: it may have been set thick for this.
 //! - **Into a stem a lathe profile leaves** at its part's low end or at a held far one it is said
 //!   the same way ([`stems`]), and past a thin one at a held far end as past a neck.
+//! - **A thread on the bar that ran on over a stem or a neck** left it as thick as its root, where
+//!   that is thinner, and is named for it ([`threaded`]).
 //! - **A step that does not count as cut left none of these** ([`super::counts`]): asked
 //!   only where something would be said for it, or a step refused.
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
@@ -27,9 +29,10 @@
 
 mod goes_on;
 mod stems;
+mod threaded;
 
 use super::counts::Counted;
-use super::lathe::{by_the_box, far_necks, hundredth, parting::LAST, AtHand, FarNeck};
+use super::lathe::{by_the_box, far_necks, parting::LAST, AtHand, FarNeck};
 use super::part_off::SLOT;
 use super::past_the_slot::PastIt;
 use super::turning_tasks::{part_of, End, OnTheAxis, PartOff, SAME_PLACE};
@@ -38,6 +41,7 @@ use crate::gcode::Segment;
 use crate::geom::length;
 use crate::parts::Parts;
 use crate::project::{Project, Task};
+use threaded::Threads;
 
 /// How high a slice of a tapered tool is, mm: it counts as wide as at its top.
 const SLICE: f64 = 0.02;
@@ -119,17 +123,21 @@ fn said_of<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u3
 /// is told of the neck as any other step is.
 fn past_necks<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let sweeps = sweeps(counted.project);
+    let threads = Threads::above(counted, index, at_hand);
     let of = |FarNeck { name, neck, at }: FarNeck| {
         let into = cuts.come_into([neck.from, neck.to], neck.across / 2.0);
         // Whether one counts is asked only of those that something would be said of.
         if !(into || cuts.come_into([neck.to, f64::INFINITY], sweeps)) || !counted.may_have_cut(at) {
             return None;
         }
-        let (across, from) = (num(neck.across), hundredth(neck.from));
+        let thick = threads.leave(neck.across, [neck.from, neck.to]);
+        let told = threads.said("neck", name, (thick, num), neck.from);
+        // A neck is told of however thick it is: above the thread alone it still would be.
+        let above = if thick.thread.is_some() { format!("\"{name}\"") } else { "it".to_string() };
         Some(if into {
-            format!("This step cuts into the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar past it. Move this step above it.")
+            format!("This step cuts into {told}: only that neck drives the bar past it. Move this step above {above}.")
         } else {
-            format!("This step cuts past the neck that \"{name}\" above leaves, {across} mm thick at {from} mm from the jaws' tips: only that neck drives the bar there. Move this step above it.")
+            format!("This step cuts past {told}: only that neck drives the bar there. Move this step above {above}.")
         })
     };
     far_necks(counted, index, at_hand).into_iter().filter_map(of).collect()

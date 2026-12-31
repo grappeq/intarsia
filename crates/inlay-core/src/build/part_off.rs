@@ -132,11 +132,14 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
     if !task.goes_through() {
         // Asked again of those that count as cut, only where one of them all would refuse it.
         let mut above: Vec<&Profile> = profiles.iter().collect();
+        let mut thinner = Vec::new();
         if parting::thinner_already(&above, task, part).is_some() {
             above.retain(|profile| counted.is_cut(profile.at));
-            errors.extend(parting::thinner_already(&above, task, part));
+            thinner.extend(parting::thinner_already(&above, task, part));
         }
-        errors.extend(threaded_thinner(counted, index, task, part, at_hand));
+        thinner.extend(threaded_thinner(counted, index, task, part, at_hand));
+        // Of a profile and a thread the one that leaves less: with that much the other is content.
+        errors.extend(thinner.into_iter().reduce(|least, one| if one.0 < least.0 { one } else { least }).map(|(_, why)| why));
         let joins = parting::joined_share(part, task.end, task.neck);
         let all = std::f64::consts::PI * (task.neck / 2.0).powi(2);
         if joins < NONE {
@@ -149,8 +152,8 @@ fn checked<'p>(counted: &Counted, index: usize, profiles: &[Profile], task: &Par
 }
 
 /// Why the neck cannot be as thick as asked: a thread above runs on past the part's end there, down
-/// to its root. In words.
-fn threaded_thinner<'p>(counted: &Counted, index: usize, task: &PartOff, part: &OnTheAxis, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<String> {
+/// to its root. How thick that is, mm across, and in words.
+fn threaded_thinner<'p>(counted: &Counted, index: usize, task: &PartOff, part: &OnTheAxis, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Option<(f64, String)> {
     // Just past the end: one that ends there takes nothing of the neck.
     let past = parting::face(part.ends, task.end) + if task.end == End::Chuck { -2.0 * SAME_PLACE } else { 2.0 * SAME_PLACE };
     let there = super::bar_thread::above(counted.project, index, counted.parts, at_hand).into_iter().map(|(at, left)| (at, 2.0 * left.at(past)));
@@ -158,7 +161,7 @@ fn threaded_thinner<'p>(counted: &Counted, index: usize, task: &PartOff, part: &
     let (at, thick) = thinner.reduce(|least, one| if one.1 < least.1 { one } else { least })?;
     // To a hundredth, down: as thick can be left.
     let most = num((thick * 100.0 + 1e-6).floor() / 100.0);
-    Some(format!("A neck of {} mm cannot be left: the thread of \"{}\" above goes {most} mm thick past the part's {} end. Leave a neck of {most} mm or less.", num(task.neck), counted.project.steps[at].name, task.end.said()))
+    Some((thick, format!("A neck of {} mm cannot be left: the thread of \"{}\" above goes {most} mm thick past the part's {} end. Leave a neck of {most} mm or less.", num(task.neck), counted.project.steps[at].name, task.end.said())))
 }
 
 /// Builds the step of the part `placed`, at hand as `part`: every reason it is not
