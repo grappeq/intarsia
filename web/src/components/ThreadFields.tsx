@@ -3,16 +3,17 @@
 
 import { useEffect, useState } from "react";
 import { core } from "../core/client";
-import type { Hand, Step, ThreadAsk, ThreadNumbers, ThreadOp, ThreadStandard, Tool } from "../core/types";
+import type { Step, ThreadAsk, ThreadNumbers, ThreadOp, Tool } from "../core/types";
 import { cutRow, fmt, resolveTool, stepMaterial, stepSetup } from "../state/model";
 import { stockThrough } from "../state/axisWords";
 import { useApp } from "../state/store";
-import { answerFor, passesOf, partHoles, tiedCaption, tiedHoles, tiedSample, tiedTask, withThreadPicked, STANDARDS, THREAD_LIMITS, circleOf, holeOf, lineNear, passRows, sizeFacts, tableLines, threadAsk, threadFactLines, threadFits, threadLine, threadSection, threadProblemsFor, threadWarnings, usualDrill } from "../model/threads";
+import { answerFor, passesOf, partHoles, tiedCaption, tiedHoles, tiedSample, tiedTask, withThreadPicked, THREAD_LIMITS, circleOf, holeOf, passRows, sizeFacts, threadAsk, threadFactLines, threadFits, threadSection, threadProblemsFor, threadWarnings, usualDrill } from "../model/threads";
 import { useStepThickness } from "../state/useStepThickness";
 import type { KnownCuts } from "./ModelCuts";
 import { NumberField } from "./NumberField";
 import { HelpTip } from "./HelpTip";
 import { ThreadDiagram, type ThreadHot } from "./ThreadDiagram";
+import { LastPassTwice, ThreadSize, useThreadTyped } from "./ThreadSize";
 
 /** What the core says of a thread and a tool, asked again when they change; nothing shows while a new answer is on its way. */
 export function useThreadNumbers(ask: ThreadAsk | null): ThreadNumbers | null {
@@ -58,95 +59,15 @@ export function useThreadView(step: Step, known: KnownCuts) {
 
 export type ThreadView = ReturnType<typeof useThreadView>;
 
-/** A pair of buttons, one pressed. */
-function Pair<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map((option) => (
-        <button key={option.value} type="button" aria-pressed={option.value === value} onClick={() => onChange(option.value)}>
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** The thread: from a table or typed, its hand, and what follows from it. */
 export function ThreadPick({ task, numbers, tools, onChange }: { task: ThreadOp; numbers: ThreadNumbers | null; tools: Tool[]; onChange: (change: Partial<ThreadOp>) => void }) {
-  const found = threadLine(task.diameter, task.pitch);
-  const [typed, setTyped] = useState(found === null);
-  const byHand = typed || found === null;
-  const standard: ThreadStandard = found?.standard ?? STANDARDS[0].standard;
+  const typing = useThreadTyped(task.diameter, task.pitch);
   // A new thread is drilled with its usual drill, and cut with the mill sold for it where the list has one.
   const pick = (diameter: number, pitch: number) => onChange(withThreadPicked(task, tools, diameter, pitch));
-  const choose = (next: ThreadStandard) => {
-    const line = lineNear(next, task.diameter);
-    if (line) pick(line.diameter, line.pitch);
-  };
   const facts = numbers ? threadFactLines(numbers.thread, numbers.hole, task.diameter) : null;
   return (
     <>
-      <Pair
-        label="Where the thread comes from"
-        value={byHand ? "typed" : "table"}
-        options={[
-          { value: "table", label: "From the table" },
-          { value: "typed", label: "Typed" },
-        ]}
-        onChange={(way) => {
-          setTyped(way === "typed");
-          if (way === "table" && found === null) {
-            const line = lineNear("metricCoarse", task.diameter);
-            if (line) pick(line.diameter, line.pitch);
-          }
-        }}
-      />
-      {byHand ? (
-        <div className="row">
-          <NumberField label="Diameter" unit="mm" min={THREAD_LIMITS.diameter[0]} max={THREAD_LIMITS.diameter[1]} value={task.diameter} onChange={(v) => v !== undefined && onChange(withThreadPicked(task, tools, v, task.pitch))} />
-          <NumberField label="Pitch" unit="mm" min={THREAD_LIMITS.pitch[0]} max={THREAD_LIMITS.pitch[1]} value={task.pitch} onChange={(v) => v !== undefined && onChange(withThreadPicked(task, tools, task.diameter, v))} />
-        </div>
-      ) : (
-        <div className="row">
-          <label className="field">
-            <span className="field-label">Standard</span>
-            <select value={standard} onChange={(e) => choose(e.target.value as ThreadStandard)}>
-              {STANDARDS.map((s) => (
-                <option key={s.standard} value={s.standard}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field-label">Size</span>
-            <select
-              value={found?.line.name ?? ""}
-              onChange={(e) => {
-                const line = tableLines(standard).find((l) => l.name === e.target.value);
-                if (line) pick(line.diameter, line.pitch);
-              }}
-            >
-              {tableLines(standard).map((l) => (
-                <option key={l.name} value={l.name}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      {byHand && task.pitch >= task.diameter / 2 && <p className="hint warn">The pitch has to be under half the diameter.</p>}
-      <span className="field-label">Hand</span>
-      <Pair<Hand>
-        label="Hand"
-        value={task.hand}
-        options={[
-          { value: "right", label: "Right" },
-          { value: "left", label: "Left" },
-        ]}
-        onChange={(hand) => onChange({ hand })}
-      />
+      <ThreadSize diameter={task.diameter} pitch={task.pitch} hand={task.hand} typing={typing} pick={pick} onHand={(hand) => onChange({ hand })} />
       {facts && (
         <div className="thread-facts">
           {facts.map((f) => (
@@ -157,7 +78,7 @@ export function ThreadPick({ task, numbers, tools, onChange }: { task: ThreadOp;
           ))}
         </div>
       )}
-      {byHand && numbers && !numbers.thread.fromTable && <p className="hint">No line of the table has this thread.</p>}
+      {typing.byHand && numbers && !numbers.thread.fromTable && <p className="hint">No line of the table has this thread.</p>}
     </>
   );
 }
@@ -261,13 +182,7 @@ export function ThreadPasses({ view, onChange }: { view: ThreadView; onChange: (
         />
         <NumberField label="Looser by" unit="mm" min={THREAD_LIMITS.looser[0]} max={THREAD_LIMITS.looser[1]} help="threadLooser" value={task.looser} onChange={(v) => v !== undefined && onChange({ looser: v })} />
       </div>
-      <div className="check-row">
-        <label className="check">
-          <input type="checkbox" checked={task.spring} onChange={(e) => onChange({ spring: e.target.checked })} />
-          Last pass twice
-        </label>
-        <HelpTip topic="threadSpring" />
-      </div>
+      <LastPassTwice checked={task.spring} help="threadSpring" onChange={(spring) => onChange({ spring })} />
       {cut && (
         <>
           <div className="pass-wrap">
