@@ -76,12 +76,11 @@ export function usePartPicking(project: Project, active: Step | undefined, model
     const found = threadModel ? list(threadModel.id) : null;
     const known = !!said && !!pegs;
     const pegList = pegs && "list" in pegs ? pegs.list : null;
-    const refused = said && "refused" in said && pegs && "refused" in pegs ? pegs.refused : null;
     return barThreadPicking({
       model: onThread.task.model,
       key: `${lists.looks}:${known}:${JSON.stringify([onThread.task.drawn, onThread.task.from, onThread.task.to, onThread.task.diameter, onThread.task.pitch])}`,
-      lists: known && !refused ? { grooves: found, pegs: pegList } : null,
-      refused,
+      lists: known ? { grooves: found, pegs: pegList } : null,
+      refused: [said, pegs].some((one) => one && "refused" in one),
       task: onThread.task,
       threads: surface(onThread.task.model),
       pointed: rowPointed?.from === "row" ? rowPointed.key : null,

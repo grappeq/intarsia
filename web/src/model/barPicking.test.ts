@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BarThreadStep, DrawnThread, GrooveList, PegList } from "../core/types";
 import { defaultInlay } from "../state/model";
 import { pickedOnPart } from "../state/solidView";
-import { ANOTHER_PART, barThreadPicking, clickThread, NEITHER, READING, threadPicked, type BarPickingInput } from "./barPicking";
+import { ANOTHER_PART, barThreadPicking, clickThread, NEITHER, READING, threadPicked, UNLISTED, type BarPickingInput } from "./barPicking";
 import { ANOTHER_KIND, type P3 } from "./grooves";
 import { groovePicking } from "./partPicking";
 
@@ -16,7 +16,7 @@ const PEGS: PegList = { pegs: [{ from: 40, to: 52, across: 6, threads: [{ standa
 const task = (more: Partial<BarThreadStep> = {}): BarThreadStep => ({ ...(defaultInlay("bar_thread") as BarThreadStep), model: 1, ...more });
 const picking = (more: Partial<BarPickingInput> = {}) => {
   const choose = vi.fn();
-  const made = barThreadPicking({ model: 1, key: "", lists: { grooves: LIST, pegs: PEGS }, refused: null, task: task(), threads: SURFACE, pointed: null, choose, ...more });
+  const made = barThreadPicking({ model: 1, key: "", lists: { grooves: LIST, pegs: PEGS }, refused: false, task: task(), threads: SURFACE, pointed: null, choose, ...more });
   return { made, choose };
 };
 
@@ -49,7 +49,8 @@ describe("a click with a thread on the bar open", () => {
   it("says why nothing is picked: another part, neither, lists being read or refused", () => {
     expect(picking().made.hit(2, 0)).toEqual({ reason: ANOTHER_PART });
     expect(picking({ lists: null }).made.hit(1, 0)).toEqual({ reason: READING });
-    expect(picking({ lists: null, refused: "gaps" }).made.hit(1, 0)).toEqual({ reason: "gaps" });
+    const half = picking({ refused: true, lists: { grooves: LIST, pegs: null } }).made;
+    expect([half.hit(1, 0), half.hit(1, 2)]).toEqual([{ reason: UNLISTED }, { pick: 0 }]);
   });
 
   it("lights the picked place, and the one pointed at by its row or in the view", () => {

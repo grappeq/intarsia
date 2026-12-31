@@ -8,6 +8,7 @@ import type { PartPicking } from "./partPicking";
 
 /** What the pointer says of a triangle that is neither a peg nor a drawn thread. */
 export const NEITHER = "Not a peg or a drawn thread";
+export const UNLISTED = "This part cannot be listed: the panel says why";
 export const ANOTHER_PART = "Another part: choose it under Part";
 export const READING = "Still reading the part's pegs and threads: click again in a moment";
 
@@ -37,8 +38,8 @@ export interface BarPickingInput {
   key: string;
   /** Null while either list is not known. */
   lists: { grooves: GrooveList | null; pegs: PegList | null } | null;
-  /** Why the lists could not be had, where neither could. */
-  refused: string | null;
+  /** The core would not list the part's pegs or grooves. */
+  refused: boolean;
   task: BarThreadStep;
   /** By triangle of the step's part, its drawn thread from 1 (`threadTriangles`). */
   threads: Uint16Array | null;
@@ -67,9 +68,10 @@ export function barThreadPicking(input: BarPickingInput): PartPicking {
     key: `bar:${input.model}:${input.pointed}:${input.key}`,
     hit(part, triangle) {
       if (part !== input.model) return { reason: ANOTHER_PART };
-      if (!input.lists) return { reason: input.refused ?? READING };
+      if (!input.lists) return { reason: READING };
       const at = placeAt(triangle);
-      return at < 0 ? { reason: NEITHER } : { pick: at };
+      // With one list refused what the other holds can still be picked.
+      return at < 0 ? { reason: input.refused ? UNLISTED : NEITHER } : { pick: at };
     },
     looks(part, count, hot) {
       const looks = new Uint8Array(count);
