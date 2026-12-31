@@ -105,6 +105,7 @@ fn a_shank_wider_than_the_v_keeps_off_a_shoulder() {
     let profile = [[0.0, PEG], [8.0, PEG], [8.0, 5.0], [12.0, 5.0]];
     let mut scene = in_a(Far::Tailstock, 10.0, &profile, thread(0.0, 8.0, |task| task.tool_id = Some("on a shank".into())));
     scene.p.steps.insert(0, lathe("turned", |_| ()));
+    turned_wider(&mut scene);
     let (file, cut) = cut(&scene);
     let [[from, _]] = not_whole(&file)[..] else { panic!("{:?}", file.warnings) };
     assert!((4.4..4.7).contains(&from), "{from}");
@@ -170,22 +171,29 @@ fn over_a_flat_of_the_peg() {
 
 /// No rapid goes through what stands: over the bar's skin all the way, or straight up and down where
 /// the file has cut. Held against the bar as the file's own moves leave it.
+fn keep_clear(tool: &str, from: f64) {
+    let profile = [[0.0, PEG], [14.0, PEG]];
+    let scene = in_a(Far::Tailstock, 5.94, &profile, thread(from, 11.0, |task| (task.tool_id, task.starts) = (Some(tool.into()), 2)));
+    let file = file_of(&scene).unwrap();
+    let moves = super::super::lathe_roughed::moves_of(&scene.p, &file, crate::axis::module_of(&scene.p).a_sign);
+    let tools = std::collections::HashMap::from([(file.program.tools[0].number, scene.p.tools.iter().find(|one| one.id == tool).unwrap().clone())]);
+    let ran = |moves: &[crate::around::RoundMove]| {
+        let mut bar = crate::around::Around::uncut(crate::views::Shape::Round { diameter: 5.94 }, 100.0, 0.1);
+        crate::around::run_meaning(&mut bar.cutting(), moves, &tools, 1800.0, None, Some([0.0, f64::INFINITY])).problems
+    };
+    assert_eq!(ran(&moves), []);
+    assert!(moves.iter().filter(|m| m.rapid && m.stroke.from[0] != m.stroke.to[0]).all(|m| m.stroke.from[2].min(m.stroke.to[2]) > PEG));
+    // As rapids the cuts themselves are found.
+    let planted: Vec<_> = moves.iter().map(|m| crate::around::RoundMove { rapid: true, ..*m }).collect();
+    assert!(!ran(&planted).is_empty());
+}
+
 #[test]
 fn rapids_keep_clear_of_the_bar() {
-    let profile = [[0.0, PEG], [14.0, PEG]];
-    for (tool, from) in [("v", 3.0), ("sharp", 0.0)] {
-        let scene = in_a(Far::Tailstock, 5.94, &profile, thread(from, 11.0, |task| (task.tool_id, task.starts) = (Some(tool.into()), 2)));
-        let file = file_of(&scene).unwrap();
-        let moves = super::super::lathe_roughed::moves_of(&scene.p, &file, crate::axis::module_of(&scene.p).a_sign);
-        let tools = std::collections::HashMap::from([(file.program.tools[0].number, scene.p.tools.iter().find(|one| one.id == tool).unwrap().clone())]);
-        let ran = |moves: &[crate::around::RoundMove]| {
-            let mut bar = crate::around::Around::uncut(crate::views::Shape::Round { diameter: 5.94 }, 100.0, 0.1);
-            crate::around::run_meaning(&mut bar.cutting(), moves, &tools, 1800.0, None, Some([0.0, f64::INFINITY])).problems
-        };
-        assert_eq!(ran(&moves), []);
-        assert!(moves.iter().filter(|m| m.rapid && m.stroke.from[0] != m.stroke.to[0]).all(|m| m.stroke.from[2].min(m.stroke.to[2]) > PEG));
-        // As rapids the cuts themselves are found.
-        let planted: Vec<_> = moves.iter().map(|m| crate::around::RoundMove { rapid: true, ..*m }).collect();
-        assert!(!ran(&planted).is_empty());
-    }
+    keep_clear("v", 3.0);
+}
+
+#[test]
+fn rapids_of_a_sharp_v_keep_clear_of_the_bar() {
+    keep_clear("sharp", 0.0);
 }

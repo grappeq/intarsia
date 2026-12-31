@@ -58,7 +58,11 @@ fn a_stem_thicker_than_the_root_is_cut_and_said() {
     let (said, least) = on_a_stem(&[[0.0, 2.97], [10.0, 2.97], [10.0, 4.0], [15.0, 4.0]], [0.0, 10.0], 5.23);
     assert_eq!(said, ["This step cuts into the stem that \"turned\" above leaves, 5.23 mm thick at 30 mm from the jaws' tips: only that stem drives the part. The thread runs on over it and leaves 4.69 mm, as thick as its root."]);
     assert!((least - 4.69).abs() < 0.02, "{least}");
-    // Past a chamfer the stem is thinner than the root: the V goes over it and cuts nothing.
+}
+
+/// Past a chamfer the stem is thinner than the root: the V goes over it and cuts nothing.
+#[test]
+fn a_stem_thinner_than_the_root_is_left_as_it_is() {
     let (said, least) = on_a_stem(&[[0.0, 2.2], [0.77, 2.97], [10.0, 2.97], [10.0, 4.0], [15.0, 4.0]], [0.77, 10.0], 3.38);
     assert_eq!((said, least), (Vec::new(), 3.38));
 }

@@ -1,6 +1,6 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 6 of 8 done
+Plan of 2026-12-31 · 6 of 9 done
 
 - [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [x] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
@@ -10,6 +10,7 @@ Plan of 2026-12-31 · 6 of 8 done
 - [ ] W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · waits for the owner
 - [x] W? A step below a thread is told how thin the thread made a stem or a neck, not how thick it was left · 2026-12-31 · e4888d25
 - [ ] W? By a shoulder the first pass goes down in more depths than it needs, over air: the bar counts as thick as the shoulder within the V's radius · to build
+- [ ] W? Grooves gives a file whose shank goes into the bar past an open end: the list finds it once the file is made, and the step does not refuse it · to build
 
 An outside thread on a bar on the 4th axis: a V cutter over the axis goes along X while the bar turns,
 one lead to a turn. It stands on [the grooves' plan](grooves-plan.md) and
@@ -110,7 +111,9 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
   asked to keep the cut stock, which it does today for two mills or more: else each pass beside the
   first would go down through air again. `way.rs` stays the grooves' own, and the thread has its places from
   its numbers.
-- **At a free end** the V comes in from the air. **By a shoulder** its slope keeps it off. **In the middle
+- **At a free end** the V comes in from the air, or through what a profile leaves there: its middle goes
+  half the groove's width past the end, and the depths are counted from what stands. A stem is no longer
+  than the profile's mill is wide, and a wide shank comes past it. **By a shoulder** its slope keeps it off. **In the middle
   of a bar** it lifts out. The step says from where to where the thread is not whole.
 - **"Last pass twice"** as in Grooves. The G-code of Grooves stays the same to the byte.
 
@@ -122,6 +125,8 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
 | The peg is no thicker than the thread's root | Always |
 | The peg is so thick that no crest stays between two turns | The groove is a pitch wide at the peg's skin: M6 × 1 exact from 6.22 mm, as a bought screw from 6.14 |
 | The bar still stands thicker than the peg | By over 0.05 mm, the bar as Grooves counts it: as it was put in, and the lathe profiles above that count as cut |
+| The shank, or the V's side over its cutting edges, would go into the bar beside the thread | Past an end that is free in the drawing, or beside a stretch in the middle. The bar as the profiles left it. Its own edges may cut there |
+| The cutting edges are shorter than the thread is deep | Always |
 | What holds the bar, or another part, is in the way | As in Grooves, but refused: a thread cut short is no thread |
 | The picked thread is not where it was | The part's file has changed. It says to pick it again |
 | The picked groove is no thread | It says why, and to cut it with Grooves |
@@ -141,7 +146,8 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
 - **A stem or a neck the thread runs on over** is as thick as the root for the steps below it, where it was
   left thicker: a cut into or past it says that, names the thread, and goes by it whether a far stem is under
   4 mm. Only the half a groove's width that the thread goes past its end counts so. A bar with no profile's stem or neck
-  there has none that a step is told of.
+  there has none that a step is told of. Of another part's stem that only the V's side comes into, the thread
+  is told to keep clear.
 - **The project file** gets a step of its own, `bar_thread`, in the next free version, 36 today. An
   older file reads as it was.
 

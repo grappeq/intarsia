@@ -300,16 +300,31 @@ fn less_than_a_turn_is_too_short() {
 
 /// Dams across the groove, a little of a turn wide, and what is left on both sides of one is a
 /// turn long or longer.
+fn is_none_in_pieces(dams: &[f64]) {
+    let part = bar(&[(0.0, 14.0, 560)], &[(-PI, PI, 480)], |x| x * TAU / 2.0, |x, a| {
+        if dams.iter().any(|dam| (x - dam).abs() < 0.08) { R } else { v([30.0; 2], 0.8, from_nearest(1, a) * 2.0 / TAU) }
+    });
+    assert_eq!(why(&part, dams.len() + 1), [NoThread::InPieces], "{dams:?}");
+}
+
 #[test]
-fn a_thread_in_pieces_is_none_however_long_they_are() {
-    let turn = |x: f64| x * TAU / 2.0;
-    for dams in [&[8.0][..], &[3.1, 6.7, 9.0], &[4.0, 4.9, 5.8]] {
-        let part = bar(&[(0.0, 14.0, 560)], &[(-PI, PI, 480)], turn, |x, a| {
-            if dams.iter().any(|dam| (x - dam).abs() < 0.08) { R } else { v([30.0; 2], 0.8, from_nearest(1, a) * 2.0 / TAU) }
-        });
-        assert_eq!(why(&part, dams.len() + 1), [NoThread::InPieces], "{dams:?}");
-    }
-    // One of two starts, and the other whole.
+fn a_thread_in_two_pieces_is_none() {
+    is_none_in_pieces(&[8.0]);
+}
+
+#[test]
+fn a_thread_in_four_pieces_is_none() {
+    is_none_in_pieces(&[3.1, 6.7, 9.0]);
+}
+
+#[test]
+fn a_thread_in_pieces_close_together_is_none() {
+    is_none_in_pieces(&[4.0, 4.9, 5.8]);
+}
+
+/// One of two starts, and the other whole.
+#[test]
+fn a_thread_with_one_start_in_pieces_is_none() {
     let part = bar(&[(0.0, 14.0, 560)], &[(-PI, PI, 480)], |x| x * TAU / 4.0, |x, a| {
         if a.abs() < PI / 2.0 && (x - 6.0).abs() < 0.08 { R } else { v([30.0; 2], 0.8, from_nearest(2, a) * 4.0 / TAU) }
     });

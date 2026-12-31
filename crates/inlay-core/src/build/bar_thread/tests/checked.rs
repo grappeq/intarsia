@@ -137,16 +137,23 @@ fn with_a_pocket(into: f64, first: bool) -> Timeline {
 }
 
 /// No deeper than the thread's root, 0.62: over its crests that is a cut into the part all the same.
+fn a_pocket_is_found(first: bool) {
+    let t = with_a_pocket(0.5, first);
+    let found = cuts(&t);
+    let of = |what: &str| found.iter().find(|(said, _)| said == what).map_or(0.0, |(_, most)| *most);
+    assert!(of("pocket took") > 0.4, "{first} {found:?}");
+    assert!(of("the end") > 0.4, "{first} {found:?}");
+    assert_eq!((of("x round"), of("x took")), (0.0, 0.0), "{first} {found:?}");
+}
+
 #[test]
-fn another_steps_cut_in_the_peg_is_found() {
-    for first in [true, false] {
-        let t = with_a_pocket(0.5, first);
-        let found = cuts(&t);
-        let of = |what: &str| found.iter().find(|(said, _)| said == what).map_or(0.0, |(_, most)| *most);
-        assert!(of("pocket took") > 0.4, "{first} {found:?}");
-        assert!(of("the end") > 0.4, "{first} {found:?}");
-        assert_eq!((of("x round"), of("x took")), (0.0, 0.0), "{first} {found:?}");
-    }
+fn another_steps_cut_in_the_peg_before_it_is_found() {
+    a_pocket_is_found(true);
+}
+
+#[test]
+fn another_steps_cut_in_the_peg_after_it_is_found() {
+    a_pocket_is_found(false);
 }
 
 /// The same list twice, and one that turns the bar to one more side after the thread was kept.

@@ -17,7 +17,8 @@
 //!   neck there, or is free. A profile on picked faces cuts no stem, and is told of one as any
 //!   other step is.
 //! - **A thread on the bar runs on over a stem** past an end it goes to, and is told how thick that
-//!   leaves it. The steps below it are told of the stem as the thread left it ([`Threads`]).
+//!   leaves it. Of a stem that it does not run over and its V's side comes into, it is told as any
+//!   other step is. The steps below it are told of the stem as the thread left it ([`Threads`]).
 //! - **Past a far stem** thinner than [`THIN`] it is said as past a neck: that stem alone drives
 //!   the bar there ([`past_thin`]). It is said to a second profile of the same part too, whose
 //!   wider mill comes past it, and not to the parting off of that end. A thicker one says
@@ -25,7 +26,7 @@
 
 use super::super::counts::Counted;
 use super::super::lathe::{hundredth, stems, Stem};
-use super::super::turning_tasks::{End, OnTheAxis};
+use super::super::turning_tasks::{End, OnTheAxis, SAME_PLACE};
 use super::threaded::{hundredths, Thick, Threads};
 use super::{goes_on, Cuts};
 use crate::project::{Project, Task};
@@ -77,15 +78,21 @@ fn into_stems<'p>(counted: &Counted, index: usize, cuts: &Cuts, all: &[Stem], th
         Task::BarThread(_) => super::super::bar_thread::above(project, index + 1, counted.parts, at_hand).pop().filter(|(at, _)| *at == index),
         _ => None,
     };
-    // A thread that runs out over an end is cut into the stem there, however it is laid.
-    let mend = thread.map_or("Keep this step clear of it.".to_string(), |(_, left)| {
-        let root = 2.0 * left.points().iter().map(|p| p[1]).fold(0.0, f64::max);
-        format!("The thread runs on over it and leaves {} mm, as thick as its root.", hundredth(root))
-    });
+    // A thread that runs out over an end is cut into the stem there, however it is laid. One whose V
+    // comes beside its thread into another is to be kept clear of that as any step.
+    let mend = |stem: &Stem| {
+        let [from, to] = all_along(stem);
+        let runs_over = thread.as_ref().and_then(|(_, left)| {
+            let (low, high) = left.ends()?;
+            let over = [low.max(from), high.min(to)];
+            (over[1] - over[0] > SAME_PLACE).then(|| 2.0 * left.furthest(over[0], over[1]))
+        });
+        runs_over.map_or("Keep this step clear of it.".to_string(), |root| format!("The thread runs on over it and leaves {} mm, as thick as its root.", hundredth(root)))
+    };
     let line = |(model, end): (u32, End)| {
         let (stem, thick) = cut_into.iter().find(|(stem, _)| (stem.model, stem.end) == (model, end))?;
         let does = if end == End::Chuck { "drives the part" } else { "joins the part to what holds the bar's far end" };
-        Some(format!("This step cuts into {}: only that stem {does}. {mend}", threads.said("stem", stem.name, (*thick, hundredth), stem.face)))
+        Some(format!("This step cuts into {}: only that stem {does}. {}", threads.said("stem", stem.name, (*thick, hundredth), stem.face), mend(stem)))
     };
     (ends.iter().copied().filter_map(line).collect(), ends)
 }

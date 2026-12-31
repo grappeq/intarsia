@@ -190,17 +190,24 @@ fn a_thread_of_rough_triangles_that_fades_out() {
     fades_as_it_is_drawn(Screw { end: End::Fades, ..Screw::of(10.0, 1.5) }, ROUGH);
 }
 
+fn leaves_what_is_past_it(hand: Hand, starts: u32) {
+    let screw = Screw { end: End::Square, chamfer: true, hand, starts, turned: 0.2, ..M6() };
+    let scene = drawn(&screw.part(FINE), Far::Tailstock, |_| ());
+    let (file, cut) = cut(&scene);
+    assert!(into(&scene, &file) < 0.05, "{}", into(&scene, &file));
+    let past = (0..36).map(|k| cut.stands(9.06, f64::from(k) / 36.0, 3.0)).fold(f64::INFINITY, f64::min);
+    assert!(past > 2.95, "{past}");
+    assert!(said(&file).len() == 1 && file.warnings[0].starts_with("The thread is not whole from 8."), "{:?}", file.warnings);
+}
+
 #[test]
 fn a_thread_that_ends_in_the_bar_leaves_what_is_past_it() {
-    for (hand, starts) in [(Hand::Right, 1), (Hand::Left, 2)] {
-        let screw = Screw { end: End::Square, chamfer: true, hand, starts, turned: 0.2, ..M6() };
-        let scene = drawn(&screw.part(FINE), Far::Tailstock, |_| ());
-        let (file, cut) = cut(&scene);
-        assert!(into(&scene, &file) < 0.05, "{}", into(&scene, &file));
-        let past = (0..36).map(|k| cut.stands(9.06, f64::from(k) / 36.0, 3.0)).fold(f64::INFINITY, f64::min);
-        assert!(past > 2.95, "{past}");
-        assert!(said(&file).len() == 1 && file.warnings[0].starts_with("The thread is not whole from 8."), "{:?}", file.warnings);
-    }
+    leaves_what_is_past_it(Hand::Right, 1);
+}
+
+#[test]
+fn two_starts_that_end_in_the_bar_leave_what_is_past_them() {
+    leaves_what_is_past_it(Hand::Left, 2);
 }
 
 /// How far a drawn round root is cut into. The V is flat at its tip, and by the numbers alone its
@@ -310,30 +317,57 @@ fn turned_end_for_end_and_tilted() {
 }
 
 /// Root and flanks both nearer the axis by half of it, or further out.
+fn moves_root_and_flanks_alike(thinner: f64, screw: Screw) {
+    let scene = drawn(&screw.part(FINE), Far::Tailstock, |task| (task.thinner, task.ridge) = (thinner, 0.005));
+    let (file, cut) = cut(&scene);
+    let is = Is { flanks: 5.3505 - thinner, root: 4.7732 - thinner, pitch: 1.0, starts: 1, hand: 1.0 };
+    let [deep, stays] = is.off(&cut, [1.0, 8.9], |_| 3.0);
+    assert!(deep < 0.02 && stays < 0.02, "{thinner}: {deep} too deep, {stays} stays");
+    assert_eq!(said(&file), [""; 0]);
+}
+
 #[test]
 fn thinner_moves_root_and_flanks_alike() {
-    for (thinner, screw) in [(0.1, M6()), (0.2, Screw { chamfer: true, end: End::Relief, ..M6() }), (-0.2, M6())] {
-        let scene = drawn(&screw.part(FINE), Far::Tailstock, |task| (task.thinner, task.ridge) = (thinner, 0.005));
-        let (file, cut) = cut(&scene);
-        let is = Is { flanks: 5.3505 - thinner, root: 4.7732 - thinner, pitch: 1.0, starts: 1, hand: 1.0 };
-        let [deep, stays] = is.off(&cut, [1.0, 8.9], |_| 3.0);
-        assert!(deep < 0.02 && stays < 0.02, "{thinner}: {deep} too deep, {stays} stays");
-        assert_eq!(said(&file), [""; 0]);
-    }
+    moves_root_and_flanks_alike(0.1, M6());
+}
+
+#[test]
+fn thinner_into_a_relief_groove_moves_root_and_flanks_alike() {
+    moves_root_and_flanks_alike(0.2, Screw { chamfer: true, end: End::Relief, ..M6() });
+}
+
+#[test]
+fn thicker_moves_root_and_flanks_alike() {
+    moves_root_and_flanks_alike(-0.2, M6());
 }
 
 /// What stands beside the thread is not cut however much thinner it is: a shoulder, and what the
 /// groove ends in. Nor by the shank.
-#[test]
-fn thinner_takes_nothing_beside_the_thread() {
-    for (end, tool) in [(End::Shoulder, "v"), (End::Square, "v"), (End::Shoulder, "on a shank")] {
-        let screw = Screw { end, ..M6() };
-        let scene = drawn(&screw.part(FINE), Far::Tailstock, |task| (task.thinner, task.tool_id) = (0.2, Some(tool.into())));
-        let (_, cut) = cut(&scene);
-        let out = if end == End::Shoulder { 4.5 } else { 3.0 };
-        for x in [9.01, 9.05, 9.2, 9.7] {
-            let least = (0..72).map(|k| cut.stands(x, f64::from(k) / 72.0, out)).fold(f64::INFINITY, f64::min);
-            assert!(least > out - 0.01, "{end:?} {tool}: {least} at {x}");
-        }
+fn takes_nothing_beside_the_thread(end: End, tool: &str) {
+    let screw = Screw { end, ..M6() };
+    let mut scene = drawn(&screw.part(FINE), Far::Tailstock, |task| (task.thinner, task.tool_id) = (0.2, Some(tool.into())));
+    if tool != "v" {
+        turned_wider(&mut scene);
     }
+    let (_, cut) = cut(&scene);
+    let out = if end == End::Shoulder { 4.5 } else { 3.0 };
+    for x in [9.01, 9.05, 9.2, 9.7] {
+        let least = (0..72).map(|k| cut.stands(x, f64::from(k) / 72.0, out)).fold(f64::INFINITY, f64::min);
+        assert!(least > out - 0.01, "{end:?} {tool}: {least} at {x}");
+    }
+}
+
+#[test]
+fn thinner_takes_nothing_of_a_shoulder() {
+    takes_nothing_beside_the_thread(End::Shoulder, "v");
+}
+
+#[test]
+fn thinner_takes_nothing_of_what_it_ends_in() {
+    takes_nothing_beside_the_thread(End::Square, "v");
+}
+
+#[test]
+fn thinner_takes_nothing_of_a_shoulder_by_its_shank() {
+    takes_nothing_beside_the_thread(End::Shoulder, "on a shank");
 }

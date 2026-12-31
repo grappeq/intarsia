@@ -53,60 +53,110 @@ fn along(m: &mut RoundMove, by: f64) {
 #[test]
 fn as_it_was_written_nothing_is_found() {
     assert_eq!(found(m6(|_| ()), |_| ()), 0.0);
+}
+
+#[test]
+fn as_a_left_hand_was_written_nothing_is_found() {
     assert_eq!(found(m6(|task| task.hand = Hand::Left), |_| ()), 0.0);
+}
+
+#[test]
+fn as_three_starts_were_written_nothing_is_found() {
     assert_eq!(found(m6(|task| task.starts = 3), |_| ()), 0.0);
 }
 
-#[test]
-fn deeper_than_the_root() {
-    let by = |by: f64| found(m6(|_| ()), move |m| {
+fn deeper_than_the_root(by: f64, off: f64) {
+    let most = found(m6(|_| ()), move |m| {
         m.stroke.from[2] -= by;
         m.stroke.to[2] -= by;
     });
-    assert!((by(0.1) - 0.1).abs() < 0.02, "{}", by(0.1));
-    assert!((by(0.3) - 0.3).abs() < 0.05, "{}", by(0.3));
+    assert!((most - by).abs() < off, "{by}: {most}");
+}
+
+#[test]
+fn a_tenth_deeper_than_the_root() {
+    deeper_than_the_root(0.1, 0.02);
+}
+
+#[test]
+fn much_deeper_than_the_root() {
+    deeper_than_the_root(0.3, 0.05);
 }
 
 /// To one side, and to both by a V moved each way in turn.
-#[test]
-fn wider_than_the_groove() {
-    for by in [0.06, -0.06, 0.2] {
-        // Up a flank of 60° the V cuts 1.73 times as deep as it went aside.
-        let most = found(m6(|_| ()), |m| along(m, by));
-        assert!((0.08..1.0).contains(&most), "{by} {most}");
-    }
+fn wider(by: f64) {
+    // Up a flank of 60° the V cuts 1.73 times as deep as it went aside.
+    let most = found(m6(|_| ()), |m| along(m, by));
+    assert!((0.08..1.0).contains(&most), "{by} {most}");
 }
 
 #[test]
-fn half_a_pitch_off_or_turned() {
+fn wider_than_the_groove_to_the_far_end() {
+    wider(0.06);
+}
+
+#[test]
+fn wider_than_the_groove_to_the_low_end() {
+    wider(-0.06);
+}
+
+#[test]
+fn much_wider_than_the_groove() {
+    wider(0.2);
+}
+
+#[test]
+fn half_a_pitch_off() {
     assert!(found(m6(|_| ()), |m| along(m, 0.5)) > 0.5);
+}
+
+#[test]
+fn turned_round_the_bar() {
     assert!(found(m6(|_| ()), |m| m.stroke.turned = m.stroke.turned.map(|a| a + 141.0)) > 0.5);
 }
 
 #[test]
-fn the_wrong_hand() {
+fn the_wrong_way_round() {
     let turned_back = |m: &mut RoundMove| m.stroke.turned = m.stroke.turned.map(|a| 180.0 - a);
     assert!(found(m6(|_| ()), turned_back) > 0.5);
+}
+
+#[test]
+fn the_wrong_hand() {
     let [with, _] = found_both(m6(|task| task.hand = Hand::Left), Some(m6(|_| ())), |_| ());
     assert!(with.unwrap().most > 0.5);
 }
 
 /// A thread that goes on where the step's stretch does not.
+fn is_found_beside(asked: Step) {
+    let [with, _] = found_both(m6(|_| ()), Some(asked), |_| ());
+    assert!(with.unwrap().most > 0.5);
+}
+
 #[test]
-fn beside_the_stretch() {
-    for asked in [thread(5.0, 13.0, |_| ()), thread(3.0, 11.0, |_| ())] {
-        let [with, _] = found_both(m6(|_| ()), Some(asked), |_| ());
-        assert!(with.unwrap().most > 0.5);
-    }
+fn before_the_stretch() {
+    is_found_beside(thread(5.0, 13.0, |_| ()));
+}
+
+#[test]
+fn past_the_stretch() {
+    is_found_beside(thread(3.0, 11.0, |_| ()));
 }
 
 /// Of another lead, or of more starts than asked for.
+fn is_another_thread(cut: Step) {
+    let [with, _] = found_both(cut, Some(m6(|_| ())), |_| ());
+    assert!(with.unwrap().most > 0.3);
+}
+
 #[test]
-fn another_thread() {
-    for cut in [m6(|task| task.pitch = 0.75), m6(|task| task.starts = 2)] {
-        let [with, _] = found_both(cut, Some(m6(|_| ())), |_| ());
-        assert!(with.unwrap().most > 0.3);
-    }
+fn another_lead() {
+    is_another_thread(m6(|task| task.pitch = 0.75));
+}
+
+#[test]
+fn more_starts() {
+    is_another_thread(m6(|task| task.starts = 2));
 }
 
 /// A step that turns the bar and is no thread asks nothing of a peg.

@@ -2374,7 +2374,11 @@ that still stands thicker than the peg is refused.
 
 - A peg that is not round and of one thickness, no thicker than the thread's root, or so thick
   that no crest would stay between two turns.
-- A flat or ball end mill, a thread mill, a blunter V, or a shank that would run into the peg.
+- A flat or ball end mill, a thread mill, a blunter V, or a V whose cutting edges are shorter than the
+  thread is deep.
+- A shank, or a V's side above its cutting edges, that would run into the peg or into a bar that stands
+  thicker beside the thread. The V goes a little past an open end. Turn the bar down further there with a
+  wider mill, or take a V with longer edges and a narrower shank.
 - Something holding the bar, or another part, in the way: a thread is not cut short.
 - A picked thread that is no longer where it was, or a drawn groove that is no thread (cut it with
   **Grooves**).

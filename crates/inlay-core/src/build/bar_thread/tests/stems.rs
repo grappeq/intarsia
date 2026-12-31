@@ -157,18 +157,48 @@ fn a_cut_into_the_low_stem_is_told_how_thin_the_thread_made_it() {
 
 /// The same thread drawn on the part on to its face, and cut a tenth thinner than that: by the root as
 /// it is cut.
+fn a_drawn_thread_thins_the_stem(thinner: f64, root: &str) {
+    let screw = Screw { end: DrawnEnd::Face, ..Screw::of(5.0, 1.0) };
+    let mut scene = drawn(&screw.part(0.01), Far::Tailstock, |task| task.thinner = thinner);
+    scene.p.tools.push(twist_drill());
+    let mut scene = scene.with(&turned(&[[0.0, 3.0], [15.0, 3.0]], 48), 60.0, [0.0; 2]);
+    scene.p.steps.push(second("last"));
+    assert_eq!(of(&scene, "last"), [past("x", root, "x").replace("at 48", "at 42")], "{thinner}");
+    scene.p.steps[1].suppressed = true;
+    assert_eq!(of(&scene, "last"), [""; 0]);
+}
+
 #[test]
 fn a_drawn_thread_thins_the_stem_as_one_by_its_numbers() {
-    for (thinner, root) in [(0.0, "3.77"), (0.1, "3.67")] {
-        let screw = Screw { end: DrawnEnd::Face, ..Screw::of(5.0, 1.0) };
-        let mut scene = drawn(&screw.part(0.01), Far::Tailstock, |task| task.thinner = thinner);
-        scene.p.tools.push(twist_drill());
-        let mut scene = scene.with(&turned(&[[0.0, 3.0], [15.0, 3.0]], 48), 60.0, [0.0; 2]);
-        scene.p.steps.push(second("last"));
-        assert_eq!(of(&scene, "last"), [past("x", root, "x").replace("at 48", "at 42")], "{thinner}");
-        scene.p.steps[1].suppressed = true;
-        assert_eq!(of(&scene, "last"), [""; 0]);
-    }
+    a_drawn_thread_thins_the_stem(0.0, "3.77");
+}
+
+#[test]
+fn a_drawn_thread_cut_thinner_thins_the_stem_by_as_much_more() {
+    a_drawn_thread_thins_the_stem(0.1, "3.67");
+}
+
+/// Of the stems that the thread runs on over it says so, and of another part's, which only the V's side
+/// comes into, that it is to be kept clear of that. Past 30 to 40 the V goes to 43.45, and the stem
+/// before 45 begins at 41.83.
+#[test]
+fn a_stem_that_the_thread_does_not_run_over_is_told_of_as_by_any_step() {
+    let at = |second_at: f64| {
+        let peg = turned(&[[0.0, M6], [10.0, M6]], 120);
+        let scene = of_the(peg, Far::Tailstock, 12.0, thread(0.0, 10.0, |_| ())).with(&turned(&[[0.0, 5.0], [15.0, 5.0]], 48), second_at, [0.0; 2]);
+        of(&scene.steps(vec![turned_down(), Step { name: "second".into(), ..second("second") }, thread(0.0, 10.0, |_| ())]), "x")
+    };
+    let runs_over = |x: u32, does: &str| format!("This step cuts into the stem that \"turned\" above leaves, 5.23 mm thick at {x} mm from the jaws' tips: only that stem {does}. The thread runs on over it and leaves 4.69 mm, as thick as its root.");
+    let own = [runs_over(30, "drives the part"), runs_over(40, "joins the part to what holds the bar's far end")];
+    let other = "This step cuts into the stem that \"second\" above leaves, 9.6 mm thick at 45 mm from the jaws' tips: only that stem drives the part. Keep this step clear of it.".to_string();
+    let mut said = at(45.0);
+    said.sort();
+    let mut wanted = [&own[..], &[other]].concat();
+    wanted.sort();
+    assert_eq!(said, wanted);
+    let mut said = at(50.0);
+    said.sort();
+    assert_eq!(said, own);
 }
 
 /// A neck is told of however thick it is, so the step goes above the parting off.

@@ -20,6 +20,7 @@ mod ends;
 mod facts;
 mod listed;
 mod measured;
+mod past_the_end;
 mod pegs;
 mod said;
 mod stands;
@@ -84,6 +85,13 @@ fn of_the(part: Vec<Triangle>, far: Far, thick: f64, step: Step) -> Scene {
     let mut scene = Scene::bar_of(BarShape::Round, far, [100.0, thick]).with(&part, LOW, [0.0; 2]);
     scene.p.tools.extend(cutters());
     scene.steps(vec![step])
+}
+
+/// The bar is turned down first with a mill of 4 and not of 3.175, so that a shank of 6 goes past the ends of the
+/// part beside the bar.
+fn turned_wider(scene: &mut Scene) {
+    scene.p.tools.push(super::lathe_roughed::mill_of("wide", 4.0));
+    scene.p.steps[0] = super::turning_tasks::lathe("turned", |task| task.clearing_tool_ids = vec!["wide".into()]);
 }
 
 fn file_of(scene: &Scene) -> Result<Built, Vec<String>> {

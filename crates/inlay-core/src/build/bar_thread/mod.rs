@@ -5,6 +5,8 @@
 //! - **The numbers** ([`numbers`]) are [`crate::screws`]', or read from the picked thread ([`drawn`]):
 //!   from there on both are one. Where the V's passes lie across the groove for them is
 //!   [`across`]'s, and from where to where along the bar they go [`along`]'s.
+//! - **What of the V does not cut** may go into nothing that stands of the bar beside the thread
+//!   ([`bare`]).
 //! - **Each pass** goes along one groove after the other, depth by depth from what stands of the
 //!   bar, as the grooves of a part are cut ([`super::grooves::passes`], [`super::grooves::bar`]).
 //! - **What is refused and said** in words is mostly [`said`]'s.
@@ -15,6 +17,7 @@
 
 mod across;
 mod along;
+mod bare;
 mod drawn;
 pub mod facts;
 pub mod listed;
@@ -239,6 +242,9 @@ impl<'a> Job<'a> {
         let passes = laid.passes(task.ridge);
         let ways: Vec<Vec<Place>> = (0..numbers.starts).flat_map(|start| passes.iter().map(move |pass| (start, *pass))).map(|(start, pass)| along.way(pass, &Turns::of(numbers, start))).filter(|way| way.len() > 1).collect();
         self.room(&ways)?;
+        if let Some(why) = bare::refused(tool, cutter, &bar, &ways, stretch, part.ends) {
+            return Err(vec![why]);
+        }
 
         let ((rows, mut warnings, mut notes), into) = self.goes_in(turned)?;
         let Some((_, row)) = rows.first() else { return Err(vec![format!("Choose {WHAT}.")]) };
@@ -278,7 +284,8 @@ impl<'a> Job<'a> {
         Ok(Made { tools, moves, slowest, before: Vec::new(), warnings, notes, left_standing: Vec::new(), parted: None, means: Means::default(), as_laid: true, bar_turns: Vec::new() })
     }
 
-    /// Whether the V is as wide as the groove at the peg's skin, and its shank stays over the peg.
+    /// Whether the V is as wide as the groove at the peg's skin, and its shank and what of its side does not
+    /// cut stay over the peg.
     fn fits(&self, across: &Across, low: f64) -> Result<(), Vec<String>> {
         let (tool, wide) = (self.tool, 2.0 * across.half(across.skin));
         let mut errors = Vec::new();
@@ -288,6 +295,10 @@ impl<'a> Job<'a> {
         }
         if let Some(shank) = self.cutter.shank.filter(|shank| shank.from < across.skin - low) {
             errors.push(format!("The shank of \"{}\" is {} mm wide from {} mm over its tip on, and the thread is {} mm deep: it would run into the {}.", tool.name, num(shank.diameter), num(shank.from), up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" }));
+        }
+        let edges = bare::edges_of(tool, self.cutter);
+        if errors.is_empty() && edges < across.skin - low {
+            errors.push(format!("\"{}\" cuts no higher than {} mm over its tip, and the thread is {} mm deep: its side would run into the {}.", tool.name, num(edges), up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" }));
         }
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }

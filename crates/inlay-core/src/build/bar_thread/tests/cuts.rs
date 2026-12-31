@@ -156,17 +156,24 @@ fn a_tip_wider_than_the_root_stays_up() {
 
 /// No deeper at once than the row says, whatever the pass and wherever it goes in, and the same file
 /// each time.
+fn goes_no_deeper_at_once(tool: &str, starts: u32) {
+    // In the middle of a peg it goes in where nothing is cut.
+    let part = turned(&[[0.0, 2.97], [6.0, 2.97]], 120);
+    let scene = of_the(part.clone(), Far::Tailstock, 5.94, thread(1.0, 5.0, |task| (task.tool_id, task.starts) = (Some(tool.into()), starts)));
+    let file = file_of(&scene).unwrap();
+    let takes = judged(&scene, &file, &part, None).takes;
+    assert!(takes < 0.35 && takes > 0.2, "{tool}: {takes}");
+    assert_eq!(file.gcode, file_of(&scene).unwrap().gcode);
+}
+
 #[test]
 fn no_deeper_at_once_than_the_row_says() {
-    for (tool, starts) in [("v", 1), ("sharp", 2)] {
-        // In the middle of a peg it goes in where nothing is cut.
-        let part = turned(&[[0.0, 2.97], [6.0, 2.97]], 120);
-        let scene = of_the(part.clone(), Far::Tailstock, 5.94, thread(1.0, 5.0, |task| (task.tool_id, task.starts) = (Some(tool.into()), starts)));
-        let file = file_of(&scene).unwrap();
-        let takes = judged(&scene, &file, &part, None).takes;
-        assert!(takes < 0.35 && takes > 0.2, "{tool}: {takes}");
-        assert_eq!(file.gcode, file_of(&scene).unwrap().gcode);
-    }
+    goes_no_deeper_at_once("v", 1);
+}
+
+#[test]
+fn two_starts_of_a_sharp_v_no_deeper_at_once_than_the_row_says() {
+    goes_no_deeper_at_once("sharp", 2);
 }
 
 /// The last pass of each way once more, and the thread no other.

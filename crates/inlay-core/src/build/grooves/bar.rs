@@ -53,9 +53,20 @@ impl Bar {
     /// axis: as is known for sure, and at the most. Under it is nothing where that is 0 or less.
     pub(in super::super) fn under(&self, profile: &ToolProfile, place: &Place) -> [f64; 2] {
         let r = profile.radius;
-        let turned = self.turned.iter().map(|left| left.furthest(place.x - r, place.x + r)).fold(self.shape.roof_over(place.angle, -r, r), f64::min);
+        let turned = self.stands(place, [place.x - r, place.x + r], r);
         let on = |cut: &Around, spare: f64| turned.min(on_the_stock(cut, self.shape.corners().len(), profile, spare, place, turned));
         self.cut.as_ref().map_or([turned; 2], |cut| [on(cut, -CELL / 2.0), on(cut, CELL)])
+    }
+
+    /// How far out the bar stands from one place along it to another as the profiles left it, turned as
+    /// at a place of a way and no further than `half` to either side of the axis.
+    pub(in super::super) fn stands(&self, place: &Place, [from, to]: [f64; 2], half: f64) -> f64 {
+        self.turned.iter().map(|left| left.furthest(from, to)).fold(self.shape.roof_over(place.angle, -half, half), f64::min)
+    }
+
+    /// Where between two places along it that may change otherwise than evenly.
+    pub(in super::super) fn corners(&self, [from, to]: [f64; 2]) -> impl Iterator<Item = f64> + '_ {
+        self.turned.iter().flat_map(|left| left.points()).map(|p| p[0]).filter(move |x| (from..=to).contains(x))
     }
 
     /// Takes what a mill cuts from place to place.

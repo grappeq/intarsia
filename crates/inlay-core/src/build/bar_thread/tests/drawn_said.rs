@@ -27,21 +27,49 @@ fn v(lean: f64, off: f64) -> f64 {
 
 const PLAIN: &str = "Draw the peg plain there and cut the thread by its numbers.";
 
-/// Each kind of groove that is no thread, and what to do with it.
+// Each kind of groove that is no thread, and what to do with it.
+
+fn for_grooves(is: &str) -> String {
+    format!("The picked groove of \"part1.step\" is no thread: {is}. Cut it with Grooves.")
+}
+
 #[test]
-fn a_groove_that_is_no_thread_is_for_grooves() {
-    let grooves = |is: &str| format!("The picked groove of \"part1.step\" is no thread: {is}. Cut it with Grooves.");
-    assert_eq!(refused(&wound(24.0, 1, 12.0, |_, off| v(30.0, off)), |_| ()), grooves("it goes along the bar by more than half the thickness from each groove to the next"));
+fn a_groove_that_goes_along_too_fast_is_for_grooves() {
+    assert_eq!(refused(&wound(24.0, 1, 12.0, |_, off| v(30.0, off)), |_| ()), for_grooves("it goes along the bar by more than half the thickness from each groove to the next"));
+}
+
+#[test]
+fn a_groove_whose_flanks_lean_otherwise_is_for_grooves() {
     let leans = refused(&wound(15.0, 1, 3.0, |_, off| v(45.0, off)), |_| ());
     assert!(leans.starts_with("The picked groove of \"part1.step\" is no thread: its flanks lean 4") && leans.ends_with("° from square to the bar, and those of a thread 30° each. Cut it with Grooves."), "{leans}");
-    assert_eq!(refused(&wound(3.6, 1, 4.0, |_, off| v(30.0, off)), |_| ()), grooves("it goes straight on for less than a whole turn"));
-    assert_eq!(refused(&wound(15.0, 1, 2.0, |x, off| v(30.0, off) - x / 32.0), |_| ()), grooves("its lead or its root is not the same all along"));
-    let two = |apart: f64, deep: f64| bar(&[(0.0, 15.0, 225)], &[(-PI, PI, 480)], |x| x * TAU / 4.0, move |_, a| {
+}
+
+#[test]
+fn a_groove_of_less_than_a_turn_is_for_grooves() {
+    assert_eq!(refused(&wound(3.6, 1, 4.0, |_, off| v(30.0, off)), |_| ()), for_grooves("it goes straight on for less than a whole turn"));
+}
+
+#[test]
+fn a_groove_whose_root_falls_is_for_grooves() {
+    assert_eq!(refused(&wound(15.0, 1, 2.0, |x, off| v(30.0, off) - x / 32.0), |_| ()), for_grooves("its lead or its root is not the same all along"));
+}
+
+/// Two grooves so far apart round the bar, the second so much shallower.
+fn two(apart: f64, deep: f64) -> Vec<Triangle> {
+    bar(&[(0.0, 15.0, 225)], &[(-PI, PI, 480)], |x| x * TAU / 4.0, move |_, a| {
         let [first, second] = [a, a - apart].map(|a| from_nearest(1, a) * 4.0 / TAU);
         v(30.0, first).min((v(30.0, second) + deep).min(5.0))
-    });
-    assert_eq!(refused(&two(PI, 0.1), |_| ()), grooves("another groove that is not like it lies beside it"));
-    assert_eq!(refused(&two(PI + 0.05 * TAU / 4.0, 0.0), |_| ()), grooves("the grooves beside one another are not evenly apart"));
+    })
+}
+
+#[test]
+fn a_groove_beside_one_that_is_not_like_it_is_for_grooves() {
+    assert_eq!(refused(&two(PI, 0.1), |_| ()), for_grooves("another groove that is not like it lies beside it"));
+}
+
+#[test]
+fn grooves_that_are_not_evenly_apart_are_for_grooves() {
+    assert_eq!(refused(&two(PI + 0.05 * TAU / 4.0, 0.0), |_| ()), for_grooves("the grooves beside one another are not evenly apart"));
 }
 
 #[test]
@@ -90,7 +118,12 @@ fn the_wrong_cutter() {
     assert!(with("wide tip").starts_with("The tip of \"wide tip\" is 0.3 mm wide, and a thread with a pitch of 1 mm takes one of 0.25 mm at the most: "), "{}", with("wide tip"));
     assert!(with("narrow").starts_with("\"narrow\" is 0.7 mm wide, and the thread's groove is 0.8") && with("narrow").ends_with(" at its crest: take a V as wide as that or wider."), "{}", with("narrow"));
     assert_eq!(with("low shank"), "The shank of \"low shank\" is 6 mm wide from 0.5 mm over its tip on, and the thread is 0.62 mm deep: it would run into the part.");
-    // The size that is typed says nothing of the tip.
+}
+
+/// The size that is typed says nothing of the tip, and a blunt one leaves the root high.
+#[test]
+fn a_blunt_cutter() {
+    let part = M6().part(0.02);
     assert!(file_of(&drawn(&part, Far::Tailstock, |task| (task.diameter, task.pitch) = (1.0, 0.2))).is_ok());
     let blunt = said(&file_of(&drawn(&part, Far::Tailstock, |task| task.tool_id = Some("blunt".into()))).unwrap());
     assert!(blunt.len() == 1 && blunt[0].starts_with("The root stays 0.0") && blunt[0].contains(" mm high: the tip of \"blunt\" is 0.2 mm wide, and the root of the drawn thread is 0.1"), "{blunt:?}");

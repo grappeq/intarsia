@@ -72,27 +72,43 @@ fn agrees(scene: &Scene, part: &[Triangle], x: f64) -> Facts {
 
 const PEG: f64 = 2.97;
 
-/// By a shoulder, off a free end and in the middle of the peg.
-#[test]
-fn as_the_file_cuts_it() {
+/// By a shoulder and off a free end.
+fn as_the_file_cuts_it(tool: &str, passes: Option<usize>) {
     let shoulder = [[0.0, PEG], [12.0, PEG], [12.0, 5.0], [16.0, 5.0]];
-    for (tool, passes) in [("blunt", Some(1)), ("v", Some(3)), ("sharp", None)] {
-        let part = turned(&shoulder, 120);
-        let mut scene = in_a(Far::Tailstock, 10.0, &shoulder, thread(0.0, 12.0, |task| task.tool_id = Some(tool.into())));
-        scene.p.steps.insert(0, lathe("turned", |_| ()));
-        let is = agrees(&scene, &part, 2.3);
-        let numbers = is.numbers.unwrap();
-        // The middle of class 6g: 5.268 at the flanks.
-        assert!(near(numbers.root, 4.691, 0.002) && near(numbers.pitch_diameter, 5.268, 0.002) && near(numbers.wide_at_root, 1.0 / 6.0, 1e-9), "{numbers:?}");
-        assert!(near(numbers.wide_at_skin.unwrap(), 1.0 / 6.0 + (2.0 * PEG - numbers.root) / 3f64.sqrt(), 1e-9));
-        // A V of 30° goes up both flanks besides.
-        assert!(if passes.is_none() { is.passes.unwrap() > 4 } else { is.passes == passes }, "{tool}: {:?}", is.passes);
-        let v = is.v.unwrap();
-        let down = v.down.unwrap();
-        assert!(down[0] < 0.0 && down[1] < 12.0 && near(down[1] - v.whole.unwrap()[1], numbers.wide_at_skin.unwrap() / 2.0, 0.02), "{v:?}");
-        // A tip wider than the root stays up.
-        assert!(if tool == "blunt" { v.root > numbers.root + 0.02 } else { near(v.root, numbers.root, 1e-9) }, "{v:?}");
-    }
+    let part = turned(&shoulder, 120);
+    let mut scene = in_a(Far::Tailstock, 10.0, &shoulder, thread(0.0, 12.0, |task| task.tool_id = Some(tool.into())));
+    scene.p.steps.insert(0, lathe("turned", |_| ()));
+    let is = agrees(&scene, &part, 2.3);
+    let numbers = is.numbers.unwrap();
+    // The middle of class 6g: 5.268 at the flanks.
+    assert!(near(numbers.root, 4.691, 0.002) && near(numbers.pitch_diameter, 5.268, 0.002) && near(numbers.wide_at_root, 1.0 / 6.0, 1e-9), "{numbers:?}");
+    assert!(near(numbers.wide_at_skin.unwrap(), 1.0 / 6.0 + (2.0 * PEG - numbers.root) / 3f64.sqrt(), 1e-9));
+    // A V of 30° goes up both flanks besides.
+    assert!(if passes.is_none() { is.passes.unwrap() > 4 } else { is.passes == passes }, "{tool}: {:?}", is.passes);
+    let v = is.v.unwrap();
+    let down = v.down.unwrap();
+    assert!(down[0] < 0.0 && down[1] < 12.0 && near(down[1] - v.whole.unwrap()[1], numbers.wide_at_skin.unwrap() / 2.0, 0.02), "{v:?}");
+    // A tip wider than the root stays up.
+    assert!(if tool == "blunt" { v.root > numbers.root + 0.02 } else { near(v.root, numbers.root, 1e-9) }, "{v:?}");
+}
+
+#[test]
+fn of_a_blunt_v_as_the_file_cuts_it() {
+    as_the_file_cuts_it("blunt", Some(1));
+}
+
+#[test]
+fn of_a_v_as_the_file_cuts_it() {
+    as_the_file_cuts_it("v", Some(3));
+}
+
+#[test]
+fn of_a_sharp_v_as_the_file_cuts_it() {
+    as_the_file_cuts_it("sharp", None);
+}
+
+#[test]
+fn in_the_middle_of_a_peg_as_the_file_cuts_it() {
     let middle = [[0.0, PEG], [18.0, PEG]];
     let scene = in_a(Far::Tailstock, 5.94, &middle, thread(3.0, 15.0, |task| (task.starts, task.hand, task.tool_id) = (2, Hand::Left, Some("blunt".into()))));
     let is = agrees(&scene, &turned(&middle, 120), 7.3);
@@ -108,19 +124,32 @@ fn of_a_drawn_thread() {
     assert!(near(numbers.root, 10.0 - 1.2268 * 1.5 - 0.1, 0.02) && near(numbers.pitch_diameter, 10.0 - 0.6495 * 1.5 - 0.1, 0.02), "{numbers:?}");
 }
 
-/// A peg over the largest screw, one under the least, and a root that a wide tip leaves high.
+/// What is said of a peg so thick before it is built, which its file says too.
+fn will_warn_of(peg: f64, tool: &str) -> Vec<String> {
+    let profile = [[0.0, peg / 2.0], [12.0, peg / 2.0], [12.0, 5.0], [16.0, 5.0]];
+    let mut scene = in_a(Far::Tailstock, 10.0, &profile, thread(0.0, 12.0, |task| task.tool_id = Some(tool.into())));
+    scene.p.steps.insert(0, lathe("turned", |_| ()));
+    agrees(&scene, &turned(&profile, 120), 2.3).warnings
+}
+
 #[test]
-fn what_the_file_will_warn_of() {
-    let said = |peg: f64, tool: &str| {
-        let profile = [[0.0, peg / 2.0], [12.0, peg / 2.0], [12.0, 5.0], [16.0, 5.0]];
-        let mut scene = in_a(Far::Tailstock, 10.0, &profile, thread(0.0, 12.0, |task| task.tool_id = Some(tool.into())));
-        scene.p.steps.insert(0, lathe("turned", |_| ()));
-        agrees(&scene, &turned(&profile, 120), 2.3).warnings
-    };
-    assert_eq!(said(5.94, "v"), [""; 0]);
-    assert!(matches!(&said(6.0, "v")[..], [line] if line.contains("5.97 at the most")));
-    assert!(matches!(&said(5.6, "v")[..], [line] if line.contains("at the least")));
-    assert!(matches!(&said(5.94, "blunt")[..], [line] if line.starts_with("The root stays ")));
+fn the_file_will_warn_of_nothing() {
+    assert_eq!(will_warn_of(5.94, "v"), [""; 0]);
+}
+
+#[test]
+fn the_file_will_warn_of_a_peg_over_the_largest_screw() {
+    assert!(matches!(&will_warn_of(6.0, "v")[..], [line] if line.contains("5.97 at the most")));
+}
+
+#[test]
+fn the_file_will_warn_of_a_peg_under_the_least_screw() {
+    assert!(matches!(&will_warn_of(5.6, "v")[..], [line] if line.contains("at the least")));
+}
+
+#[test]
+fn the_file_will_warn_of_a_root_that_a_wide_tip_leaves_high() {
+    assert!(matches!(&will_warn_of(5.94, "blunt")[..], [line] if line.starts_with("The root stays ")));
 }
 
 /// Each thing that is not there yet leaves out what hangs on it and no more, and says why.
