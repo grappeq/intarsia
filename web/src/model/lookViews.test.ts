@@ -114,10 +114,12 @@ describe("the chuck and the tailstock about a bar at a slant", () => {
     expect(view.ends).toHaveLength(1);
     expect(view.ends[0]).toMatchObject({ from: -15, to: 0, round: false, deep: 44, high: 30 });
     expect((view.ends[0] as { tilt: number }).tilt).toBeCloseTo(Math.PI / 6);
-    const [y, z] = [-22.1, 15.1];
     const [c, s] = [Math.cos(Math.PI / 6), 0.5];
-    expect(view.mark.from[1]).toBeCloseTo(deep / 2 + c * y - s * z);
-    expect(view.mark.from[2]).toBeCloseTo(-high / 2 + s * y + c * z);
+    expect(view.mark.out[0]).toBeCloseTo(-s);
+    expect(view.mark.out[1]).toBeCloseTo(c);
+    expect(view.mark.side[0]).toBeCloseTo(c);
+    expect(view.mark.side[1]).toBeCloseTo(s);
+    expect(view.mark.face).toBe(15);
   });
   it("draws nothing at a slant without the depth of the page", () => {
     expect(axisView(held, { depth: 44, thickness: 30 }, high, true, lie)).toBeNull();

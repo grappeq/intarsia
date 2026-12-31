@@ -2,7 +2,7 @@
 
 What is open, and where each plan stands. An item that belongs to a plan is a line of that
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
-[done.md](done.md). Next id: W239.
+[done.md](done.md). Next id: W244.
 
 ## The plans
 
@@ -226,9 +226,9 @@ Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when t
 - W228 Very wide or very shallow grooves that go a little slower round the bar than along it are not offered, and nothing says so: left by the owner, 2026-12-28.
 - W229 A steep groove with upright walls may be offered in pieces: left by the owner, 2026-12-28.
 - W230 A part 0.05 mm or more off the axis may have its grooves broken up, or none offered.
-- W? The part's card says that a stem still holds its far end, and not how thick: the core's result does not carry it.
-- W? A turning step built by itself does not know that a step above that does not turn the bar cut it right through. The list withholds that file.
-- W? With two parts on a bar, a new far part off of the outer one goes below that of the nearer one, and is refused until it is moved up.
+- W240 The part's card says that a stem still holds its far end, and not how thick: the core's result does not carry it.
+- W241 A turning step built by itself does not know that a step above that does not turn the bar cut it right through. The list withholds that file.
+- W242 With two parts on a bar, a new far part off of the outer one goes below that of the nearer one, and is refused until it is moved up.
 
 ## Further out
 

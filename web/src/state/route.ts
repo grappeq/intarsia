@@ -105,7 +105,7 @@ export function routeOf(place: Place): Route {
   if (place.stage === "timeline" && place.project.steps.length > 0) {
     route.stage = "timeline";
     route.at = place.timelineAt;
-    // Not once the list is worked out and no point of it has a difference: there is nothing to colour, and the tick box is not shown.
+    // Not once the list is worked out and no point of it has a difference: there is nothing to colour, and the switch is not offered.
     const worked = place.timeline?.result ?? null;
     if (!place.stockAgainst && (worked === null || hasAgainst(worked))) route.plain = true;
   } else if (step && PARTS.includes(place.stage)) {

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import type { AxisView } from "../model/axisView";
 import { chucksView } from "../state/chucksView";
 import { AXIS_METAL, buildAxis, type AxisColours } from "./axisScene";
+import type { MarkStock } from "./firstTopMark";
 
 /** The name of the group of a layer over the bar, in `fixed`. */
 export const BAR_LAYER = "bar-layer";
@@ -13,15 +14,15 @@ export const BAR_LAYER = "bar-layer";
 export function holdingColours(el: Element): AxisColours {
   const style = getComputedStyle(el);
   const token = (name: string, plain: string) => style.getPropertyValue(name).trim() || plain;
-  return { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--accent", AXIS_METAL.mark), stub: token("--stub", AXIS_METAL.stub) };
+  return { metal: token("--metal", AXIS_METAL.metal), metalDark: token("--metal-dark", AXIS_METAL.metalDark), line: token("--line-strong", AXIS_METAL.line), mark: token("--text", AXIS_METAL.mark), stub: token("--stub", AXIS_METAL.stub) };
 }
 
 /**
  * `buildAxis`'s groups, and `layer`: an empty group in `fixed`, its origin on the axis at the first jaws' tips (x 0), x along
  * the bar. What is drawn over the bar in both views goes in it.
  */
-export function buildBarScene(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group; holding: THREE.Group; layer: THREE.Group } {
-  const { fixed, onStock, holding } = buildAxis(view, colours);
+export function buildBarScene(view: AxisView, colours: AxisColours, stock?: MarkStock): { fixed: THREE.Group; onStock: THREE.Group; holding: THREE.Group; layer: THREE.Group } {
+  const { fixed, onStock, holding } = buildAxis(view, colours, stock);
   const layer = new THREE.Group();
   layer.name = BAR_LAYER;
   fixed.add(layer);

@@ -40,7 +40,7 @@ Mockup: `mockups/slant-3d.html`, to be tried at <https://claude.ai/artifact/86U6
 | An open turn | `lieOfAngle` gives the first lie for a slant; `slantDrawn` (`axisView.ts`) says so under the view |
 | The shapes | Already in the frame of the angle's page: across from the page's edge, heights above the lowest the bar reaches (`turn/at_slant.rs`). They are not to be turned again |
 | The size as it stands | The core says it for a side (`slantSizeOfSide`). For an open turn that no side has yet it has to be worked out |
-| Chucks, grey ends, the blue line | `axisView` takes a slant's rotation and depth already, for the stock's view (`lieShownKey`) |
+| Chucks, grey ends, the first top's mark | `axisView` takes a slant's rotation and depth already, for the stock's view (`lieShownKey`) |
 | Clearances | `clearancesAsk` reads the angle from the lie's key (`angleShown`) |
 | The camera | Keeps its place by the lie's key, so a new angle needs a key of its own |
 | A swing | Only a turn by hand swings. A turn on the axis changes at once, at a slant too |
@@ -68,7 +68,7 @@ A new file, `web/src/model/slantLying.ts`, with its tests beside it. No screen c
 
 - The parts and a rectangular bar are turned; a round bar is round at any angle.
 - The shapes are those of the angle (`shownBy`), as they are kept, not turned.
-- Chucks, stepped jaws, grey ends, the blue line and Clearances get the slant's key and size.
+- Chucks, stepped jaws, grey ends, the first top's mark and Clearances get the slant's key and size.
 - While the core has not said the size, the view says that it is being worked out, as the
   flat page does. It never shows the bar as it first lay in place of it.
 

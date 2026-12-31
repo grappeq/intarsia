@@ -17,9 +17,6 @@ import { AXIS_DEFAULTS } from "../state/machineAxis";
 export const CHUCK_BODY = 46;
 /** How far the tailstock is drawn outward from the bar's free end, mm. */
 export const TAILSTOCK_BODY = 50;
-/** The blue mark stands this much proud of the bar, mm, so that it lies over it. */
-const PROUD = 0.1;
-
 /** The tool drawn above the circle swept: how far over the circle it begins, how long it is and how thick, mm. */
 const TOOL = { over: 8, long: 26, radius: 3 };
 /** How far a label stands over what it names, mm. */
@@ -56,8 +53,12 @@ export interface AxisView {
   ends: End[];
   /** The circle the bar sweeps, about the axis at the bar's free end; null while no turn is open. */
   circle: { x: number; radius: number } | null;
-  /** The blue mark of the face first up, turned with the bar: a rectangular bar's edge along it, on a round bar the line where its top was. */
-  mark: { from: Point; to: Point; round: boolean };
+  /**
+   * Where the mark of the first top lies (components/firstTopMark.ts), the side up before any turn, turned with the bar: `out` and
+   * `side`, `[y, z]` about the axis, are the way that side looks and the way across it. `face` is how far it is from the axis,
+   * `across` the bar's smaller side or its diameter, mm.
+   */
+  mark: { out: [number, number]; side: [number, number]; face: number; across: number; round: boolean };
   /** A plain tool above the circle swept, from and to; null while no turn is open, when no circle is drawn. */
   tool: { from: Point; to: Point; radius: number } | null;
   /** The names set over the things drawn, where each stands. `holding`: the name of a chuck or the tailstock, shown only with it. */
@@ -66,7 +67,7 @@ export interface AxisView {
   x0: number | null;
   /** What the camera has to have in view with what holds the bar shown. */
   box: ViewBox;
-  /** What it has to have in view with that hidden: the bar with its grey ends and mark, and the circle and the tool where drawn. */
+  /** What it has to have in view with that hidden: the bar with its grey ends, and the circle and the tool where drawn. */
   barBox: ViewBox;
 }
 
@@ -137,9 +138,8 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
   const ends: End[] = [];
   if (grip?.chuck) ends.push(end(-grip.chuck, 0));
   if (grip?.secondChuck && tips !== null) ends.push(end(tips, tips + grip.secondChuck));
-  // Just proud of the bar, so that it is not lost in the surface it lies on; hidden behind the bar it is not seen, as any line.
-  const [markY, markZ] = held.bar === "round" ? turned(lie, 0, first.thickness / 2 + PROUD) : turned(lie, -first.depth / 2 - PROUD, first.thickness / 2 + PROUD);
-  const mark: AxisView["mark"] = { from: [0, y + markY, z + markZ], to: [tips ?? length, y + markY, z + markZ], round: held.bar === "round" };
+  const round = held.bar === "round";
+  const mark: AxisView["mark"] = { out: turned(lie, 0, 1), side: turned(lie, 1, 0), face: first.thickness / 2, across: round ? first.thickness : Math.min(first.depth, first.thickness), round };
   const tool: AxisView["tool"] = circle
     ? { from: [length / 2, y, z + circle.radius + TOOL.over], to: [length / 2, y, z + circle.radius + TOOL.over + TOOL.long], radius: TOOL.radius }
     : null;
@@ -162,8 +162,8 @@ export function axisView(held: MaterialHeld | undefined, first: { depth: number;
     const above = Math.max(wide / 2, ...names.map((label) => label.at[2] - z + LABEL_OVER));
     return { centre: [(low + high) / 2, y, z + (above - wide / 2) / 2], size: [high - low, wide, above + wide / 2] };
   };
-  // The bar alone: the mark lies just proud of it.
-  const barWide = Math.max(circle ? circle.radius * 2 : 0, deep, high, 2 * Math.abs(mark.from[1] - y), 2 * Math.abs(mark.from[2] - z));
+  // The bar alone.
+  const barWide = Math.max(circle ? circle.radius * 2 : 0, deep, high);
   const barBox = boxOver(Math.min(0, ...ends.map((e) => e.from)), Math.max(length, tips ?? 0, circle?.x ?? 0, ...ends.map((e) => e.to)), barWide, labels.filter((label) => !label.holding));
   return {
     y,
@@ -208,9 +208,9 @@ export function boxDistance(direction: Point, size: Point, fov: number, aspect: 
 }
 
 /** The line under the view: what the marks drawn are. `stockShown`: the marks on the stock are hidden with it. */
-export function axisCaption(view: AxisView, stockShown = true): string {
+export function axisCaption(view: AxisView, stockShown = true, firstTopShown = true): string {
   const said: string[] = [];
-  if (stockShown) said.push(view.mark.round ? "Blue line: where the top was as the bar first lay." : "Blue edge: the face first up.");
+  if (stockShown && firstTopShown) said.push("Triangle: the first top, the side that was up before any turn.");
   if (stockShown && view.ends.length > 0) said.push("Grey ends: in the jaws, not stock.");
   if (view.circle) said.push("Dotted: the circle the bar sweeps.");
   return said.join(" ");

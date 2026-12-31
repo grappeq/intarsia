@@ -44,7 +44,7 @@ describe("the holding's group", () => {
     // Two bodies and four jaws a chuck; the other children are the bodies' two rims each.
     expect(meshes(holding)).toHaveLength(2 + 8);
     expect(holding.children).toHaveLength(2 + 8 + 4);
-    // The circle and the tool are beside it, the mark and the two grey ends go with the stock.
+    // The circle and the tool are beside it, the first top's mark and the two grey ends go with the stock.
     expect(fixed.children.filter((o) => o !== holding && o !== layer).map((o) => o.type)).toEqual(["Line", "Mesh"]);
     expect(onStock.children).toHaveLength(3);
   });

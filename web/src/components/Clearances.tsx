@@ -1,5 +1,5 @@
 // "Clearances" in the two 3D views of a bar on the 4th axis: the switch (the flat drawing's too, `reachView`), the bit, the legend
-// and the line, and the layer as it is hung on a view's scene. Beside them, the switch "Show chucks" (`chucksView`).
+// and the line, and the layer as it is hung on a view's scene. Beside them, the switches "Show chucks" (`chucksView`) and "Show first top" (`firstTopView`).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -10,6 +10,7 @@ import type { AxisView } from "../model/axisView";
 import { barLayer, barSection, CLEAR_COLOURS, LEGEND_WORDS, type BarLayer, type Section } from "../model/barLayer";
 import { clearancesAsk, clearancesKey, noteStepShown } from "../state/barClearances";
 import { chucksView, useChucksShown } from "../state/chucksView";
+import { firstTopView, useFirstTopShown } from "../state/firstTopView";
 import { resolveTool } from "../state/model";
 import { bitShown, pickBit } from "../state/reachBit";
 import { reachView, useReachSwitchedOn } from "../state/reachView";
@@ -153,8 +154,38 @@ export function useClearances(project: Project, axis: AxisView | null, lie: stri
   };
 }
 
+/** The bit the clearances are of. */
+export function BitSelect({ shown }: { shown: Clearances }) {
+  return (
+    <select aria-label="Clearances of the bit" value={shown.tool ?? ""} onChange={(e) => shown.choose(e.target.value || null)}>
+      <option value="">No bit</option>
+      {shown.tools.map((tool) => (
+        <option key={tool.id} value={tool.id}>
+          {tool.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The colours of the clearances drawn. */
+export function ClearancesLegend({ legend }: { legend: BarLayer["legend"] }) {
+  return (
+    <ul className="path-legend" aria-label="Colours of the clearances">
+      {legend.map((kind) => (
+        <li key={kind}>
+          <span className={`swatch clear-${kind}`} style={{ "--never": CLEAR_COLOURS.never, "--light": CLEAR_COLOURS.neverLight, "--fit": CLEAR_COLOURS.fit } as React.CSSProperties} />
+          {LEGEND_WORDS[kind]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The switches of the view while editing (Parts3D.tsx); the stock's view has them in its row and key. */
 export function ClearancesBar({ shown, className = "" }: { shown: Clearances; className?: string }) {
   const chucks = useChucksShown();
+  const firstTop = useFirstTopShown();
   if (!shown.offered) return null;
   const { on, layer } = shown;
   return (
@@ -167,26 +198,12 @@ export function ClearancesBar({ shown, className = "" }: { shown: Clearances; cl
         <input type="checkbox" checked={chucks} onChange={(e) => chucksView.set(e.target.checked)} />
         Show chucks
       </label>
-      {on && (
-        <select aria-label="Clearances of the bit" value={shown.tool ?? ""} onChange={(e) => shown.choose(e.target.value || null)}>
-          <option value="">No bit</option>
-          {shown.tools.map((tool) => (
-            <option key={tool.id} value={tool.id}>
-              {tool.name}
-            </option>
-          ))}
-        </select>
-      )}
-      {on && layer && layer.legend.length > 0 && (
-        <ul className="path-legend" aria-label="Colours of the clearances">
-          {layer.legend.map((kind) => (
-            <li key={kind}>
-              <span className={`swatch clear-${kind}`} style={{ "--never": CLEAR_COLOURS.never, "--light": CLEAR_COLOURS.neverLight, "--fit": CLEAR_COLOURS.fit } as React.CSSProperties} />
-              {LEGEND_WORDS[kind]}
-            </li>
-          ))}
-        </ul>
-      )}
+      <label className="check">
+        <input type="checkbox" checked={firstTop} onChange={(e) => firstTopView.set(e.target.checked)} />
+        Show first top
+      </label>
+      {on && <BitSelect shown={shown} />}
+      {on && layer && layer.legend.length > 0 && <ClearancesLegend legend={layer.legend} />}
       {on && layer?.line && (
         <p className="clearances-line" role="status">
           {layer.line}

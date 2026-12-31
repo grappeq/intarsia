@@ -4,19 +4,20 @@
 import * as THREE from "three";
 import type { JawBlock } from "../model/axisJawBlocks";
 import type { AxisView, End, Span } from "../model/axisView";
+import { buildFirstTop, type MarkStock } from "./firstTopMark";
 
 /** The colours of the metal and of the lines, from the page's tokens (`axis3d.css`, app.css). */
 export interface AxisColours {
   metal: string;
   metalDark: string;
   line: string;
-  /** The mark of the face first up. */
+  /** The mark of the first top, where it lies on the chuck or a grey end. */
   mark: string;
   /** The bar's ends in the jaws. */
   stub: string;
 }
 
-export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c", line: "#9aa4af", mark: "#2447b8", stub: "#c9c4bb" };
+export const AXIS_METAL: AxisColours = { metal: "#b4b9c1", metalDark: "#8b929c", line: "#9aa4af", mark: "#1a1f25", stub: "#c9c4bb" };
 
 const SEGMENTS = 48;
 
@@ -70,9 +71,9 @@ function endMesh(end: End, color: string): THREE.Mesh {
 /**
  * The scene's parts of a bar on the axis, placed about the axis: `fixed` is what stands whatever the stock does (the circle, the tool,
  * and `holding`, a group in it of the chucks and the tailstock), `onStock` goes with the stock and is hidden with it (the bar's grey
- * ends in the jaws and the mark of the face first up).
+ * ends in the jaws and the mark of the first top). `stock`: what the mark may lie on where the bar has no grey end.
  */
-export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.Group; onStock: THREE.Group; holding: THREE.Group } {
+export function buildAxis(view: AxisView, colours: AxisColours, stock?: MarkStock): { fixed: THREE.Group; onStock: THREE.Group; holding: THREE.Group } {
   const fixed = new THREE.Group();
   const onStock = new THREE.Group();
   for (const group of [fixed, onStock]) group.position.set(0, view.y, view.z);
@@ -117,18 +118,7 @@ export function buildAxis(view: AxisView, colours: AxisColours): { fixed: THREE.
     fixed.add(new THREE.Mesh(tool, metal()));
   }
 
-  {
-    // A rod, since a line is a pixel wide whatever is asked of it; thicker on a longer bar, so that it reads from further off.
-    const { from, to } = view.mark;
-    const long = to[0] - from[0];
-    const radius = Math.max(0.6, to[0] / 300);
-    const rod = new THREE.CylinderGeometry(radius, radius, long, 8);
-    rod.rotateZ(Math.PI / 2);
-    rod.translate((from[0] + to[0]) / 2, from[1] - view.y, from[2] - view.z);
-    const laid = new THREE.Mesh(rod, new THREE.MeshBasicMaterial({ color: colours.mark }));
-    laid.name = "mark";
-    onStock.add(laid);
-  }
+  onStock.add(buildFirstTop(view, colours.mark, stock));
 
   for (const end of view.ends) onStock.add(endMesh(end, colours.stub));
   return { fixed, onStock, holding };

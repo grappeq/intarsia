@@ -1,6 +1,8 @@
 // What a view of a bar on the 4th axis is fitted to with "Show chucks" off, and the camera that goes with it.
 
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { buildFirstTop, ON_BAR } from "../components/firstTopMark";
 import type { MaterialHeld } from "../core/types";
 import { axisView, boxWith, fitBox, type AxisView, type Point, type ViewBox } from "./axisView";
 import { cameraPlan, copyCamera, directionOf, fittedToBox, keepAt, type CameraKept } from "./turnCamera";
@@ -25,11 +27,12 @@ const view = (farEnd: "chuck" | "tailstock", turnOpen = false): AxisView => axis
 
 const holds = (box: ViewBox, point: Point) => point.every((v, i) => Math.abs(v - box.centre[i]) <= box.size[i] / 2 + 1e-9);
 
-/** Every corner of the bar and its grey ends, and the mark's two ends. */
+/** Every corner of the bar and its grey ends, and of the mark on it. */
 const drawn = (v: AxisView): Point[] => {
   const xs = [0, v.length, ...v.ends.flatMap((e) => [e.from, e.to])];
   const corners = xs.flatMap((x) => [-30, 30].flatMap((dy) => [-20, 20].map((dz): Point => [x, v.y + dy, v.z + dz])));
-  return [...corners, v.mark.from, v.mark.to];
+  const mark = new THREE.Box3().setFromObject(buildFirstTop(v, "#000000").getObjectByName(ON_BAR)!);
+  return [...corners, ...[mark.min, mark.max].map((p): Point => [p.x, v.y + p.y, v.z + p.z])];
 };
 
 describe("the box of the bar alone", () => {
