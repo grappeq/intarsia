@@ -12,12 +12,14 @@
 //! - **Over a dome or a cone's tip the stem goes on** to where the part comes out of it
 //!   ([`Stem::under`]). There it stands as thick as every profile keeps it, and a cut into
 //!   it is said but for one that goes on from the part.
-//! - **The part's own turning says nothing**: a second profile of it cuts its own stems, and
-//!   the parting off at that end is there to cut it. Below that the part hangs on its neck there,
-//!   or is free. A profile on picked faces cuts no stem, and is told of one as any other step is.
+//! - **The part's own turning says nothing of a cut into its stems**: a second profile of it cuts
+//!   its own, and the parting off at that end is there to cut it. Below that the part hangs on its
+//!   neck there, or is free. A profile on picked faces cuts no stem, and is told of one as any
+//!   other step is.
 //! - **Past a far stem** thinner than [`THIN`] it is said as past a neck: that stem alone drives
-//!   the bar there ([`past_thin`]). A thicker one says nothing, nor does the one at the low end,
-//!   with the whole part past it.
+//!   the bar there ([`past_thin`]). It is said to a second profile of the same part too, whose
+//!   wider mill comes past it, and not to the parting off of that end. A thicker one says
+//!   nothing, nor does the one at the low end, with the whole part past it.
 
 use super::super::counts::Counted;
 use super::super::lathe::{hundredth, stems, Stem};

@@ -175,6 +175,53 @@ fn past_the_axis_beside_a_blunt_point() {
     }
 }
 
+/// Along a thin point nearly as long as the mill is wide the core of half a millimetre is more than a
+/// shallow row takes at once: it goes down in depths over the point, none of them to the axis, and
+/// only then past the axis, in one plunge beside the end face. No pin stays.
+#[test]
+fn past_the_axis_beside_a_long_thin_point_goes_a_depth_at_a_time() {
+    let pin = vec![[0.0, 5.0], [LONG - 3.5, 5.0], [LONG - 3.5, 0.1], [LONG, 0.08]];
+    let slender = vec![[0.0, 5.0], [LONG - 5.0, 5.0], [LONG - 3.5, 0.3], [LONG, 0.05]];
+    for profile in [pin, slender] {
+        let part = about_the_axis(&turned(&profile, 90), 7.0);
+        for (neck, stepdown) in [(-0.3, 0.3), (-1.0, 0.3), (-1.0, 0.2)] {
+            let step = part_off("x", |task| (task.neck, task.end, task.tool_id) = (neck, End::Far, Some("shallow".into())));
+            let mut scene = scene_of(&part, Far::Tailstock, step);
+            let mut mill = mill_of("shallow", 4.0);
+            mill.cutting[0].stepdown = stepdown;
+            scene.p.tools.push(mill);
+            let file = whole(&scene, "x");
+            let moves = moves_of(&scene.p, &file, 1);
+            let low = |m: &RoundMove| m.stroke.from[2].min(m.stroke.to[2]);
+            let first = moves.iter().position(|m| low(m) < 0.0009).unwrap();
+            // The depths before it: along over the point with the mill's middle over the axis, as no
+            // other move of the slot or the finish goes.
+            let depths: Vec<&RoundMove> = moves[..first].iter().filter(|m| !m.rapid && m.stroke.from[1] == 0.0 && m.stroke.to[1] == 0.0 && m.stroke.to[0] < m.stroke.from[0].min(HIGH + 1.0)).collect();
+            assert!(!depths.is_empty(), "{neck} {stepdown}: no depth before the last");
+            assert!(depths.iter().all(|m| low(m) >= stepdown), "{depths:?}");
+            // Up to the plunge the bar holds, by no less than a depth of the row.
+            let held = cut(&scene.p, &file, &moves[..first], round_bar(CELL)).0;
+            assert!(stands(&held, 0.0, BAR[0])[1] >= stepdown - 0.011, "{:?}", stands(&held, 0.0, BAR[0]));
+
+            // Down, once round and up are all that is under the axis, beside the end face alone.
+            let under: Vec<usize> = (0..moves.len()).filter(|i| low(&moves[*i]) < 0.0).collect();
+            assert_eq!(under, [first, first + 1, first + 2]);
+            assert!((moves[first].stroke.to[2] - neck).abs() < 1e-9, "{:?}", moves[first]);
+            assert_eq!(moves.iter().filter(|m| m.stroke.to[2] < 0.0 && m.stroke.to[2] < m.stroke.from[2]).count(), 1);
+            assert!(under.iter().all(|i| [moves[*i].stroke.from[0], moves[*i].stroke.to[0]].iter().all(|x| (0.0..0.0021).contains(&(x - 2.0 - HIGH + 1e-9)))), "{:?}", &moves[first..first + 3]);
+
+            let (stock, problems) = cut_as_built(&scene, &file, CELL);
+            assert_eq!(problems, [], "{neck} {stepdown}");
+            assert_eq!(into(&part, &stock), None);
+            assert!(furthest_under(&stock, &outline(&part)).0 < 0.003, "{:?}", furthest_under(&stock, &outline(&part)));
+            let free = stands(&stock, HIGH + CELL, HIGH + 4.0 - CELL);
+            assert!(free[0] < 0.0011, "{neck} {stepdown}: {free:?}");
+            reads_back(&file);
+            assert_eq!(file, whole(&scene, "x"));
+        }
+    }
+}
+
 /// The plunge that cuts the bar in two is the one that goes past the axis: from over all that
 /// stands there down to its depth, a depth of the row a turn at the most and no faster than
 /// the row plunges, once round, and up to the axis for the way over the point. Beside the end
@@ -229,6 +276,47 @@ fn a_neck_beside_a_blunt_point_is_as_thin_as_asked() {
             assert!(least >= neck / 2.0 - UNDER && most <= neck / 2.0 + OVER, "{tool} {end:?} {low} {neck} {point}: {most} {least}");
             reads_back(&file);
             assert_eq!(file, whole(&scene, "x"));
+        }
+    }
+}
+
+/// The same where a profile above with a wider mill left its stem further into the part than the
+/// step's own mill would, and so the step finishes the slope from there: as thin as asked up to the
+/// point. Beside the thickest of the points the step alone would finish none of the slope.
+#[test]
+fn a_neck_beside_a_blunt_point_below_a_wider_profile_is_as_thin_as_asked() {
+    for (tool, low) in [("narrow", LOW), ("three", LOW + 0.3), ("t-endmill", LOW + 0.0005), ("t-endmill", LOW)] {
+        // Under a mill of 3 the thickest point's slope is as high as under the wide one: no further.
+        let points = [(3.0, 2.2), (1.0, 0.8), (2.0, 1.4), (2.0, 0.3)];
+        for (neck, point) in points.into_iter().skip(usize::from(tool != "narrow")) {
+            let part = blunt(point);
+            let off = || part_off("x", |task| (task.neck, task.end, task.tool_id) = (neck, End::Far, Some(tool.into())));
+            let scene = |steps: Vec<Step>| {
+                let mut scene = with_mills(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&part, low, [0.0; 2]).steps(steps));
+                scene.p.tools.push(mill_of("wide", 6.0));
+                scene
+            };
+            let below = scene(vec![lathe("p", |task| task.clearing_tool_ids = vec!["wide".into()]), off()]);
+            let file = whole(&below, "x");
+            // It goes further into the part than by itself: as far as the wide mill's stem of 2.5.
+            let nearest = |file: &Built| low + LONG - file.interpreted.segments.iter().filter(|s| !s.rapid).map(|s| s.to[0]).fold(f64::INFINITY, f64::min);
+            assert!((nearest(&file) - (2.5 - point)).abs() < 0.02, "{tool} {point}: {}", nearest(&file));
+            assert!(nearest(&file) > nearest(&whole(&scene(vec![off()]), "x")) + 0.1, "{tool} {point}");
+
+            // On the bar as it was, which the step counts from, and on what the profile leaves.
+            let profile = whole(&below, "p");
+            let (turned_down, problems) = cut_as_built(&below, &profile, CELL);
+            assert_eq!(problems, [], "{tool} {point}");
+            for bar in [round_bar(CELL), turned_down] {
+                let (stock, problems) = cut(&below.p, &file, &moves_of(&below.p, &file, 1), bar);
+                assert_eq!(problems, [], "{tool} {point}");
+                assert_eq!(cut_of(&part, low, &stock), None);
+                let high = low + LONG;
+                let [most, least] = stands(&stock, high + CELL, high + 1.2);
+                assert!(least >= neck / 2.0 - UNDER && most <= neck / 2.0 + OVER, "{tool} {low} {neck} {point}: {most} {least}");
+            }
+            reads_back(&file);
+            assert_eq!(file, whole(&below, "x"));
         }
     }
 }
