@@ -314,7 +314,7 @@ fn a_neck_at_a_bore_is_cut_and_said() {
         about_the_axis(&part, 13.0)
     };
     let why = |radius: f64, neck: f64| scene_of(&bored(radius), far_of(neck), off(neck)).why("x");
-    let holed = ["\"part1.step\" has a hole at its low end as wide as the neck of 2 mm: the neck holds the part only while that hole is not cut."];
+    let holed = ["\"part1.step\" has no material within 2 mm across at its low end: the neck holds the part only while the bar is solid there."];
     assert_eq!(why(1.5, 2.0), holed);
     let scene = scene_of(&bored(1.5), Far::Tailstock, off(2.0));
     let file = whole(&scene, "x");
@@ -325,6 +325,10 @@ fn a_neck_at_a_bore_is_cut_and_said() {
     let [most, least] = stands(&stock, LOW - 0.7 * 2.0 * R, LOW);
     assert!(least >= 1.0 - UNDER && most <= 1.0 + OVER, "{most} {least}");
     assert_eq!(stands(&stock, LOW, BAR[0]), [7.0; 2]);
+    // A solid part beside the axis: no hole, and the neck meets none of it.
+    let rod = turned(&[[0.0, 2.0], [20.0, 2.0]], 36);
+    let beside = Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&rod, LOW, [4.0, 0.0]).steps(vec![off(2.0)]);
+    assert_eq!(beside.why("x"), holed);
     assert_eq!(why(1.5, 0.0), NOTHING);
     assert_eq!(why(0.2, 2.0), NOTHING);
     let said = why(0.8, 2.0);
