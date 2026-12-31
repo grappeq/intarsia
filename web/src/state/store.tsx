@@ -38,7 +38,7 @@ import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
 import { axisKept, lengthAfterUndo, lengthAsked, newSetUp } from "./axis";
-import { openedSaid, readFrom } from "./barRecounted";
+import { openedSaid, readFrom, savedElsewhereSaid } from "./barRecounted";
 import { TYPE_AGAIN } from "./barWords";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
 import { thumbOf } from "./thumbs";
@@ -1463,7 +1463,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             type: "notice",
             notice: {
               kind: "info",
-              text: "This project was saved from another window or browser. It is shown as it was saved there.",
+              text: savedElsewhereSaid(project),
             },
           });
         } else {

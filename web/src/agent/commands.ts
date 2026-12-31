@@ -156,7 +156,7 @@ import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { stretchForPart } from "../model/turningNew";
-import { readFrom } from "../state/barRecounted";
+import { openedNote, readFrom } from "../state/barRecounted";
 import { GROOVE_MILLS } from "../model/grooves";
 import { isTurn } from "../state/turn";
 import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
@@ -1664,7 +1664,7 @@ export const COMMANDS: Command[] = withFinishing([
     name: "project_load",
     title: "Open a project file",
     description:
-      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. The 3D models the file carries are kept with the projects: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file, this browser nor the place the projects are kept in has.",
+      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. openedNote says what has changed in how an older file is read: tell the user. The 3D models the file carries are kept with the projects: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file, this browser nor the place the projects are kept in has.",
     inputSchema: object(
       {
         file: object({ name: { type: "string" }, text: { type: "string" } }, [
@@ -1702,7 +1702,7 @@ export const COMMANDS: Command[] = withFinishing([
         project: readFrom(input.file.text, clash ? { ...project, id: newId() } : project),
       });
       return {
-        openedAsCopy: clash,
+        openedAsCopy: clash, ...openedNote(input.file.text),
         ...(report.bad.length > 0 ? { modelsLeftOut: report.bad } : {}),
         ...(report.lacking.length > 0 ? { modelsMissing: report.lacking } : {}),
         ...(report.failed !== undefined ? { modelsFailed: report.failed } : {}),
@@ -4331,7 +4331,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     // Tabs placed and edges kept free are read against the step's shapes as they are now, shapeIds named with them taken.
     const { tabsAt: givenAt, tabsFree: givenFree, ...settings } = input.task as Input;
     out.task = stretchForPart(step.task, patchTask(out.task, settings), settings);
-    out.task = partEndAsSaid(step.task, out.task, settings, state.project, (why) => new CommandError("invalid_input", why));
+    out.task = partEndAsSaid(step, out.task, settings, state.project, (why) => new CommandError("invalid_input", why));
     if (givenAt !== undefined || givenFree !== undefined) out.task = withPlacesGiven(out, givenAt, givenFree, state);
     out.task = withTabsByChecked(out.task, (settings as Input).tabsBy, givenAt, givenFree);
     // Tied by hand: only on a model's shapes.

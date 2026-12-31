@@ -34,26 +34,39 @@ describe("the steps that turn the bar as they cut", () => {
 
 describe("a parting off's end, by an agent", () => {
   const refused = (why: string) => new Error(why);
-  const held = { base: { held: "axis", farEnd: "tailstock" }, machine: {} } as unknown as Project;
-  const free = { base: { held: "axis" }, machine: {} } as unknown as Project;
+  const held = { base: { held: "axis", farEnd: "tailstock" }, machine: {}, steps: [] } as unknown as Project;
+  const free = { base: { held: "axis" }, machine: {}, steps: [] } as unknown as Project;
   const off = (task: object = {}) => ({ type: "part_off", model: 1, toolId: "t", neck: 2, ...task }) as unknown as Step["task"];
 
+  const at = (task: Step["task"]) => ({ id: "s", task }) as unknown as Step;
+
   it('is kept as "far" or left out', () => {
-    expect(partEndAsSaid(off(), off({ end: "far" }), { end: "far" }, held, refused)).toMatchObject({ end: "far", neck: 2 });
-    expect(partEndAsSaid(off({ end: "far" }), off({ end: "chuck" }), { end: "chuck" }, held, refused)).not.toHaveProperty("end");
-    expect(() => partEndAsSaid(off(), off({ end: "far" }), { end: "far" }, free, refused)).toThrow("Nothing holds the bar's far end");
+    expect(partEndAsSaid(at(off()), off({ end: "far" }), { end: "far" }, held, refused)).toMatchObject({ end: "far", neck: 2 });
+    expect(partEndAsSaid(at(off({ end: "far" })), off({ end: "chuck" }), { end: "chuck" }, held, refused)).not.toHaveProperty("end");
+    expect(() => partEndAsSaid(at(off()), off({ end: "far" }), { end: "far" }, free, refused)).toThrow("Nothing holds the bar's far end");
     // A step already there keeps it, as the panel shows it: its file is refused.
-    expect(partEndAsSaid(off({ end: "far" }), off({ end: "far" }), { end: "far" }, free, refused)).toMatchObject({ end: "far" });
-    expect(() => partEndAsSaid(off(), off({ end: "middle" }), { end: "middle" }, held, refused)).toThrow('"chuck" or "far"');
+    expect(partEndAsSaid(at(off({ end: "far" })), off({ end: "far" }), { end: "far" }, free, refused)).toMatchObject({ end: "far" });
+    expect(() => partEndAsSaid(at(off()), off({ end: "middle" }), { end: "middle" }, held, refused)).toThrow('"chuck" or "far"');
   });
 
   it("changed to the chuck's, takes no neck below 0 with it unless one is named, which the core then reads", () => {
     const was = off({ end: "far", neck: -0.2 });
-    expect(partEndAsSaid(was, off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, held, refused)).toMatchObject({ neck: 0 });
-    expect(partEndAsSaid(was, off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, free, refused)).toMatchObject({ neck: 2 });
-    expect(partEndAsSaid(was, off({ end: "chuck", neck: -0.5 }), { end: "chuck", neck: -0.5 }, held, refused)).toMatchObject({ neck: -0.5 });
+    expect(partEndAsSaid(at(was), off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, held, refused)).toMatchObject({ neck: 0 });
+    expect(partEndAsSaid(at(was), off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, free, refused)).toMatchObject({ neck: 2 });
+    expect(partEndAsSaid(at(was), off({ end: "chuck", neck: -0.5 }), { end: "chuck", neck: -0.5 }, held, refused)).toMatchObject({ neck: -0.5 });
     // A change that names no end leaves the neck alone.
-    expect(partEndAsSaid(was, off({ end: "far", neck: -1 }), { toolId: "u" }, held, refused)).toMatchObject({ end: "far", neck: -1 });
+    expect(partEndAsSaid(at(was), off({ end: "far", neck: -1 }), { toolId: "u" }, held, refused)).toMatchObject({ end: "far", neck: -1 });
+  });
+
+  it("by the chuck, below a far end cut through, takes the default neck in place of 0", () => {
+    const models = [{ id: 1, at: [10, 0], size: [20, 8, 8] }];
+    const above = { id: "f", task: off({ end: "far", neck: 0 }) } as unknown as Step;
+    const step = at(off({ end: "far", neck: -0.2 }));
+    const project = { ...held, design: { models }, steps: [above, step] } as unknown as Project;
+    expect(partEndAsSaid(step, off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, project, refused)).toMatchObject({ neck: 2 });
+    // Named again, the end it has leaves a neck of 0 as it is.
+    const chuck = at(off({ neck: 0 }));
+    expect(partEndAsSaid(chuck, off({ end: "chuck", neck: 0 }), { end: "chuck" }, { ...project, steps: [above, chuck] } as unknown as Project, refused)).toMatchObject({ neck: 0 });
   });
 
   it("says the far end in what a file came to", () => {

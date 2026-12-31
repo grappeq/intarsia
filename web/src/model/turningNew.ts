@@ -43,12 +43,13 @@ export const NOTHING_AT_THE_FAR_END = "Nothing holds the bar's far end, so there
 const DEFAULT_NECK = 2;
 
 /**
- * What choosing an end changes of a parting off, for the panel and an agent alike. A neck below 0 is for the far end alone: by the
- * chuck it becomes 0, or the default where nothing holds the far end and a cut right through would leave the part loose.
+ * What choosing an end changes of a parting off, for the panel and an agent alike; `held`: whether something would hold the part
+ * once it is cut there. A neck below 0 is for the far end alone: by the chuck it becomes 0. Where nothing holds the part, a neck of 0
+ * or below becomes the default, since a cut right through would leave it loose.
  */
 export function partEndChange(task: Pick<PartOffStep, "neck">, end: PartEnd, held: boolean): { end: "far" | undefined; neck: number } {
   if (end === "far") return { end: "far", neck: task.neck };
-  return { end: undefined, neck: task.neck < 0 ? (held ? 0 : DEFAULT_NECK) : task.neck };
+  return { end: undefined, neck: !held && task.neck <= 0 ? DEFAULT_NECK : Math.max(task.neck, 0) };
 }
 
 /** The end a new parting off of part `model` begins at: the far one where only the one by the chuck has one already and the far end is held. */

@@ -22,8 +22,8 @@ import { BarSizes } from "../components/BarFields";
 import type { BarClearances, MaterialHeld, Project, Step, Tool } from "../core/types";
 import { barLength, holdOn, setBarLength, setFarEnd, type AxisResult } from "./axis";
 import { endRoom, fitDesign, fitStock } from "./axisFit";
-import { neckGoneFrom, openedSaid, openedSaidOf, readFrom, recountedFrom } from "./barRecounted";
-import { lengthLine, NECK_GONE, RECOUNTED } from "./barWords";
+import { openedSaid, readFrom, recountedFrom } from "./barRecounted";
+import { lengthLine, RECOUNTED } from "./barWords";
 import { DEFAULT_MACHINE, emptyDesign, newProject } from "./model";
 import { initial, reducer } from "./store";
 
@@ -149,30 +149,6 @@ describe("a bar of an older project", () => {
     const opened = reducer(initial, { type: "openProject", project: marked });
     expect(opened.notice).toEqual({ kind: "info", text: RECOUNTED });
     expect(reducer(initial, { type: "openProject", project: bar("none") }).notice?.text).not.toBe(RECOUNTED);
-  });
-});
-
-describe("a lathe profile's neck of an older project", () => {
-  const file = (version: number, base: object, tasks: object[] = [{ type: "lathe", neck: 2 }]) => JSON.stringify({ formatVersion: version, project: { base: { held: "axis", ...base }, steps: tasks.map((task) => ({ task })) } });
-
-  it("is said gone where it was cut: a profile all round on a held far end", () => {
-    for (const base of [{ farEnd: "tailstock" }, { farEnd: "chuck" }, { tailstock: true }, { inFarChuck: 10 }]) expect(neckGoneFrom(file(34, base)), JSON.stringify(base)).toBe(true);
-    // The default neck was cut where none was written.
-    expect(neckGoneFrom(file(34, { farEnd: "tailstock" }, [{ type: "lathe" }]))).toBe(true);
-    expect(neckGoneFrom(file(35, { farEnd: "tailstock" }))).toBe(false);
-    expect(neckGoneFrom(file(34, {}))).toBe(false);
-    expect(neckGoneFrom(file(34, { tailstock: false }))).toBe(false);
-    expect(neckGoneFrom(file(34, { farEnd: "tailstock" }, [{ type: "part_off", neck: 2 }]))).toBe(false);
-    expect(neckGoneFrom(file(34, { farEnd: "tailstock" }, [{ type: "lathe", faces: { picked: [] } }]))).toBe(false);
-    expect(neckGoneFrom("not a file")).toBe(false);
-  });
-
-  it("is said once as the project opens, after the bar's length where that is said too", () => {
-    const text = file(31, { inChuck: 10, tailstock: true });
-    expect(openedSaidOf(text)).toBe(`${RECOUNTED} ${NECK_GONE}`);
-    const marked = readFrom(file(34, { farEnd: "tailstock" }), bar("none"));
-    expect(openedSaid(marked)).toBe(NECK_GONE);
-    expect(reducer(initial, { type: "openProject", project: marked }).notice).toEqual({ kind: "info", text: NECK_GONE });
   });
 });
 

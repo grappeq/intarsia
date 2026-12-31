@@ -10,7 +10,7 @@ import type { AxisView } from "./axisView";
 import type { Noted } from "./notes";
 import { cardOf, lineOf } from "./partCard";
 import { partsSaid, type PartLooks } from "./partRow";
-import { asTurned, leftSaidRound, saidRound, shapesToSay, wholeTurned } from "./turnedParts";
+import { asTurned, leftSaidRound, saidRound, shapesToSay, stemAtTheFarEnd, wholeTurned } from "./turnedParts";
 import { unreachedKey } from "./unreached";
 import { outlineKey } from "./useTurnedOutline";
 
@@ -253,5 +253,26 @@ describe("the blue line along a turned bar", () => {
       xs.push(...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((c) => Math.min(...some) <= c && Math.max(...some) >= c + 1));
     }
     expect(xs).toEqual([0, 1, 2, 5, 6]);
+  });
+});
+
+describe("the stem a lathe profile leaves at a held far end", () => {
+  const stem = "Far end: still held by a stem";
+  const heldAt = (steps: Step[]) => ({ ...project(steps), base: { held: "axis", thickness: 14, farEnd: "tailstock" }, machine: {} }) as unknown as Project;
+  const atEnd = (of: Project) => stemAtTheFarEnd(result(of, part()), of, model);
+
+  it("is left by a profile that counts as cut and goes to the part's far end", () => {
+    expect(atEnd(heldAt([lathe()]))).toBe(true);
+    expect(atEnd(heldAt([lathe({ to: 40 })]))).toBe(false);
+    expect(atEnd(heldAt([lathe({}, { suppressed: true })]))).toBe(false);
+    expect(atEnd(heldAt([lathe({ faces: { picked: [] } })]))).toBe(false);
+  });
+
+  it("is said on the card only where the far end is held, until that end is parted off", () => {
+    expect(texts(heldAt([lathe()]), part(), [])).toContain(stem);
+    // The same list with nothing at the far end.
+    expect(texts({ ...project([lathe()]), machine: {} } as unknown as Project, part(), [])).not.toContain(stem);
+    const farOff = { stepIds: ["off"], built: { parted: [{ model: 1, neck: 0, at: 88, end: "far" }] }, complete: true, errors: [], problems: [] };
+    expect(texts(heldAt([lathe(), off]), part(), [farOff])).not.toContain(stem);
   });
 });

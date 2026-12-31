@@ -4,6 +4,7 @@
 
 import type { Project } from "../core/types";
 import { NECK_GONE, RECOUNTED } from "./barWords";
+import { neckGoneFrom } from "./neckGone";
 
 /** The first version whose bar counts its length between the jaws. */
 const COUNTED_BETWEEN = 32;
@@ -13,27 +14,6 @@ export function recountedFrom(text: string): boolean {
   try {
     const file = JSON.parse(text) as { formatVersion?: unknown; project?: { base?: { held?: unknown } } };
     return typeof file.formatVersion === "number" && file.formatVersion < COUNTED_BETWEEN && file.project?.base?.held === "axis";
-  } catch {
-    return false;
-  }
-}
-
-/** The first version whose lathe profile cuts no neck. */
-const NO_NECK = 35;
-
-type OldBase = { held?: unknown; farEnd?: unknown; tailstock?: unknown; inFarChuck?: unknown };
-type OldStep = { task?: { type?: unknown; faces?: unknown } };
-
-/** Whether something held the bar's far end: as version 32 says it, or before. */
-const wasHeld = (base: OldBase): boolean => (base.farEnd ?? null) !== null || base.tailstock === true || (base.inFarChuck ?? null) !== null;
-
-/** Whether the file `text` is of an older version and a lathe profile of it, all round, cut a neck at a held far end. */
-export function neckGoneFrom(text: string): boolean {
-  try {
-    const file = JSON.parse(text) as { formatVersion?: unknown; project?: { base?: OldBase; steps?: OldStep[] } };
-    const { base, steps } = file.project ?? {};
-    if (typeof file.formatVersion !== "number" || file.formatVersion >= NO_NECK || base?.held !== "axis" || !wasHeld(base)) return false;
-    return (steps ?? []).some((step) => step.task?.type === "lathe" && (step.task.faces ?? null) === null);
   } catch {
     return false;
   }
@@ -53,3 +33,12 @@ export function readFrom(text: string, project: Project): Project {
 
 /** What is to be said of a project as it opens, else null. */
 export const openedSaid = (project: Project): string | null => marked.get(project) ?? null;
+
+/** What an agent is told of the file `text` as it opens it: nothing where there is nothing to say. */
+export function openedNote(text: string): { openedNote?: string } {
+  const said = openedSaidOf(text);
+  return said ? { openedNote: said } : {};
+}
+
+/** What the page says when the open project is shown again as it was saved elsewhere, and after it what is said of that file as it opens. */
+export const savedElsewhereSaid = (project: Project): string => ["This project was saved from another window or browser. It is shown as it was saved there.", openedSaid(project)].filter(Boolean).join(" ");

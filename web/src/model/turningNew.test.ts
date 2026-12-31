@@ -65,7 +65,8 @@ describe("the end of a new parting off", () => {
   it("changed to the chuck's, takes no neck below 0 with it", () => {
     expect(partEndChange({ neck: -0.2 }, "chuck", true)).toEqual({ end: undefined, neck: 0 });
     expect(partEndChange({ neck: -0.2 }, "chuck", false)).toEqual({ end: undefined, neck: 2 });
-    expect(partEndChange({ neck: 0 }, "chuck", false)).toEqual({ end: undefined, neck: 0 });
+    expect(partEndChange({ neck: 0 }, "chuck", false)).toEqual({ end: undefined, neck: 2 });
+    expect(partEndChange({ neck: 0 }, "chuck", true)).toEqual({ end: undefined, neck: 0 });
     expect(partEndChange({ neck: 3 }, "far", true)).toEqual({ end: "far", neck: 3 });
   });
 });

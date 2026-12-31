@@ -13,7 +13,8 @@ import { GrooveFields } from "./GrooveFields";
 import { insertNew } from "../model/newStepPlace";
 import { cutChanged, noFacesWhy } from "../model/latheFaces";
 import { partWords } from "../model/partName";
-import { endOf, partEndChange, type PartEnd, type TurningType } from "../model/turningNew";
+import { cutThroughAbove, endChosen } from "../model/partEnds";
+import { endOf, type PartEnd, type TurningType } from "../model/turningNew";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
 import { fmt, resolveTool, STEP_LABELS } from "../state/model";
 import { useApp, useDispatch, useStateNow } from "../state/store";
@@ -62,14 +63,19 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
 }
 
 /** `built` is the step's made file while it matches the project, else undefined. */
-export function TurningFields({ task, built, onChange }: { task: LatheStep | PartOffStep | GroovesStep; built: Built | undefined; onChange: (change: Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep>) => void }) {
+export function TurningFields({ stepId, task, built, onChange }: { stepId: string; task: LatheStep | PartOffStep | GroovesStep; built: Built | undefined; onChange: (change: Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep>) => void }) {
   const { project, tools } = useApp();
+  const dispatch = useDispatch();
   const models = project.design?.models ?? [];
   const model = models.find((m) => m.id === task.model);
   const outline = useTurnedOutline(project, task.type === "grooves" ? undefined : model);
   const drawn = outline && !outline.error ? outline : null;
   const farEnd = farEndOf(project.machine.axis);
   const held = drawn ? drawn.bar.farHeld : farEnd !== "none" && project.base.farEnd !== undefined;
+
+  // The end and, where the order asks for it, the step's place in the list, as one change.
+  const chooseEnd = (end: PartEnd) => dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: endChosen(p, stepId, end) }) });
+  const holds = held && !cutThroughAbove(project, stepId);
 
   return (
     <>
@@ -87,7 +93,7 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
         </select>
       </label>}
       {outline?.error && <p className="hint warn">{outline.error}</p>}
-      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
+      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} holds={holds} onEnd={chooseEnd} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
     </>
   );
 }
@@ -146,15 +152,15 @@ function ProfileFields({ task, noFaces, outline, built, onChange }: { task: Lath
   );
 }
 
-function PartingFields({ task, outline, held, heldWords, mill, onChange }: { task: PartOffStep; outline: Outline; held: boolean; heldWords: string; mill: number | undefined; onChange: (change: Partial<PartOffStep>) => void }) {
+function PartingFields({ task, outline, held, holds, heldWords, mill, onEnd, onChange }: { task: PartOffStep; outline: Outline; held: boolean; holds: boolean; onEnd: (end: PartEnd) => void; heldWords: string; mill: number | undefined; onChange: (change: Partial<PartOffStep>) => void }) {
   const end = endOf(task);
-  const said = neckSaid(task.neck, end, held);
+  const said = neckSaid(task.neck, end, holds);
   return (
     <>
       <PictureChoice<PartEnd>
         label="End"
         value={end}
-        onChange={(to) => onChange(partEndChange(task, to, held))}
+        onChange={onEnd}
         options={[
           { value: "chuck", label: "By the chuck", picture: PART_END_PICTURES.chuck, tip: "The part's end towards the chuck that turns the bar" },
           { value: "far", label: "Far end", picture: PART_END_PICTURES.far, off: held || end === "far" ? undefined : "Nothing holds the bar's far end", tip: "The part's other end, parted first" },

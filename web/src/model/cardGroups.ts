@@ -149,7 +149,7 @@ const QUIET_KEYS = /^(none|sides-clean|side\d+-clean)$/;
 const LOOK_KEYS = new RegExp(`^(tocut|tocut-side\\d+|from-side|sides-more|${NOT_CHECKED_KEY}(-.*)?|between-unsaid|joined-unsaid)$`);
 const NOT_CHECKED_KEYS = new RegExp(`^(${NOT_CHECKED_KEY}(-.*)?|between-unsaid|joined-unsaid)$`);
 const LEFT_KEYS = /^(left|sloped|side\d+-(left|drill-left|sloped)|otherSteps|overOutline)$/;
-const HOLDING_KEYS = /^(held|joined|parted)$/;
+const HOLDING_KEYS = /^(held|joined|parted|parted-far|farStem)$/;
 const DRAWN_KEYS = /^(drawn|drawnRound|side\d+-drawn)$/;
 
 /** What sort of fact a line of the card says, by its key; a line may say its own (`CardLine.help`). */

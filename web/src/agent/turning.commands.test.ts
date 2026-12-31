@@ -38,6 +38,7 @@ if (built) {
 
 import type { Tool } from "../core/types";
 import { NEEDS_THE_AXIS } from "../model/turningNew";
+import { NECK_GONE } from "../state/barWords";
 import { DEFAULT_MACHINE, DEFAULT_SETUP } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { runCommand } from "./commands";
@@ -197,6 +198,17 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     const back = await ok(host, "step_update", { id: far.step.id, task: { end: "chuck" } });
     expect(back.step.task).toMatchObject({ neck: 0 });
     expect(back.step.task).not.toHaveProperty("end");
+  }, undefined);
+
+  it("is told of an older file's neck as it loads it", async () => {
+    const { host } = await onTheAxis();
+    await ok(host, "stock_set", { tailstock: true, width: 80 });
+    await ok(host, "step_add", { type: "lathe", task: SHORT.lathe });
+    await ok(host, "step_update", { id: steps(host)[0].id, task: { to: null } });
+    const saved = await ok(host, "project_save");
+    const load = async (version: number) => ok(host, "project_load", { file: { name: saved.files[0].name, text: JSON.stringify({ ...JSON.parse(saved.files[0].text), formatVersion: version }) } });
+    expect((await load(34)).openedNote).toBe(NECK_GONE);
+    expect(await load(35)).not.toHaveProperty("openedNote");
   }, undefined);
 
   it.each([[["lathe"]], [["part_off"]], [["lathe", "part_off"]]])("give the file of %j by the export, whole and of one step", async (types) => {

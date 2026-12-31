@@ -110,3 +110,9 @@ describe("the sort of fact a line says", () => {
     expect(helpOf(line("parted", "plain", { help: "held-neck" }))).toBe("held-neck");
   });
 });
+
+describe("how a turned part is held", () => {
+  it("stands together: each end's parting off and the far stem", () => {
+    expect(ids(of([line("parted"), line("parted-far"), line("farStem")])).holding).toEqual(["parted", "parted-far", "farStem"]);
+  });
+});

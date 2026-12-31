@@ -849,7 +849,7 @@ function OpEditor({ step }: { step: Step }) {
         <section>
           <h3>The cut</h3>
           {(inlay.type === "lathe" || inlay.type === "part_off" || inlay.type === "grooves") && (
-            <TurningFields task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
+            <TurningFields stepId={step.id} task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
           )}
           {offered && (
             <p className="callout" title="Its shapes are a part's, and it cuts them to the numbers typed here, as steps did before they took their depths from the part.">

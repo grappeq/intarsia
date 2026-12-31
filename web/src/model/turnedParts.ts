@@ -14,7 +14,7 @@ const SAME_PLACE = 1;
 type Placed = Pick<PlacedModel, "id" | "at" | "size" | "turn">;
 
 /** How long the part is along the bar, mm: its box as it is turned about the upright. */
-function lengthAlong(model: Placed): number {
+export function lengthAlong(model: Placed): number {
   const turn = ((model.turn ?? 0) * Math.PI) / 180;
   return Math.abs(Math.cos(turn)) * model.size[0] + Math.abs(Math.sin(turn)) * model.size[1];
 }
