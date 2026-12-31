@@ -1,10 +1,10 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 2 of 7 done
+Plan of 2026-12-31 · 3 of 7 done
 
 - [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [x] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
-- [ ] W? A thread drawn on the part, read from its groove and cut the same way · to build
+- [x] W? A thread drawn on the part, read from its groove and cut the same way · 2026-12-31 · f31dea44
 - [ ] W? What the page is given: the pegs and the threads of a part, and what is said of the step · to build
 - [ ] W? The panel, picking in 3D, an agent's commands and the guide · to build
 - [ ] W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · waits for the owner
@@ -53,12 +53,17 @@ part was tried with fine triangles (0.01 mm) and rough ones (0.05 mm).
 - **The stray is the finder's rule for grooves**, which goes on straight from no more than two widths
   back. A thread's groove loses one wall over a whole turn before the other. Cut along that middle a
   first turn stays too thick for a nut. Nothing of the part would be cut into.
-- **So a thread's line is not its middle.** It is a straight line laid from its longest piece, then
-  once more through every point within 0.02 mm of that, and drawn on to both ends. The points that stray
-  are left out. The longest piece alone gave the lead 0.11% off on rough triangles. The finder is not changed.
-- **It is a thread** where that stretch is a whole turn or longer, the lead for each start is no more
-  than half the thickness, its flanks stand at 60° within 1°, and all its starts are alike and evenly
-  apart. The flanks are asked of the part at three heights, not taken from the width.
+- **So a thread's line is not its middle.** It is a straight line, X against the angle. Of the turns of
+  the middle the one is taken whose straight line the most of the middle lies on, within 0.02 mm, and the
+  line is laid once more through all of that. Then it is laid between the flanks, half the way up them,
+  all along: a middle strays by some hundredths of a millimetre over most of a short thread with a chamfer
+  at each end, too much for its lead. The finder is not changed.
+- **It is a thread** where that line holds for a whole turn or longer, the lead for each start is no more
+  than half the thickness, each flank leans 30° within 1° and both together 60° within 1°, and all its
+  starts are alike and evenly apart. Root and flanks are asked of the triangles rolled out flat, the
+  flanks at three heights, and not taken from the groove's width.
+- **One whose lead or root is not the same all along**, as on a cone, is none, though every turn of it
+  looks like a thread's: read as one straight line it would be cut beside its drawing.
 - **Anything else is a groove**, which Grooves cuts, or is said by the line that is there today. A
   thread in pieces, or one that sinks, is not cut by this step, by its numbers neither: a cut that begins
   at another angle would take its drawn crests. It says to draw the peg plain.
@@ -92,6 +97,12 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
   less half of "Thinner by", and never under the root less the same. Where the part holds it up less than
   0.05 mm over the root, the root counts: that much is how its triangles lie. Where it holds it up more,
   the drawing is shallower there, as where a thread fades out, and stays so, and is said.
+- **In a root that is drawn round** the corner of the V's flat tip goes into the round by 0.0265 of the pitch:
+  0.027 mm at a pitch of 1, 0.04 at 1.5. A pass beside the middle that the part holds up by more than
+  0.035 mm for the most part goes higher up its flank, until it is less. So a coarse pitch stays under the
+  0.05 mm from which the check calls it a fault.
+- **"Thinner by" moves a drawn thread alone.** What stands beside it, a shoulder or the bar its groove ends in,
+  holds the V up as ever. The check lets off as much as is typed and no more, by the drawn numbers.
 - **Whatever is deeper than the root**, a hole across, is not followed down in either.
 - **Depth by depth**, in at the material's angle and from the far end towards the chuck, as Grooves:
   `passes.rs`, `bar.rs` and `turned_path.rs`. They are opened to the rest of `build/`, not copied. `Bar` is
@@ -111,6 +122,9 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
 | The peg is so thick that no crest stays between two turns | The groove is a pitch wide at the peg's skin: M6 × 1 exact from 6.22 mm, as a bought screw from 6.14 |
 | The bar still stands thicker than the peg | By over 0.05 mm, the bar as Grooves counts it: as it was put in, and the lathe profiles above that count as cut |
 | What holds the bar, or another part, is in the way | As in Grooves, but refused: a thread cut short is no thread |
+| The picked thread is not where it was | The part's file has changed. It says to pick it again |
+| The picked groove is no thread | It says why, and to cut it with Grooves |
+| The picked thread is in pieces, or crosses another or sinks | It says to draw the peg plain |
 
 | Said | When |
 |---|---|
