@@ -1372,8 +1372,8 @@ the part each time.
 | `ridge` | The most that may stand between ways side by side, mm, 0.005 to 0.5. Default 0.02. |
 | `twice` | `true` where the last pass of each way is run twice. Missing, and not written, for once. |
 
-`task` for a thread on the bar: an outside thread by its numbers on a round peg of a part, cut with
-a V cutter while the bar turns. Since version 36. It holds no shapes either. Its size is said as that
+`task` for a thread on the bar: an outside thread, by its numbers on a round peg of a part or as it
+is drawn on the part, cut with a V cutter while the bar turns. Since version 36. It holds no shapes either. Its size is said as that
 of the thread in a hole, below: a line of a table is known by its diameter and pitch.
 
 | Field | Meaning |
@@ -1381,6 +1381,7 @@ of the thread in a hole, below: a line of a table is known by its diameter and p
 | `type` | `bar_thread` |
 | `model` | The id of the placed part, as for a lathe profile. |
 | `from`, `to` | Where the thread begins and ends, mm from the part's low end, as for a lathe profile. Missing, and not written, until a peg is picked or they are typed, which gives no file. |
+| `drawn` | A point `[x, y, z]` of a thread drawn on the part, in its groove, in the axes of the model's file as `picked` above. The thread is then cut by the drawing's numbers, and of this table `from`, `to`, `diameter`, `pitch`, `hand`, `starts` and `fit` are kept but not used. Missing, and not written, for a thread by its numbers. |
 | `diameter` | The thread's outer diameter by its name, 1 to 30. Default 3. |
 | `pitch` | 0.2 to 4, and under half the diameter. Default 0.5. |
 | `hand` | `right` (default) or `left`. |

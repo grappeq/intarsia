@@ -30,7 +30,7 @@ const FACES_NOTE =
 
 /** What a thread on the bar's settings mean. No size here is one of an M3 or an M6, which reads as G-code. */
 const THREAD_NOTES: Record<string, string> = {
-  peg: "The id of a peg as model_faces lists them: from and to become its ends, the step is by its numbers, and unless the call names a size the step takes the thread the list offers for the peg (of the table the size is from now, else the first that has one). Not with from, to or drawn.",
+  peg: "The id of a peg as model_faces lists them: from and to become its ends, the step is by its numbers, and unless the call gives size, diameter or pitch the step takes the thread the list offers for the peg (of the table the size is from now, else the first that has one). Not with from, to or drawn.",
   from: "Where the thread begins and ends, mm from the part's low end, the one towards the chuck, 0 to 100000, from under to: a peg's ends, or shorter. Given by peg or typed; null takes it away.",
   drawn: "The id of a thread drawn on the part, as model_faces lists them: it is cut as it is drawn, and size, diameter, pitch, hand, starts, fit, from, to and peg are not taken; thinner is. null goes back to a thread by its numbers.",
   size: `A thread of the tables by name, as "M8×1.25" ("M8x1.25" will do), "M10×1.5", "#10-32" or "1/4-20": it sets diameter and pitch. The tables: ${STANDARDS.map((s) => s.label).join(", ")}. Or type diameter and pitch.`,
@@ -40,7 +40,7 @@ const THREAD_NOTES: Record<string, string> = {
   starts: "Grooves side by side, 1 (default) to 8.",
   fit: '"as_bought" (default): as thin as a bought screw, so that a bought nut goes on. "exact": the table\'s own numbers, nothing off.',
   thinner: "Cut this much thinner besides, mm across, -0.2 to 0.5. Default 0.",
-  toolId: "A V-bit (tool id) of 60° or sharper, its tip flat a quarter of the pitch at most, as wide as the groove at the crest or wider. Default: the only such V-bit of the tool list, else none.",
+  toolId: "A V-bit (tool id) of 60° or sharper, its tip flat a quarter of the pitch at most, as wide as the groove at the crest or wider. Default: the only V-bit of 60° or sharper in the tool list, whatever its tip and width, else none.",
   ridge: "The most left standing between passes side by side, mm, 0.005 to 0.5. Default 0.02.",
   twice: "true runs the last pass of each way twice.",
 };

@@ -34,6 +34,8 @@ export function createAsker<Q, A>(run: (ask: Q) => Promise<A>, tell: (told: Told
     } catch (error) {
       answer = { failed: error instanceof Error ? error.message : String(error) };
     }
+    // Meanwhile the question went back to the one whose answer is on the screen: that one stays.
+    if (wanted?.key === answered) return;
     answered = question.key;
     if (calls.awake()) tell({ question, answer });
   });

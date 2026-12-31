@@ -86,7 +86,8 @@ export function pickRows(task: BarThreadStep, list: GrooveList | null, pegs: rea
   const peg = heldPeg(task, pegs);
   const rows: PickRow[] = threads.map((thread, i) => ({ key: `drawn-${i}`, ...drawnWords(thread), on: i === drawn, change: pickedDrawn(thread) }));
   rows.push(...pegs.map((one, i) => ({ key: `peg-${i}`, ...pegWords(one, task), on: i === peg, change: pickedPeg(one, task) })));
-  if (threads.length > 0) rows.push({ key: "numbers", title: "Another, by its numbers", detail: "from the table or typed", on: !task.drawn && peg < 0, change: { drawn: undefined } });
+  // Of a drawn thread that is gone it is the way out.
+  if (threads.length > 0 || (list && task.drawn)) rows.push({ key: "numbers", title: "Another, by its numbers", detail: "from the table or typed", on: !task.drawn && peg < 0, change: { drawn: undefined } });
   return rows;
 }
 

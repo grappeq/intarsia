@@ -50,6 +50,8 @@ describe("the threads and pegs to choose from", () => {
     expect(rows[2].change).toEqual({ drawn: undefined });
     expect(pickRows(task(), { ...LIST, threads: [] }, [PEG]).map((r) => r.title)).toEqual(["Peg 6 mm across"]);
     expect(pickRows(task(), null, [])).toEqual([]);
+    // A drawn thread that is gone leaves the way back to one by its numbers.
+    expect(pickRows(task({ drawn: [81, 0, 0] }), { ...LIST, threads: [] }, []).map((r) => [r.key, r.on])).toEqual([["numbers", false]]);
   });
 
   it("shows a drawn thread's numbers", () => {

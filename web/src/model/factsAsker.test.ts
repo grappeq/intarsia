@@ -51,6 +51,25 @@ describe("asking for the facts", () => {
     expect(asked).toEqual(["a", "b"]);
   });
 
+  it("keeps the answer there is when the question goes back to it while another is worked out", async () => {
+    const { asked, told, answers, want } = setUp();
+    want("a");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    answers[0]("of a");
+    await vi.advanceTimersByTimeAsync(0);
+    want("b");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    want("a");
+    answers[1]("of b");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    expect(asked).toEqual(["a", "b"]);
+    expect(told.map((t) => t.question.key)).toEqual(["a"]);
+    // The one dropped is asked again when it is wanted again.
+    want("b");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    expect(asked).toEqual(["a", "b", "b"]);
+  });
+
   it("tells a failure, and nothing once stopped", async () => {
     const told: Told<string, string>[] = [];
     const asker = createAsker<string, string>(() => Promise.reject(new Error("no part")), (one) => told.push(one));
