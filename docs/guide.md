@@ -2200,7 +2200,8 @@ parts one end of the part; add one for each end you want parted. **Far end** can
 where the bar's far end is held.
 
 **The neck.** A part off leaves a neck, 2 mm across unless you set another. Stop the spindle and
-saw it by hand, then file the stub. A neck of 0 cuts right through; by the chuck it is taken only
+saw it by hand, then file the stub. Where the part has a hole at that end as wide as the neck, the
+file is made and warns: the neck holds only while that hole is not cut. A neck of 0 cuts right through; by the chuck it is taken only
 where the bar's far end holds the part. At the far end it may also be below 0, down to -1: the
 mill goes that far past the middle, so that an error in the height leaves no pip. -0.2 is 0.2 mm
 past the middle.

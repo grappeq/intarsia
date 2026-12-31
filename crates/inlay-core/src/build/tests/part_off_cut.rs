@@ -293,10 +293,11 @@ fn a_square_bar_is_parted_off() {
     }
 }
 
-/// With a bore as wide as the neck nothing would join the part; with a smaller one it
-/// says how little does. A bore is nothing to a cut right through.
+/// With a bore as wide as the neck it says that the neck holds only a bar not bored yet, and is
+/// cut all the same; with a smaller one it says how little joins. A bore is nothing to a cut
+/// right through.
 #[test]
-fn a_neck_that_joins_nothing_is_refused() {
+fn a_neck_at_a_bore_is_cut_and_said() {
     let bored = |radius: f64| {
         // Closed at its floor, 8 along, and open at the low end.
         let mut part = turned(&[[0.0, 6.0], [20.0, 6.0]], 48);
@@ -313,7 +314,17 @@ fn a_neck_that_joins_nothing_is_refused() {
         about_the_axis(&part, 13.0)
     };
     let why = |radius: f64, neck: f64| scene_of(&bored(radius), far_of(neck), off(neck)).why("x");
-    assert_eq!(why(1.5, 2.0), ["The neck joins nothing: \"part1.step\" has no material within 2 mm across at its low end."]);
+    let holed = ["\"part1.step\" has a hole at its low end as wide as the neck of 2 mm: the neck holds the part only while that hole is not cut."];
+    assert_eq!(why(1.5, 2.0), holed);
+    let scene = scene_of(&bored(1.5), Far::Tailstock, off(2.0));
+    let file = whole(&scene, "x");
+    assert_eq!(file.warnings, holed);
+    assert_eq!(file.parted.iter().map(|parted| (parted.neck, parted.at)).collect::<Vec<_>>(), [(2.0, LOW)]);
+    let (stock, problems) = cut_as_built(&scene, &file, CELL);
+    assert_eq!(problems, []);
+    let [most, least] = stands(&stock, LOW - 0.7 * 2.0 * R, LOW);
+    assert!(least >= 1.0 - UNDER && most <= 1.0 + OVER, "{most} {least}");
+    assert_eq!(stands(&stock, LOW, BAR[0]), [7.0; 2]);
     assert_eq!(why(1.5, 0.0), NOTHING);
     assert_eq!(why(0.2, 2.0), NOTHING);
     let said = why(0.8, 2.0);
