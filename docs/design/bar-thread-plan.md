@@ -1,6 +1,6 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 3 of 7 done
+Plan of 2026-12-31 · 4 of 7 done
 
 - [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [x] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
@@ -8,7 +8,7 @@ Plan of 2026-12-31 · 3 of 7 done
 - [ ] W? What the page is given: the pegs and the threads of a part, and what is said of the step · to build
 - [ ] W? The panel, picking in 3D, an agent's commands and the guide · to build
 - [ ] W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · waits for the owner
-- [ ] W? A step below a thread is told how thick the profile left a stem, not how thin the thread made it · to build
+- [x] W? A step below a thread is told how thin the thread made a stem or a neck, not how thick it was left · 2026-12-31 · e4888d25
 
 An outside thread on a bar on the 4th axis: a V cutter over the axis goes along X while the bar turns,
 one lead to a turn. It stands on [the grooves' plan](grooves-plan.md) and
@@ -137,6 +137,10 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
 - **The check of the cut bar against the part** takes the thread's own groove as asked for, over its
   stretch and down to its root. A cut deeper or beside it is a fault as ever.
 - **How far the bar may stick out** counts the root as its thickness there.
+- **A stem or a neck the thread runs on over** is as thick as the root for the steps below it, where it was
+  left thicker: a cut into or past it says that, names the thread, and goes by it whether a far stem is under
+  4 mm. Only the half a groove's width that the thread goes past its end counts so. A bar with no profile's stem or neck
+  there has none that a step is told of.
 - **The project file** gets a step of its own, `bar_thread`, in the next free version, 36 today. An
   older file reads as it was.
 

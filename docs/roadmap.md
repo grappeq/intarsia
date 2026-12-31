@@ -9,7 +9,7 @@ plan's list. Limits are in [limits.md](limits.md), and what landed with no plan 
 <!-- plans:begin -->
 | Plan | Done | Next |
 |---|---|---|
-| [A thread on the bar: the plan](design/bar-thread-plan.md) | 3 of 7 | W? What the page is given: the pegs and the threads of a part, and what is said of the step, to build |
+| [A thread on the bar: the plan](design/bar-thread-plan.md) | 4 of 7 | W? What the page is given: the pegs and the threads of a part, and what is said of the step, to build |
 | [The drawing's 3D view at any angle of the 4th axis](design/slant-3d-plan.md) | 4 of 5 | later: 1 line |
 | [A bar's length, and its clearances in 3D](design/bar-length-plan.md) | 7 of 14 | W036 Tests of cuts at the jaws have the bar at 0° only, to build |
 | [A bar on the 4th axis with no height measured: the plan](design/axis-height-plan.md) | 4 of 6 | W027 The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup, waits for the owner |
