@@ -15,6 +15,8 @@ export interface TeethIn {
   beyond: { from: number; to: number };
   /** The V cutter chosen: its angle, degrees, the flat at its tip and its width, mm. */
   vee: { angle: number; tip: number; diameter: number } | null;
+  /** The first place and the last at which the V is down on a groove's middle, mm, where the core has said them. */
+  down?: [number, number] | null;
 }
 
 export interface Teeth {
@@ -66,7 +68,9 @@ export function teethOf(g: TeethIn): Teeth | null {
   if (g.vee && g.vee.angle > 0 && g.vee.angle < 180) {
     // The groove by the shoulder, else the first one.
     const turns = Math.max(1, Math.floor((g.to - g.from) / g.pitch));
-    const middle = g.from + g.pitch * ((atHigh ? turns - 1 : 0) + 0.5);
+    // In the turn where it first comes down beside a shoulder, so that it is not drawn through it.
+    const clear = g.down ? Math.round(((atHigh ? g.down[1] : g.down[0]) - g.from) / g.pitch - 0.5 + (atHigh ? -0.49 : 0.49)) : atHigh ? turns - 1 : 0;
+    const middle = g.from + g.pitch * (Math.max(0, Math.min(turns - 1, clear)) + 0.5);
     const rise = (HIGH - (TOP - 20) - (Y(base) - Y(g.root))) / scale;
     const half = Math.min(g.vee.diameter / 2, g.vee.tip / 2 + rise * Math.tan((g.vee.angle * Math.PI) / 360));
     const top = g.root + (half - g.vee.tip / 2) / Math.tan((g.vee.angle * Math.PI) / 360);

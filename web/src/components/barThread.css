@@ -1,8 +1,12 @@
 /* The panel of a thread on the bar: the rows of pegs and threads, what its pictures add, and an answer that is being worked out. */
 .bar-picks {
+  position: relative;
   display: grid;
   gap: 6px;
   margin: 0 0 10px;
+  /* A part has a peg for every collar: about four rows are shown, the rest scroll. */
+  max-height: 260px;
+  overflow-y: auto;
 }
 .bar-pick {
   display: block;
@@ -27,10 +31,12 @@
   fill: none;
   stroke: var(--accent);
   stroke-width: 1;
+  stroke-opacity: 0.55;
   pointer-events: none;
 }
 .bar-peg.on {
   stroke-width: 2.6;
+  stroke-opacity: 1;
 }
 .bar-turn {
   stroke: var(--text);
@@ -46,4 +52,8 @@
 }
 .bar-fact {
   display: contents;
+}
+/* A pair of buttons with a field after it, as the facts do after it in the hole's panel. */
+.bar-thread .seg {
+  margin-bottom: 8px;
 }

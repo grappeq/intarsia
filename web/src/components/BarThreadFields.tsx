@@ -2,10 +2,11 @@
 // choose from, the thread by its numbers or as drawn, its teeth with the V cutter, and the fit; after the cutter the last pass, the
 // ridge and what the core says of the step. What it shares with the thread in a hole is in ThreadSize.tsx.
 
+import { useEffect, useRef } from "react";
 import type { BarThreadStep, Built } from "../core/types";
 import type { TurnedOutline } from "../core/turnedOutline";
 import { BAR_RIDGE, BAR_STARTS, BAR_THINNER, drawnFacts, drawnThreadOf, factLines, pickRows, typedThreadEnd, withThreadEnd } from "../model/barThread";
-import { askedStep, drawnTeeth, radiusAt, typedTeeth } from "../model/barView";
+import { askedStep, drawnTeeth, radiusAt, scrolledTo, typedTeeth } from "../model/barView";
 import { RANGES, VIEW, type Frame } from "../model/turningPanel";
 import type { BarView } from "../model/useBarView";
 import { formatMinutes } from "./fileStatus";
@@ -27,6 +28,14 @@ export function BarThreadFields({ task, outline, view, onChange }: { task: BarTh
   const thread = at >= 0 ? list!.threads[at] : null;
   const drawn = task.drawn !== undefined;
   const rows = pickRows(task, list, pegs);
+  // The chosen row is kept in sight of the list, which scrolls.
+  const picks = useRef<HTMLDivElement>(null);
+  const chosen = rows.find((row) => row.on)?.key;
+  useEffect(() => {
+    const box = picks.current;
+    const on = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (box && on) box.scrollTop = scrolledTo(box.scrollTop, box.clientHeight, on.offsetTop, on.offsetHeight);
+  }, [chosen]);
 
   const typed = (which: "from" | "to") => (value: number | undefined) => {
     const next = typedThreadEnd(task, which, value);
@@ -58,10 +67,10 @@ export function BarThreadFields({ task, outline, view, onChange }: { task: BarTh
 
   const asked = facts.told && askedStep(facts.told.question.ask.project, facts.told.question.ask.stepId);
   const answer = facts.told && "facts" in facts.told.answer ? facts.told.answer.facts : null;
-  const teeth = !outline ? null : thread ? drawnTeeth(thread, outline, tool) : !drawn && answer && asked ? typedTeeth(answer, asked, outline, tool) : null;
+  const teeth = !outline ? null : thread ? drawnTeeth(thread, outline, tool, answer?.v?.down) : !drawn && answer && asked ? typedTeeth(answer, asked, outline, tool) : null;
 
   return (
-    <>
+    <div className="bar-thread">
       {outline && (
         <ProfilePicture
           outline={outline}
@@ -81,7 +90,7 @@ export function BarThreadFields({ task, outline, view, onChange }: { task: BarTh
       )}
       <span className="field-label">Thread</span>
       {rows.length > 0 && (
-        <div className="bar-picks" role="group" aria-label="The part's pegs and threads">
+        <div ref={picks} className="bar-picks" role="group" aria-label="The part's pegs and threads">
           {rows.map((row) => (
             <button key={row.key} type="button" className="bar-pick" aria-pressed={row.on} onClick={() => !row.on && onChange(row.change)}>
               <strong>{row.title}</strong>
@@ -129,7 +138,7 @@ export function BarThreadFields({ task, outline, view, onChange }: { task: BarTh
       )}
       <NumberField label="Thinner by" unit="mm" min={BAR_THINNER[0]} max={BAR_THINNER[1]} help="barThinner" value={task.thinner} onChange={(v) => v !== undefined && onChange({ thinner: v })} />
       {drawn && <p className="hint">Cut as drawn, so there is no other fit to pick.</p>}
-    </>
+    </div>
   );
 }
 

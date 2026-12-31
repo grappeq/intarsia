@@ -15,11 +15,14 @@ export function radiusAt(points: TurnedOutline["points"], place: number): number
   return radius;
 }
 
+/** How far a list scrolled to `at`, `high` high, is to be scrolled for a row from `top`, `row` high, to be seen. */
+export const scrolledTo = (at: number, high: number, top: number, row: number): number => (top < at ? top : top + row > at + high ? top + row - high : at);
+
 /** The cutter as the picture of the teeth takes it. */
 export const veeOf = (tool: Tool | undefined) => (tool && tool.kind === "v_bit" ? { angle: tool.tipAngle ?? 90, tip: tool.tipDiameter ?? 0, diameter: tool.diameter } : null);
 
 /** The teeth of a thread drawn on the part: its numbers are the list's own. */
-export function drawnTeeth(thread: DrawnThread, outline: Pick<TurnedOutline, "points">, tool: Tool | undefined): Teeth | null {
+export function drawnTeeth(thread: DrawnThread, outline: Pick<TurnedOutline, "points">, tool: Tool | undefined, down?: [number, number] | null): Teeth | null {
   return teethOf({
     crest: thread.crest / 2,
     root: thread.root / 2,
@@ -29,6 +32,7 @@ export function drawnTeeth(thread: DrawnThread, outline: Pick<TurnedOutline, "po
     to: thread.to,
     beyond: { from: radiusAt(outline.points, thread.from - 0.05), to: radiusAt(outline.points, thread.to + 0.05) },
     vee: veeOf(tool),
+    down,
   });
 }
 
@@ -48,6 +52,7 @@ export function typedTeeth(facts: BarThreadFacts, task: Pick<BarThreadStep, "dia
     to: peg.to,
     beyond: { from: radiusAt(outline.points, peg.from - 0.05), to: radiusAt(outline.points, peg.to + 0.05) },
     vee: veeOf(tool),
+    down: facts.v?.down,
   });
 }
 
