@@ -5,10 +5,11 @@
 import type { LatheFaces, LatheStep, PlacedModel, Project, Step } from "../core/types";
 import { lastPicked, withAllAlike } from "../model/alikeFaces";
 import { barFacesOfPart, cutChanged, faceOfPick, facesWords, type BarFace } from "../model/latheFaces";
-import { grooveLists, meshes, partOf } from "../model/live";
+import { grooveLists, meshes, partOf, pegLists } from "../model/live";
 import { NEEDS_THE_AXIS, partRefused } from "../model/turningNew";
 import type { Command } from "./commands";
 import { groovesGiven, grooveRows, withPickedGrooves } from "./grooves";
+import { barThreadGiven, pegsAndThreads, withBarThread } from "./barThread";
 import { object } from "./schema";
 
 type Refuse = (code: "not_found" | "invalid_input" | "failed", text: string) => Error;
@@ -98,8 +99,8 @@ const FACES_MOST = 400;
 export function facesCommand(refuse: Refuse): Command {
   return {
     name: "model_faces",
-    title: "List a part's faces and grooves",
-    description: `The faces and grooves of a part of a 3D model, to choose which a lathe profile (task.faces.picked) or grooves (task.picked) cut in step_add or step_update, for a bar on the 4th axis. Each face: id (its place in this list), kind (plane, cylinder, cone, sphere, torus or other), area, mm², radius (and minorRadius of a torus) where it has one, hollow, from and to (where along the bar, mm from the part's low end, the one by the chuck), offAxis (how far the middle of the face lies from the bar's axis, mm; 0 for one round about it), looks (which way it looks about the axis with the bar as it first lay, degrees: 0 up, 90 towards +Y; { at } of a flat face, { from, to } of a curved one, going up in angle, or "all round"), or in its place alongBar true: it looks along the bar and cannot be picked. grooves: the grooves that wind round the part, each id (its place in that list), from and to, length, width, depth, mm, and kind: one step holds grooves of one kind. That list may not be complete, and may offer flats of a twisted bar. notCut: hollows that are not cut, and why; groovesRefused in place of grooves where they cannot be listed. A part from an STL file has no faces (noFaces says so) but may have grooves. At most ${FACES_MOST} faces are listed at a time: start gives the id to list from, and faceCount how many there are. Changes nothing.`,
+    title: "List a part's faces, grooves, pegs and threads",
+    description: `The faces, grooves, pegs and drawn threads of a part of a 3D model, to choose which a lathe profile (task.faces.picked), grooves (task.picked) or a thread on the bar (task.peg, task.drawn) cut in step_add or step_update, for a bar on the 4th axis. Each face: id (its place in this list), kind (plane, cylinder, cone, sphere, torus or other), area, mm², radius (and minorRadius of a torus) where it has one, hollow, from and to (where along the bar, mm from the part's low end, the one by the chuck), offAxis (how far the middle of the face lies from the bar's axis, mm; 0 for one round about it), looks (which way it looks about the axis with the bar as it first lay, degrees: 0 up, 90 towards +Y; { at } of a flat face, { from, to } of a curved one, going up in angle, or "all round"), or in its place alongBar true: it looks along the bar and cannot be picked. grooves: the grooves that wind round the part, each id (its place in that list), from and to, length, width, depth, mm, and kind: one step holds grooves of one kind. That list may not be complete, and may offer flats of a twisted bar. A groove with looksLikeThread true is one of a thread in threads. pegs: the stretches that are round and of one thickness, for a thread by its numbers: id, from, to, across, mm, and threads, the nearest thread of each table that has one; pegsRefused in place of pegs where they cannot be listed. threads: the threads drawn on the part: id, name where it is one of a table's, across, root, pitch, lead, mm, starts, hand, from, to, and grooves, the ids of its grooves. notCut: hollows that are not cut, and why; groovesRefused in place of grooves where they cannot be listed. A part from an STL file has no faces (noFaces says so) but may have grooves. At most ${FACES_MOST} faces are listed at a time: start gives the id to list from, and faceCount how many there are. Changes nothing.`,
     inputSchema: object({
       model: { type: "integer", description: "The part's model id, from project_get. Default: the only part of the drawing." },
       start: { type: "integer", minimum: 0, description: "The first id listed. Default 0." },
@@ -113,13 +114,15 @@ export function facesCommand(refuse: Refuse): Command {
       if (!model) throw refuse("not_found", input.model === undefined ? "Name the part in model: project_get lists the models." : `There is no model ${input.model}. project_get lists the models.`);
       const got = await read(project, model);
       const answer = await grooveLists.ask(project, model);
-      if ("why" in got && "refused" in answer) throw refuse("failed", got.why);
+      const pegs = await pegLists.ask(project, model);
+      if ("why" in got && "refused" in answer && "refused" in pegs) throw refuse("failed", got.why);
       const start = (input.start as number | undefined) ?? 0;
       return {
         model: model.id,
         name: model.name,
         ...("why" in got ? { faceCount: 0, faces: [], noFaces: got.why } : { faceCount: got.faces.length, faces: faceRows(got).slice(start, start + FACES_MOST) }),
         ...("list" in answer ? grooveRows(answer.list) : { groovesRefused: answer.refused }),
+        ...pegsAndThreads(answer, pegs),
       };
     },
   };
@@ -134,6 +137,7 @@ type StepInput = { task?: Record<string, unknown> };
 export async function picksGiven<I extends StepInput>(input: I, step: Step, project: Project, refuse: Refuse): Promise<I> {
   // Grooves are picked by ids too.
   if (step.task.type === "grooves") return groovesGiven(input, step, project, refuse);
+  if (step.task.type === "bar_thread") return barThreadGiven(input, step, project, refuse);
   const given = input.task?.faces;
   if (given === undefined || step.task.type !== "lathe") return input;
   const task = step.task;
@@ -182,7 +186,7 @@ export async function picksGiven<I extends StepInput>(input: I, step: Step, proj
  */
 export async function withPicks<D extends { id: string }>(described: D, project: Project): Promise<D> {
   const task = project.steps.find((one) => one.id === described.id)?.task as LatheStep | undefined;
-  if (task?.type !== "lathe" || !task.faces) return withPickedGrooves(described, project);
+  if (task?.type !== "lathe" || !task.faces) return withBarThread(await withPickedGrooves(described, project), project);
   const { moves, picked } = task.faces;
   const model = project.design?.models?.find((one) => one.id === task.model);
   const got = model ? await read(project, model) : { why: "The part of this step is not in the drawing." };
