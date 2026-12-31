@@ -85,7 +85,7 @@ fn a_file_of_version_32_turns_all_round() {
     let mut scene = hexagon_with(&[[1, 0]], |_| ());
     scene.p.steps = vec![lathe("x", |_| ())];
     let now = project_to_file_json(&scene.p);
-    let before = now.replace("\"formatVersion\": 35", "\"formatVersion\": 32");
+    let before = now.replace("\"formatVersion\": 36", "\"formatVersion\": 32");
     assert_ne!(before, now);
     let read = project_from_file_json(&before).unwrap();
     assert_eq!(read, project_from_file_json(&now).unwrap());

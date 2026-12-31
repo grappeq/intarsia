@@ -80,6 +80,8 @@ mod bar;
 mod held_bars;
 mod scaled_holes;
 mod thread_wide_holes;
+#[path = "../bar_thread/tests/mod.rs"]
+mod bar_thread;
 #[path = "../grooves/tests/mod.rs"]
 mod grooves;
 use self::clearing::*;

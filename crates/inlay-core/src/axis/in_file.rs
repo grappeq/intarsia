@@ -150,13 +150,13 @@ pub(crate) fn misturned<'a>(
 
 /// Whether step `index` turns the bar between its cuts, to angles of its own.
 pub(crate) fn turns_between(project: &Project, index: usize) -> bool {
-    project.steps.get(index).is_some_and(|step| step.task.picked_faces().is_some() || matches!(step.task, Task::Grooves(_)))
+    project.steps.get(index).is_some_and(|step| step.task.picked_faces().is_some() || matches!(step.task, Task::Grooves(_) | Task::BarThread(_)))
 }
 
 /// As [`misturned`], of the moves of step `index` of the list, held against
 /// the angle the step lies at. A step that turns the bar in a cut is at no one
 /// angle, and is held only to have one said; nor is one that turns it between its cuts, on
-/// picked faces or along picked grooves of a part, which [`super::turned_otherwise`] holds against its own moves. None
+/// picked faces or along picked grooves of a part or a thread, which [`super::turned_otherwise`] holds against its own moves. None
 /// for every step on the bed.
 pub(crate) fn misturned_at<'a>(
     project: &Project,

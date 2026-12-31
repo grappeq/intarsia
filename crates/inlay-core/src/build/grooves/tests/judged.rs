@@ -32,11 +32,11 @@ struct At {
 
 /// What the cuts of a file did.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Judged {
+pub(in super::super) struct Judged {
     /// How far the mill went into the part at the most: up or aside, whichever is less.
-    pub(super) into: f64,
+    pub(in super::super) into: f64,
     /// The most material a cut took at once.
-    pub(super) takes: f64,
+    pub(in super::super) takes: f64,
 }
 
 /// Every place the mills are at in the cuts, one after the other.
@@ -201,7 +201,7 @@ pub(super) fn stands(scene: &Scene, file: &Built, along: f64, angle: f64) -> f64
 }
 
 /// Judges a file of the bar as it was put in, or as the file `before` it left it.
-pub(super) fn judged(scene: &Scene, file: &Built, part: &[Triangle], before: Option<&Built>) -> Judged {
+pub(in super::super) fn judged(scene: &Scene, file: &Built, part: &[Triangle], before: Option<&Built>) -> Judged {
     let read = |file: &Built| -> (Vec<RoundMove>, Mills) {
         let cuts = moves_of(&scene.p, file, module_of(&scene.p).a_sign).into_iter().filter(|m| !m.rapid).collect();
         (cuts, file.program.tools.iter().map(|t| (t.number, ToolProfile::of(&t.tool))).collect())

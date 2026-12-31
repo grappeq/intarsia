@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 35;
+pub const PROJECT_FORMAT_VERSION: u32 = 36;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -52,7 +52,16 @@ const MIGRATIONS: &[Migration] = &[
     picked_faces,
     grooves,
     crate::build::lathe::without_neck,
+    bar_thread,
 ];
+
+/// Version 35 to 36. A step may cut a thread on a peg of a part while the bar turns (`task.type`
+/// `bar_thread`), see [`crate::build::BarThread`]. Nothing in an older file changes, as in
+/// [`grooves`].
+fn bar_thread(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 36.into();
+    Ok(file)
+}
 
 /// Version 33 to 34. A step may cut picked grooves of a part while the bar turns (`task.type`
 /// `grooves`), see [`crate::build::Grooves`]. Nothing in an older file changes: it has no such
@@ -3258,6 +3267,8 @@ pub enum Task {
     PartOff(crate::build::PartOff),
     /// Picked grooves of a part, cut while the bar turns.
     Grooves(crate::build::Grooves),
+    /// An outside thread on a peg of a part, cut while the bar turns.
+    BarThread(crate::build::BarThread),
 }
 
 /// The finer points of a V-carve inlay. Each has a usual value, is left out
@@ -3523,11 +3534,11 @@ impl ThreadLimits {
     pub const LOOSER: [f64; 2] = [-0.2, 0.5];
 }
 
-fn default_thread_diameter() -> f64 {
+pub(crate) fn default_thread_diameter() -> f64 {
     3.0
 }
 
-fn default_thread_pitch() -> f64 {
+pub(crate) fn default_thread_pitch() -> f64 {
     0.5
 }
 
@@ -3762,6 +3773,7 @@ impl Task {
             Task::Lathe(lathe) => lathe.clearing_tool_ids.iter().map(String::as_str).collect(),
             Task::PartOff(part_off) => part_off.tool_id.iter().map(String::as_str).collect(),
             Task::Grooves(grooves) => grooves.clearing_tool_ids.iter().map(String::as_str).collect(),
+            Task::BarThread(thread) => thread.tool_id.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) => Vec::new(),
         }
     }
@@ -3859,6 +3871,7 @@ impl Task {
             Task::Lathe(ref lathe) => lathe.validate(),
             Task::PartOff(ref part_off) => part_off.validate(),
             Task::Grooves(ref grooves) => grooves.validate(),
+            Task::BarThread(ref thread) => thread.validate(),
             Task::Saw { leave, .. } => check(
                 leave.is_finite() && leave >= 0.0,
                 "what the saw leaves standing must be 0 or more",

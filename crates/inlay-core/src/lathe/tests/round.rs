@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
 use super::shapes::{about_the_axis, ring, skin, test_part, turned, Ring};
-use crate::lathe::{round_along, Outline, RoundStretch};
+use crate::lathe::{least_round, round_along, Outline, RoundStretch};
 use crate::model::Triangle;
 
 fn along(part: &[Triangle]) -> Vec<RoundStretch> {
@@ -104,4 +104,18 @@ fn a_gap_is_in_no_stretch() {
 fn a_cylinder_beside_the_axis_is_not_round() {
     let part: Vec<Triangle> = turned(&[[0.0, 3.0], [9.0, 3.0]], 60).iter().map(|t| t.map(|[x, y, z]| [x, y + 1.0, z])).collect();
     assert_eq!(along(&part), [RoundStretch { from: 0.0, to: 9.0, round: false }]);
+}
+
+/// A third of the turn is flat from 10 to 20 along the bar, turned to no quarter of it: the least is
+/// asked for there alone, and a ring so far in is as round as one there.
+#[test]
+fn the_least_of_the_turn_that_is_round() {
+    let flat = |x: f64| (x, Box::new(|turn: f64| 3.0f64.min(3.0 * (TAU / 6.0).cos() / (turn - TAU / 2.0).cos().abs().max(1e-9) + if turn.cos() > 0.0 { 9.0 } else { 0.0 })) as Box<dyn Fn(f64) -> f64>);
+    let part = about_the_axis(&skin(&[ring(0.0, 3.0), ring(10.0, 3.0), flat(10.0), flat(20.0), ring(20.0, 3.0), ring(30.0, 3.0)], 360), 23.0);
+    let of = |from: f64, to: f64| least_round(&part, &Outline::of(&part), from, to).unwrap();
+    assert!(of(1.0, 9.0) > 0.999 && of(21.0, 29.0) > 0.999);
+    // The flat is within 0.05 of the ring for a degree or so at each of its sides.
+    for [from, to] in [[11.0, 19.0], [1.0, 12.0], [0.0, 30.0]] {
+        assert!((2.0 / 3.0 - 0.001..0.69).contains(&of(from, to)), "{}", of(from, to));
+    }
 }

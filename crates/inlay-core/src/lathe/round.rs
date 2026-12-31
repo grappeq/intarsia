@@ -82,6 +82,25 @@ pub fn round_along(triangles: &[Triangle], outline: &Outline) -> Vec<RoundStretc
     out
 }
 
+/// The least share of the turn, 0 to 1, over which the part stands within 0.05 mm of its `outline`,
+/// anywhere from one place along the bar to another. None where no place there could be asked.
+pub fn least_round(triangles: &[Triangle], outline: &Outline, from: f64, to: f64) -> Option<f64> {
+    let mut triangles = settled(triangles);
+    triangles.retain(|t| least(t) < most(t) && most(t) >= from && least(t) <= to);
+    triangles.sort_by(|a, b| least(a).total_cmp(&least(b)));
+    let mut corners: Vec<f64> = triangles.iter().flatten().map(|p| p[0]).filter(|x| (from..=to).contains(x)).chain([from, to]).collect();
+    corners.sort_by(f64::total_cmp);
+    corners.dedup();
+    let mut near: Vec<&Triangle> = Vec::new();
+    let mut rest = triangles.iter().peekable();
+    let shares = asked(&corners).into_iter().map(|x| {
+        near.retain(|t| most(t) >= x);
+        near.extend(std::iter::from_fn(|| rest.next_if(|t| least(t) <= x)).filter(|t| most(t) >= x));
+        share_at(&near, outline, x).unwrap_or(0.0)
+    });
+    shares.reduce(f64::min)
+}
+
 /// Adds a stretch. A place asked right on a corner may be given the wrong side of
 /// it, and leaves a stretch of no length, which is none.
 fn ends_at(out: &mut Vec<RoundStretch>, from: f64, to: f64, round: Option<bool>) {
@@ -117,13 +136,18 @@ fn asked(corners: &[f64]) -> Vec<f64> {
 
 /// Whether the part is round at `x`; None where there is no part.
 fn is_round(triangles: &[&Triangle], outline: &Outline, x: f64) -> Option<bool> {
+    Some(share_at(triangles, outline, x)? >= SHARE)
+}
+
+/// How much of the turn the part stands on its outline for at `x`, 0 to 1; None where there is no part.
+fn share_at(triangles: &[&Triangle], outline: &Outline, x: f64) -> Option<f64> {
     let radius = outline.at(x);
     if radius <= 0.0 {
         return None;
     }
     let ring = radius - WITHIN;
     if ring <= 0.0 {
-        return Some(true);
+        return Some(1.0);
     }
     let mut arcs: Vec<[f64; 2]> = Vec::new();
     for t in triangles {
@@ -146,7 +170,7 @@ fn is_round(triangles: &[&Triangle], outline: &Outline, x: f64) -> Option<bool> 
         sum += (to - from.max(reached)).max(0.0);
         reached = reached.max(to);
     }
-    Some(sum >= SHARE * TAU)
+    Some(sum / TAU)
 }
 
 /// The directions in which a line cut from the part lies outside the circle

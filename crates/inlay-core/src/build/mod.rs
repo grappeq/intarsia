@@ -80,6 +80,8 @@ mod tied;
 use self::tied::*;
 mod mouths;
 pub(crate) use self::mouths::may_run_out_into;
+mod bar_thread;
+pub use self::bar_thread::BarThread;
 mod grooves;
 pub use self::grooves::{listed, Grooves};
 mod turning_tasks;
@@ -140,6 +142,7 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Lathe(_)) => "lathe profile",
         (_, Task::PartOff(_)) => "parting off",
         (_, Task::Grooves(_)) => "grooves",
+        (_, Task::BarThread(_)) => "bar thread",
         (Part::Plug, Task::Locate(_)) => "board",
     }
 }
@@ -816,7 +819,7 @@ pub(crate) fn build_lying(
         // As deep as the part, which its path says.
         (_, Task::Finish(_)) => (0.0, project.base.thickness),
         // Worked out from the V-bit once it is known.
-        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_) | Task::Lathe(_) | Task::PartOff(_) | Task::Grooves(_)) => {
+        (_, Task::Chamfer { .. } | Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_) | Task::Lathe(_) | Task::PartOff(_) | Task::Grooves(_) | Task::BarThread(_)) => {
             (0.0, project.base.thickness)
         }
         (Part::Pocket, Task::Flat { pocket_depth, .. }) => (*pocket_depth, project.base.thickness),
@@ -1079,7 +1082,7 @@ pub(crate) fn build_lying(
         // Turned away above.
         (_, Task::Glue { .. } | Task::Saw { .. } | Task::Turn(_) | Task::Locate(_)) => None,
         // Built by [`build_listed`] alone.
-        (_, Task::Lathe(_) | Task::PartOff(_) | Task::Grooves(_)) => {
+        (_, Task::Lathe(_) | Task::PartOff(_) | Task::Grooves(_) | Task::BarThread(_)) => {
             ctx.errors.push("Internal error: a step that turns the bar is not built here.".into());
             None
         }

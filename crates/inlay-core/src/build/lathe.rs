@@ -69,8 +69,13 @@ pub(super) fn refusals(project: &Project, task: &Lathe, ends: Option<[f64; 2]>) 
 /// From where to where along the bar the step turns the part that reaches from
 /// `ends[0]` to `ends[1]`, or why it cannot, in words.
 fn stretch(task: &Lathe, ends: [f64; 2]) -> Result<[f64; 2], String> {
+    stretch_of(task.from, task.to, ends)
+}
+
+/// The same of a stretch by its two ends, counted from the part's low one.
+pub(super) fn stretch_of(from: Option<f64>, to: Option<f64>, ends: [f64; 2]) -> Result<[f64; 2], String> {
     let long = ends[1] - ends[0];
-    let (from, to) = (task.from.unwrap_or(0.0), task.to.unwrap_or(long));
+    let (from, to) = (from.unwrap_or(0.0), to.unwrap_or(long));
     if from >= long || to > long + SAME_PLACE {
         return Err(format!("The stretch goes from {} to {} mm, and the part is {} mm long.", num(from), num(to), hundredth(long)));
     }

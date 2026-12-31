@@ -8,10 +8,10 @@
 //! - **What stays from wall to wall** is said ([`left`]), and where a groove's end is not come to.
 //! - **The page's list** of the grooves there are is [`listed`]'s.
 
-mod bar;
+pub(super) mod bar;
 mod left;
 pub mod listed;
-mod passes;
+pub(super) mod passes;
 mod task;
 mod way;
 
@@ -148,7 +148,7 @@ pub(super) fn built(project: &Project, index: usize, task: &Grooves, placed: &Pl
     let grooves = picked(project, task, placed, model, &whole)?;
     let turned = Turned::of(project, index)?;
     let mills = turned.mills_of(&task.clearing_tool_ids, |id| kind_of(project, Some(id)))?;
-    let bar = Bar::before(project, index, placed.id, part, parts, mills.0.len()).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
+    let bar = Bar::before(project, index, placed.id, part, parts, mills.0.len() > 1).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
     let made = Job { project, index, task, placed, part, grooves: &grooves, tip: &Tip::new(&whole) }.made(&turned, mills, bar)?;
     turned.built(made)
 }
@@ -201,7 +201,7 @@ impl Job<'_> {
                         fits = true;
                         let tops: Vec<[f64; 2]> = run.iter().map(|place| bar.under(&cutter.profile, place)).collect();
                         if !started && run.iter().zip(&tops).any(|(place, [top, _])| top - place.low > nothing) {
-                            path.start_at(number, tool, row, way::within_a_turn(run[run.len() - 1].angle));
+                            path.start_at(number, tool, row, passes::within_a_turn(run[run.len() - 1].angle));
                             started = true;
                         }
                         if passes::cut(&mut path, &into, &run, &tops, nothing) {

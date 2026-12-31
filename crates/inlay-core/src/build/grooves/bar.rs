@@ -8,7 +8,7 @@
 use super::super::counts::Counted;
 use super::super::lathe::{left_by, standing, AtHand, Profile};
 use super::super::turning_tasks::OnTheAxis;
-use super::way::Place;
+use super::passes::Place;
 use crate::around::{Around, Stroke};
 use crate::axis::InFile;
 use crate::geom::length;
@@ -24,17 +24,18 @@ const CELL: f64 = 0.1;
 /// How far apart the places on a line of it are tried under a round or a slanted mill, mm.
 const TRIED: f64 = 0.05;
 
-pub(super) struct Bar {
+pub(in super::super) struct Bar {
     shape: Shape,
     /// The bar as a round one, and what each profile left of it: the least of them stands.
     turned: Vec<Outline>,
-    /// Kept only where a mill comes after another.
+    /// Kept only where that is asked for: where a mill or a way comes after another.
     cut: Option<Around>,
 }
 
 impl Bar {
     /// Before step `index`, whose part `id` is at hand as `part`. None with the stock on the bed.
-    pub(super) fn before(project: &Project, index: usize, id: u32, part: &OnTheAxis, parts: &Parts, mills: usize) -> Option<Bar> {
+    /// What is cut of it is `kept`, for what comes after that, or not.
+    pub(in super::super) fn before(project: &Project, index: usize, id: u32, part: &OnTheAxis, parts: &Parts, kept: bool) -> Option<Bar> {
         let (shape, sweeps) = (Shape::of(project)?, InFile::of(project).ok()??.sweeps());
         let [long, ..] = crate::views::size_of(project);
         let others = AtHand::above(project, index, parts, Some(id));
@@ -45,12 +46,12 @@ impl Bar {
         let cut: Vec<&Profile> = profiles.iter().filter(|profile| counted.is_cut(profile.at)).collect();
         let mut turned = left_by(project, &cut, &at_hand, sweeps);
         turned.push(Outline::bar(0.0, long, sweeps));
-        Some(Bar { shape, turned, cut: (mills > 1).then(|| Around::uncut(shape, long, CELL)) })
+        Some(Bar { shape, turned, cut: kept.then(|| Around::uncut(shape, long, CELL)) })
     }
 
     /// How high over the axis the tip of a mill stands on what is there, with its middle over the
     /// axis: as is known for sure, and at the most. Under it is nothing where that is 0 or less.
-    pub(super) fn under(&self, profile: &ToolProfile, place: &Place) -> [f64; 2] {
+    pub(in super::super) fn under(&self, profile: &ToolProfile, place: &Place) -> [f64; 2] {
         let r = profile.radius;
         let turned = self.turned.iter().map(|left| left.furthest(place.x - r, place.x + r)).fold(self.shape.roof_over(place.angle, -r, r), f64::min);
         let on = |cut: &Around, spare: f64| turned.min(on_the_stock(cut, self.shape.corners().len(), profile, spare, place, turned));
@@ -58,7 +59,7 @@ impl Bar {
     }
 
     /// Takes what a mill cuts from place to place.
-    pub(super) fn cut(&mut self, profile: &ToolProfile, run: &[Place]) {
+    pub(in super::super) fn cut(&mut self, profile: &ToolProfile, run: &[Place]) {
         let Some(bar) = &mut self.cut else { return };
         let mut cutting = bar.cutting();
         for [a, b] in run.windows(2).map(|w| [w[0], w[1]]) {

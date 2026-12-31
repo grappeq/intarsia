@@ -8,9 +8,7 @@
 //! - **Past both ends straight on**, until the part holds the mill up at its land, or nothing of
 //!   it stands under the mill, or the mill may go no further along the bar.
 
-use std::f64::consts::TAU;
-
-use super::super::turned_path::thousandth;
+use super::passes::Place;
 use crate::geom::length;
 use crate::grooves::Groove;
 use crate::lathe::faces::{Cutter, Stand, Tip};
@@ -42,14 +40,6 @@ pub(super) const MOST_WAYS: usize = 30;
 /// aside at a place as at the next.
 const NEARER: f64 = 0.005;
 
-/// A place of a way: along the bar, the bar's angle in degrees, and how low the tip goes.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Place {
-    pub(super) x: f64,
-    pub(super) angle: f64,
-    pub(super) low: f64,
-}
-
 /// A way in the stretches in which it goes under the land.
 #[derive(Debug, Default)]
 pub(super) struct Way {
@@ -74,11 +64,6 @@ pub(super) struct Course<'a> {
 /// The bar's angle that has a place of the sheet up.
 pub(super) fn up(angle: f64) -> f64 {
     90.0 - angle.to_degrees()
-}
-
-/// The same angle within one turn from 0.
-pub(super) fn within_a_turn(angle: f64) -> f64 {
-    thousandth(angle.rem_euclid(360.0))
 }
 
 /// The mill the heights are asked with.
@@ -320,9 +305,4 @@ impl<'a> Course<'a> {
         out.extend((!under(ends[1])).then(|| free(ends[1])));
         out
     }
-}
-
-/// How far it is from one place of a way to another at `radius` from the axis, mm.
-pub(super) fn far(a: &Place, b: &Place, radius: f64) -> f64 {
-    length(b.x - a.x, (b.angle - a.angle) / 360.0 * TAU * radius)
 }

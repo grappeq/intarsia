@@ -1,4 +1,5 @@
-//! One way of a mill along a groove, cut depth by depth.
+//! One way of a mill along a groove, cut depth by depth: of the grooves' step and of a thread on
+//! the bar ([`super::super::bar_thread`]).
 //!
 //! - **How much is taken at once** is held by how the passes lie: each is at every place no more
 //!   than the row's depth under the one before, and the first as far under what stands there.
@@ -6,8 +7,10 @@
 //! - **Into material at the material's angle**: on past where it is down, back to where it began,
 //!   and off. A stretch too short for that it goes to and fro.
 
+use std::f64::consts::TAU;
+
 use super::super::turned_path::{thousandth, thousandth_up, TurnedPath};
-use super::way::{far, within_a_turn, Place};
+use crate::geom::length;
 
 /// What stands less than this over where a mill goes is nothing to cut, mm: for the first, and for
 /// one after it, which leaves alone what the ridge and the walls' unevenness are.
@@ -23,18 +26,36 @@ const LEGS: usize = 40;
 /// How far the file's moves may be off the places of a way, mm.
 const STRAIGHT: f64 = 0.001;
 
+/// A place of a way: along the bar, the bar's angle in degrees, and how low the tip goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in super::super) struct Place {
+    pub(in super::super) x: f64,
+    pub(in super::super) angle: f64,
+    pub(in super::super) low: f64,
+}
+
+/// The same angle within one turn from 0.
+pub(in super::super) fn within_a_turn(angle: f64) -> f64 {
+    thousandth(angle.rem_euclid(360.0))
+}
+
+/// How far it is from one place of a way to another at `radius` from the axis, mm.
+pub(super) fn far(a: &Place, b: &Place, radius: f64) -> f64 {
+    length(b.x - a.x, (b.angle - a.angle) / 360.0 * TAU * radius)
+}
+
 /// How a mill goes into material: no deeper at once than its row says, and so far down for each mm.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Into {
-    pub(super) stepdown: f64,
-    pub(super) slope: f64,
-    pub(super) width: f64,
-    pub(super) twice: bool,
+pub(in super::super) struct Into {
+    pub(in super::super) stepdown: f64,
+    pub(in super::super) slope: f64,
+    pub(in super::super) width: f64,
+    pub(in super::super) twice: bool,
 }
 
 /// The passes over a run of a way, at whose places material stands as high as `tops`, as it is
 /// known and at the most. Whether there was anything to cut, more than `nothing`.
-pub(super) fn cut(path: &mut TurnedPath, into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> bool {
+pub(in super::super) fn cut(path: &mut TurnedPath, into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> bool {
     // As the mill goes, and as a file says it.
     let run: Vec<Place> = run.iter().rev().map(|p| Place { x: thousandth(p.x), angle: thousandth(p.angle), low: thousandth_up(p.low) }).collect();
     let known: Vec<f64> = tops.iter().rev().map(|[top, _]| *top).collect();

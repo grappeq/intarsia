@@ -114,7 +114,7 @@ fn share_of(share: f64) -> String {
 }
 
 /// "a" or "an" before a thread's name, as it is said.
-fn article(name: &str) -> &'static str {
+pub(super) fn article(name: &str) -> &'static str {
     if name.starts_with('M') {
         "an"
     } else {

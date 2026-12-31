@@ -3,7 +3,8 @@
 //! stands in a groove is "for other steps" there, and no fault (`around/left.rs`).
 
 use super::super::num;
-use super::way::{up, Course, Place};
+use super::passes::Place;
+use super::way::{up, Course};
 use crate::geom::length;
 use crate::sim::ToolProfile;
 
