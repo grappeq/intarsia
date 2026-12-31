@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 const FREED = "One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.";
 const ON_BOARD = "2 pieces are cut free, the largest about 30 by 20 mm, with its middle at X 21 Y 16 mm on its board: they are loose once cut and can be thrown by the tool.";
 const OWN = "The outlines are too short for tabs, so none are left.";
+/** Of a bar cut through that a second chuck holds on: it belongs to the file too (crates/inlay-core/src/sim/on_a_bar.rs). */
+const HELD = "The bar is cut through: the second chuck alone holds the piece from 50 mm from the jaws' tips on, and nothing drives that piece.";
 /** Of how a step went on the stock, and not of its file. */
 const FACING = "The material stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the material at once.";
 const BUILT = { fileName: "p.nc", gcode: "", stock: { width: 200, height: 150, thickness: 18 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [], warnings: [OWN], notes: [], narrow: [] };
@@ -23,7 +25,7 @@ const STEPS = (ids: string[]) => ({
     { stepId: ids[0], built: BUILT, errors: [], problems: [], checks: [ON_BOARD] },
     { stepId: ids[1], built: BUILT, errors: [], problems: [] },
   ],
-  steps: ids.map((stepId, k) => ({ stepId, byHand: false, file: 0, problems: [], errors: [], warnings: k === 0 ? [FREED, FACING] : [FREED], seat: null, startsAbove: null, suppressed: false, stats: BUILT.stats, path: new Float32Array() })),
+  steps: ids.map((stepId, k) => ({ stepId, byHand: false, file: 0, problems: [], errors: [], warnings: k === 0 ? [FREED, FACING] : [FREED, HELD], seat: null, startsAbove: null, suppressed: false, stats: BUILT.stats, path: new Float32Array() })),
 });
 
 vi.mock("../core/client", () => ({
@@ -82,7 +84,7 @@ describe("an agent told what the simulation finds cut free", () => {
   it("is told with the files it exports what they cut free, once, and nothing else of how their steps went", async () => {
     const exported = await run(app(), "gcode_export", {});
     expect(exported.made.map((m: { warnings: string[] }) => m.warnings)).toEqual([
-      [OWN, FREED],
+      [OWN, FREED, HELD],
       [OWN, ON_BOARD],
       [OWN],
     ]);

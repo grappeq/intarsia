@@ -63,6 +63,16 @@ describe("the card's alert of the list", () => {
     expect(listChecks(["a"], known({ checks: ["b"] }))).toEqual(["a", "b"]);
     expect(listChecks(undefined, { known: false })).toEqual([]);
   });
+
+  it("are of a cut right through the list's alone where it says it too, with the parts' names", () => {
+    const named = 'The part "a.step" is cut free, about 3 by 2 mm, with its middle at X 1 Y 1 mm: it is loose once cut and can be thrown by the tool.';
+    const held = (more: string) => `The bar is cut through: the second chuck alone holds the piece from 50 mm from the jaws' tips on${more}, and nothing drives that piece.`;
+    expect(listChecks([freed, "a"], known({ checks: [named] }))).toEqual(["a", named]);
+    expect(listChecks([held("")], known({ checks: [held(', with "a.step" in it')] }))).toEqual([held(', with "a.step" in it')]);
+    // One is no other, and what the file alone finds stays where the list does not say it.
+    expect(listChecks([freed], known({ checks: [held("")] }))).toEqual([freed, held("")]);
+    expect(listChecks([held("")], { known: false })).toEqual([held("")]);
+  });
 });
 
 describe("a clean file of a step simulated alone", () => {

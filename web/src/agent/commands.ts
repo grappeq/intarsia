@@ -126,7 +126,7 @@ import { hasUnsaved } from "../state/unsaved";
 import { LEAST_RUN_MINUTES, MOST_RUN_MINUTES, entryMinutes, runGroups, runRefused, withRun, type RunGroup } from "../state/runLog";
 import { RunNotKept, RunRefused, filesMissing, makeStepFiles, refusedSaid, stepRun, writeRun } from "../state/stepRun";
 import { fileChecks } from "../components/fileStatus";
-import { isCutFree } from "../components/noteKinds";
+import { isCutThrough } from "../components/noteKinds";
 import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
 import { loadPart } from "../state/loadPart";
@@ -3804,7 +3804,7 @@ export const COMMANDS: Command[] = withFinishing([
       const notGivenOut: unknown[] = [];
       // `checks`: what the simulation found worth checking, as the steps of the file or its board say it.
       // Of the steps' warnings only what they cut free belongs to the file: the rest is of how each step went on the stock.
-      const cutFreeOf = (steps: TimelineStep[]) => steps.flatMap((s) => s.warnings).filter(isCutFree);
+      const cutFreeOf = (steps: TimelineStep[]) => steps.flatMap((s) => s.warnings).filter(isCutThrough);
       const put = (
         built: Built,
         steps: string[],

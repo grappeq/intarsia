@@ -3,7 +3,7 @@
 // Free of the window: the file's card and an agent's `step_build` both ask here.
 
 import { cleanStatus, fileChecks } from "../components/fileStatus";
-import { checkCount } from "../components/noteKinds";
+import { checkCount, lessSaidByTheList } from "../components/noteKinds";
 import type { Part, Project, SimProblem } from "../core/types";
 import { isSuppressed } from "./model";
 import type { Timeline } from "./store";
@@ -59,7 +59,7 @@ export const saysOfFile = (says: ListSays, own: { fromList?: boolean; problems: 
   !says.known && own.fromList ? { known: true, problems: [...own.problems], errors: [], checks: [] } : says;
 
 /** The checks of a file's own simulation with those the list finds; `fileChecks` says each once. */
-export const listChecks = (own: string[] | undefined, says: ListSays): string[] => [...(own ?? []), ...(says.known ? says.checks : [])];
+export const listChecks = (own: string[] | undefined, says: ListSays): string[] => says.known ? [...lessSaidByTheList(own ?? [], says.checks), ...says.checks] : [...(own ?? [])];
 
 /**
  * Whether "without problems" holds of the step alone only: the list is not known, and steps before this one may leave the stock

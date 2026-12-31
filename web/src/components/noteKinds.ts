@@ -54,6 +54,16 @@ export function isCutFree(text: string): boolean {
   return CUT_FREE.test(bare(text));
 }
 
+/** What it says of a piece of a bar that a second chuck alone holds (crates/inlay-core/src/sim/on_a_bar.rs, `not_driven`). */
+const NOT_DRIVEN = /^The bar is cut through: the second chuck alone holds the piece from /;
+
+/** Whether a sentence is what the simulation says of a cut right through: pieces cut free, or one that nothing drives. */
+export const isCutThrough = (text: string): boolean => isCutFree(text) || NOT_DRIVEN.test(bare(text));
+
+/** The checks of a file simulated alone, less those of a cut right through that the list says too, with the parts' names. */
+export const lessSaidByTheList = (own: string[], list: string[]): string[] =>
+  own.filter((text) => !isCutThrough(text) || !list.some((said) => isCutThrough(said) && isCutFree(said) === isCutFree(text)));
+
 /**
  * What the core says of tabs as a check: one cut into by the cut beside it, "No tabs are left: the outlines are kept free of them.",
  * a placed tab on a cut that leaves none or too far from any outline to stand ("… place it again."), a part held by one tab only, an
@@ -98,6 +108,7 @@ export const CHECKS: NoteKind[] = [
   { title: "A step above is cut first", says: /above (?:is|are) not in this file, and this step was checked as if (?:it|they) had been cut/, glyph: G.order },
   // Found by the simulation, where a step or a file cuts a piece of the stock or of a board loose.
   { title: "Cut free", says: CUT_FREE, glyph: G.loose },
+  { title: "Nothing drives a piece", says: NOT_DRIVEN, glyph: G.loose },
   // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.
   { title: "Cut into the part", says: /^Cuts into the part ".*": up to [\d.]+ mm deep/, glyph: G.into },
   // A lathe profile over the whole bar with more left for its finish than a mill's row goes down at a time.
@@ -209,7 +220,7 @@ export function byKind<K extends { title: string; says?: RegExp; begins?: RegExp
 }
 
 /** The checks that are written out as lines where there is room: what the stock's list says of the parts, which is what to mend. */
-export const LINE_CHECKS = ["Cut into the part", "Cut free"];
+export const LINE_CHECKS = ["Cut into the part", "Cut free", "Nothing drives a piece"];
 
 /** The sentences to write out as lines, and those to leave as marks. */
 export function splitChecks(texts: string[], names: string[] = []): { lines: string[]; marks: string[] } {

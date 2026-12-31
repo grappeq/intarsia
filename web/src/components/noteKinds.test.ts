@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, isCutFree, kindOf, splitChecks } from "./noteKinds";
+import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, isCutFree, isCutThrough, kindOf, splitChecks } from "./noteKinds";
 import { KINDS, OTHER } from "./BeforeCut";
 import { cleanStatus } from "./fileStatus";
 
@@ -353,5 +353,20 @@ describe("the cut free, word for word from the core's own tests (crates/inlay-co
       expect(kindOf(bare(text), CHECKS, OTHER_CHECK).title, text).toBe("Cut free");
       expect(checkCount([text]), text).toBe(1);
     }
+  });
+});
+
+describe("a piece that a second chuck alone holds, word for word from the core's own tests", () => {
+  const alone = `The bar is cut through: the second chuck alone holds the piece from 50 mm from the jaws' tips on, with "part2.step" in it, and nothing drives that piece.`;
+
+  it("is a check of its own, written out as a line, and not one of a piece cut free", () => {
+    for (const text of [alone, `Pocket: ${alone}`]) {
+      expect(kindOf(bare(text), CHECKS, OTHER_CHECK).title).toBe("Nothing drives a piece");
+      expect(isCutThrough(text)).toBe(true);
+      expect(isCutFree(text)).toBe(false);
+      expect(splitChecks([text]).lines).toEqual([text]);
+    }
+    expect(isCutThrough("One piece is cut free, about 3 by 2 mm, with its middle at X 1 Y 1 mm: it is loose once cut and can be thrown by the tool.")).toBe(true);
+    expect(isCutThrough("The bar stands thin there.")).toBe(false);
   });
 });
