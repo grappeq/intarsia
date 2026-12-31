@@ -11,7 +11,7 @@ fn cells(rows: &[&str]) -> (Vec<bool>, usize) {
 fn freed(before: &[&str], after: &[&str], holds: Holds) -> (Vec<[f64; 2]>, bool) {
     let ((was, nx), (now, _)) = (cells(before), cells(after));
     let came = freed_of_bar(|| was, &now, nx, 1.0, [0.0; 2], holds);
-    assert_eq!(came.found.is_some(), !came.freed.is_empty());
+    assert_eq!(came.found.is_some(), !(came.freed.is_empty() && came.not_driven.is_empty()));
     (came.freed.iter().map(|piece| [piece.bounds[0], piece.bounds[2]]).collect(), came.on_the_tailstock)
 }
 
@@ -53,6 +53,37 @@ fn what_reaches_a_tailstock_alone_is_handed_on() {
     assert_eq!(freed(&SHORT, &cut_into, Holds { parts_off: true, ..tailstock }), (vec![], false));
     // A free end holds nothing, parted off or not.
     assert_eq!(freed(&WHOLE, &SHORT, Holds { parts_off: true, ..Holds::by(FarEnd::Nothing) }), (vec![[4.0, 14.0]], false));
+}
+
+/// What a second chuck alone holds is told of by the cut that took it off the first one, once.
+#[test]
+fn what_a_second_chuck_alone_holds_is_said_once() {
+    let said = |before: &[&str], after: &[&str], far: FarEnd| {
+        let ((was, nx), (now, _)) = (cells(before), cells(after));
+        let came = freed_of_bar(|| was, &now, nx, 1.0, [0.0; 2], Holds::by(far));
+        assert_eq!(came.found.is_some(), !(came.freed.is_empty() && came.not_driven.is_empty()));
+        let along = |pieces: &[Piece]| pieces.iter().map(|piece| [piece.bounds[0], piece.bounds[2]]).collect::<Vec<_>>();
+        (along(&came.not_driven), along(&came.freed))
+    };
+    assert_eq!(said(&WHOLE, &SHORT, FarEnd::Chuck), (vec![[4.0, 14.0]], vec![]));
+    assert_eq!(said(&WHOLE, &THREE, FarEnd::Chuck), (vec![[11.0, 14.0]], vec![[4.0, 9.0]]));
+    // Cut off before, and then in two: only what lies between is new.
+    assert_eq!(said(&SHORT, &SHORT, FarEnd::Chuck), (vec![], vec![]));
+    assert_eq!(said(&SHORT, &THREE, FarEnd::Chuck), (vec![], vec![[4.0, 9.0]]));
+    for far in [FarEnd::Nothing, FarEnd::Tailstock] {
+        assert_eq!(said(&WHOLE, &SHORT, far).0, Vec::<[f64; 2]>::new(), "{far:?}");
+    }
+}
+
+#[test]
+fn the_words_name_the_parts_in_it() {
+    let (now, nx) = cells(&SHORT);
+    let piece = Pieces::find_on(&now, nx, 1.04, [0.0; 2]).pieces.into_iter().max_by_key(|piece| piece.cells).unwrap();
+    let line = |whole: &[&'static str], pieces_of: &[&'static str]| not_driven(&piece, &OfParts { whole: whole.to_vec(), pieces_of: pieces_of.to_vec() });
+    let said = |parts: &str| format!("The bar is cut through: the second chuck alone holds the piece from 4.2 mm from the jaws' tips on{parts}, and nothing drives that piece.");
+    assert_eq!(line(&[], &[]), said(""));
+    assert_eq!(line(&["a"], &[]), said(", with \"a\" in it"));
+    assert_eq!(line(&["a", "b"], &["c"]), said(", with \"a\", \"b\" and a piece of \"c\" in it"));
 }
 
 /// Cut along its length both halves are in the chuck; a window's slug is in none, and a

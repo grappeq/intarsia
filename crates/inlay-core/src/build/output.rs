@@ -441,8 +441,8 @@ pub struct Preview {
     /// Problems found while cutting, each with its G-code line.
     pub problems: Vec<sim::SimProblem>,
     /// What is worth checking that the simulation found: the pieces the
-    /// file cuts free. Not among the file's own warnings, which come from
-    /// its shapes.
+    /// file cuts free, and of a bar those that a second chuck alone then
+    /// holds. Not among the file's own warnings, which come from its shapes.
     pub checks: Vec<String>,
     pub built: Built,
 }
@@ -519,26 +519,29 @@ pub(super) fn simulated(built: Built) -> Preview {
         gone.clear(&mut map);
     }
     // The material before the file runs, where it goes down to the board's
-    // bottom: what it cuts free is looked for only then.
+    // bottom: what it cuts free is looked for only then. A bar is held at its ends, and
+    // not by the most of its edge, and one left thin there counts as cut through.
     let segments = &built.interpreted.segments;
-    let before = sim::reaches_bottom(segments, thickness).then(|| map.material(thickness));
-    // Simulate what the file says, read back from its text.
     let on_axis = built.on_axis.is_some();
-    // A bar is held at its ends, and not by the most of its edge.
     let far = built.on_axis.as_ref().map(|on_axis| on_axis.far);
+    let standing = |map: &HeightMap| if on_axis { sim::on_a_bar::standing_as_it_lies(map, None, thickness) } else { map.material(thickness) };
+    let before = (on_axis || sim::reaches_bottom(segments, thickness)).then(|| standing(&map));
+    // Simulate what the file says, read back from its text.
     let holder = if on_axis { Some(crate::stick_out::round_on_axis(&built.machine)) } else { crate::stick_out::holder_of(&built.machine) };
     let (mut problems, _, leasts) =
         sim::simulate_segments_held(&mut map, segments, &tools, thickness + through, holder);
     let mut built = built;
     problems.extend(crate::stick_out::settle(&mut built, &crate::stick_out::held(&leasts, &tools)));
-    let checks = before
-        .map(|before| match far {
-            Some(far) => sim::on_a_bar::freed_of_bar(|| before, &map.material(thickness), map.nx, map.cell, map.start, sim::on_a_bar::Holds::by(far)).freed,
-            None => sim::cut_free(&before, &map.material(thickness), map.nx, map.cell),
-        })
-        .and_then(|freed| sim::cut_free_check(&freed, built.part == Part::Plug))
-        .into_iter()
-        .collect();
+    let (freed, not_driven) = match (before, far) {
+        (Some(before), Some(far)) => {
+            let came = sim::on_a_bar::freed_of_bar(|| before, &standing(&map), map.nx, map.cell, map.start, sim::on_a_bar::Holds::by(far));
+            (came.freed, came.not_driven)
+        }
+        (Some(before), None) => (sim::cut_free(&before, &standing(&map), map.nx, map.cell), Vec::new()),
+        (None, _) => (Vec::new(), Vec::new()),
+    };
+    let alone = not_driven.iter().map(|piece| sim::on_a_bar::not_driven(piece, &sim::OfParts::default()));
+    let checks = sim::cut_free_check(&freed, built.part == Part::Plug).into_iter().chain(alone).collect();
     Preview {
         map,
         problems,

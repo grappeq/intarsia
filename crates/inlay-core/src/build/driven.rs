@@ -7,7 +7,7 @@
 //!   refused. One that cut the bar right through leaves nothing to drive it: that is refused
 //!   before there is a file (`turning_tasks::parted_off`).
 //! - **Past the slot of one at a part's far end** that cut the bar right through the step is
-//!   refused: nothing drives that piece, and it is loose or in a second chuck alone
+//!   refused: nothing drives that piece, and it is loose or at the most in a second chuck
 //!   ([`PastIt`]). So it is of the thin pin on it that the slot leaves next to
 //!   the axis ([`Slot::loose`]). The rest of the slot is air, and the part itself is cut on.
 //! - **Past the neck a parting off leaves** at a held far end, and into it, it is said how thick

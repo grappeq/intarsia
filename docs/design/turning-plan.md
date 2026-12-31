@@ -1285,17 +1285,21 @@ object" there was objected to. Where this part and the one above differ, this on
   the step is told already that it cuts into that stem, or once that end is parted off: then
   the neck's line or the refusal holds. The parting off of that end itself is told nothing.
 - After a far end cut through, a step on the part is allowed and the bar counts as sticking out
-  from there. A step that cuts past the slot is refused: that piece is loose, or a second chuck
-  alone holds it and nothing drives it. The line of the parting off says the same of the bar past it.
+  from there. A step that cuts past the slot is refused: that piece is loose, or with a
+  second chuck nothing drives it. The line of the parting off says the same of the bar past it.
   Where a parting off above cut the bar through further out too, the piece between is loose and is
-  said to be. Where another step above cuts past the slot, whether it cut the bar through is not
-  known as the file is made: the line then says that what does not reach the second chuck is loose.
+  said to be. Whether any other step above cut it through there is not known as the file is made:
+  with a second chuck the line always says that nothing drives the bar past the slot, and that what
+  of it does not reach the second chuck is loose.
 - **What is loose is asked of the simulated bar** after every step that cuts it. A place less than
   0.1 mm across counts as cut through.
   - What reaches the first chuck is held, however short, and so is what reaches a second one.
   - What reaches a tailstock alone is held once a parting off by the chuck cut it off there, right
     through. After any other cut through it is loose. That is kept from step to step.
   - What reaches none of them is loose. A free far end holds nothing.
+  - Of what a second chuck alone holds, the step that cut it off from the first one says from where
+    on that is, which parts are in it and that nothing drives it. It is no loose piece. A parting
+    off right through has a line of its own for it.
   - A part in a loose piece is cut loose by the step that freed it. Of a piece that a far parting
     off frees with no part in it, that step's own line is enough.
 

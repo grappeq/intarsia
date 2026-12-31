@@ -12,6 +12,7 @@ use crate::against::Maps;
 use crate::axis::BarShape;
 use crate::lathe::tests::shapes::{about_the_axis, turned};
 use crate::model::Triangle;
+use crate::sim::ProblemKind;
 use crate::timeline::{timeline_given, Cache, StepRun, Timeline};
 use crate::turn::tests::pocket;
 
@@ -235,16 +236,116 @@ fn a_list_gone_on_with_says_the_same() {
 }
 
 /// A step of a list of quarter turns shown by itself: the short piece in the chuck is no
-/// piece cut free, and the long one is where no second chuck holds it.
+/// piece cut free, and the long one is where no second chuck holds it. That one says so.
 #[test]
 fn a_step_shown_by_itself() {
-    for (far, says) in [(Far::Free, true), (Far::Tailstock, true), (Far::Chuck(4.0), false)] {
+    for (far, loose) in [(Far::Free, true), (Far::Tailstock, true), (Far::Chuck(4.0), false)] {
         let scene = across(two(far, vec![pocket("x", 0, 14.0)]), [8.0, 14.0]);
         let checks = preview(&scene.p, "x", Part::Pocket).unwrap().checks;
-        assert_eq!(checks.len(), usize::from(says), "{checks:?}");
-        if says {
+        assert_eq!(checks.len(), 1, "{checks:?}");
+        if loose {
             assert!(checks[0].starts_with("One piece is cut free, about 7") && checks[0].contains("middle at X 5"), "{checks:?}");
+        } else {
+            assert_eq!(checks[0], format!("{NOT_DRIVEN}14 mm from the jaws' tips on, and nothing drives that piece."));
         }
+    }
+}
+
+/// One left less than a tenth thick by itself is cut through too, as in the list.
+#[test]
+fn a_leaf_counts_as_cut_in_a_step_shown_by_itself() {
+    for (left, cut) in [(0.0, true), (0.05, true), (0.2, false)] {
+        for far in [Far::Free, Far::Tailstock, Far::Chuck(4.0)] {
+            let scene = across(two(far, vec![pocket("x", 0, 14.0 - left)]), [37.0, 42.0]);
+            let checks = preview(&scene.p, "x", Part::Pocket).unwrap().checks;
+            let begins = if matches!(far, Far::Chuck(_)) { NOT_DRIVEN } else { "One piece is cut free, " };
+            assert_eq!(checks.iter().map(|line| line.starts_with(begins)).collect::<Vec<_>>(), vec![true; usize::from(cut)], "{left}: {checks:?}");
+        }
+    }
+}
+
+const NOT_DRIVEN: &str = "The bar is cut through: the second chuck alone holds the piece from ";
+
+/// Of each step that says a second chuck alone holds a piece: its id and the line.
+fn not_driven(t: &Timeline) -> Vec<(&str, &str)> {
+    t.steps.iter().flat_map(|went| went.warnings.iter().filter(|line| line.starts_with(NOT_DRIVEN)).map(|line| (went.step_id.as_str(), line.as_str()))).collect()
+}
+
+fn from_50(parts: &str) -> String {
+    format!("{NOT_DRIVEN}50 mm from the jaws' tips on{parts}, and nothing drives that piece.")
+}
+
+/// Part 1 from 20 and part 2 from 55, and the shape 0 across the bar between them.
+fn apart(far: Far, steps: Vec<Step>) -> Scene {
+    let part = turned(&[[0.0, 5.0], [15.0, 5.0]], 48);
+    across(Scene::bar_of(BarShape::Round, far, BAR).with(&part, 20.0, [0.0; 2]).with(&part, 55.0, [0.0; 2]).steps(steps), [42.0, 50.0])
+}
+
+/// A pocket right through leaves part 2 in the second chuck, where nothing drives it: that
+/// step says so, once, and calls nothing loose. The file is not to be run for it either.
+#[test]
+fn what_a_pocket_leaves_in_the_second_chuck_is_said_once() {
+    let steps = || vec![pocket("across", 0, 14.0), of_part_2("b"), pocket("again", 0, 14.0)];
+    for angle in [0.0, 180.0] {
+        let scene = apart(Far::Chuck(4.0), [vec![to("t", angle)], steps()].concat());
+        for maps in [Some(maps_of(&scene, true)), Some(maps_of(&scene, false)), None] {
+            let t = with(&scene, &mut Cache::default(), maps.as_ref());
+            assert_eq!(not_driven(&t), [("across", from_50(", with \"part2.step\" in it").as_str())]);
+            assert_eq!(loose(&t), []);
+            assert_eq!(t.models.iter().filter(|model| model.cut_loose.is_some()).count(), 0);
+            let went = t.steps.iter().find(|went| went.step_id == "across").unwrap();
+            assert!(went.warnings.iter().filter(|line| line.starts_with(NOT_DRIVEN)).all(|line| !line.contains("loose") && !line.contains("thrown")));
+            assert!(went.problems.iter().any(|problem| problem.kind == ProblemKind::ToAxis), "{:?}", went.problems);
+            assert!(t.files.iter().any(|file| file.step_ids.iter().any(|id| id == "b") && file.problems.iter().any(|problem| problem.kind == ProblemKind::ToAxis)));
+        }
+    }
+    // On a tailstock it is loose, and no chuck is spoken of.
+    let t = ran(&apart(Far::Tailstock, steps()));
+    assert_eq!((not_driven(&t), loose(&t)), (vec![], vec![("across", "The part \"part2.step\" is cut free".to_string(), vec![2])]));
+}
+
+/// Where the cut goes into part 2, a piece of it is there; in a list of quarter turns alone the
+/// line is the same.
+#[test]
+fn a_piece_of_a_part_in_the_second_chuck_is_named_as_one() {
+    let part = turned(&[[0.0, 5.0], [15.0, 5.0]], 48);
+    let scene = across(Scene::bar_of(BarShape::Round, Far::Chuck(4.0), BAR).with(&part, 40.0, [0.0; 2]).steps(vec![pocket("across", 0, 14.0)]), [42.0, 50.0]);
+    for maps in [Some(maps_of(&scene, true)), None] {
+        assert_eq!(not_driven(&with(&scene, &mut Cache::default(), maps.as_ref())), [("across", from_50(", with a piece of \"part1.step\" in it").as_str())]);
+    }
+}
+
+/// The lines of a parting off right through say it themselves, at either end.
+#[test]
+fn a_parting_off_right_through_says_it_itself() {
+    for steps in [vec![far_off("off", 1, 0.0)], vec![far_off("off", 1, -0.2)], vec![near_off("off", 2, 0.0)]] {
+        let t = ran(&apart(Far::Chuck(4.0), steps));
+        assert_eq!((not_driven(&t), loose(&t)), (vec![], vec![]));
+        let own = t.steps[0].part.as_ref().unwrap().as_ref().as_ref().unwrap();
+        assert!(own.before.iter().any(|line| line.contains(" is cut free")), "{:?}", own.before);
+    }
+}
+
+/// All that a list says, and its files.
+fn all(t: &Timeline) -> String {
+    let steps: Vec<_> = t.steps.iter().map(|went| (&went.step_id, &went.warnings, &went.problems, &went.cut_loose, went.part.as_ref().map(|part| part.as_ref().as_ref().map(|own| (&own.before, &own.warnings, &own.gcode))))).collect();
+    let files: Vec<_> = t.files.iter().map(|file| (&file.problems, file.built.as_ref().map(|built| (&built.before, &built.gcode)))).collect();
+    format!("{steps:?} {files:?}")
+}
+
+/// A pocket above a far parting off put in, changed, suppressed and taken out, through one
+/// cache: nothing stays of what the list was before.
+#[test]
+fn a_pocket_above_a_far_parting_off_leaves_no_old_line() {
+    let list = |above: Option<Step>| apart(Far::Chuck(4.0), above.into_iter().chain([far_off("far", 1, 0.0), lathe("a", |_| ())]).collect());
+    let deep = |deep: f64| Some(pocket("across", 0, deep));
+    let suppressed = Some(Step { suppressed: true, ..pocket("across", 0, 14.0) });
+    let mut cache = Cache::default();
+    for above in [None, deep(14.0), deep(1.0), deep(14.0), suppressed, deep(13.95), None] {
+        let scene = list(above);
+        let maps = maps_of(&scene, true);
+        let on = all(&with(&scene, &mut cache, Some(&maps)));
+        assert_eq!(on, all(&with(&scene, &mut Cache::default(), Some(&maps))));
     }
 }
 
@@ -261,8 +362,7 @@ fn the_words_say_what_holds_the_bar_past_the_slot() {
     let line = |rest: &str| format!("\"part1.step\" is cut free at its far end, 35 mm from the jaws' tips: only the chuck holds it then{rest}");
     let refused = |why: &str| format!("\"far\" above cuts the bar through, and this step cuts past its slot: {why}. Move this step above it.");
     let loose = [line(", and the bar past it is loose."), refused("that piece is loose")];
-    let held = [line(". The second chuck alone holds the bar past it, and nothing drives that."), refused("the second chuck alone holds that piece, and nothing drives it")];
-    let perhaps = [line(". Nothing drives the bar past it, and what of that does not reach the second chuck is loose."), refused("nothing drives that piece")];
+    let held = [line(". Nothing drives the bar past it, and what of that does not reach the second chuck is loose."), refused("nothing drives that piece")];
     let further = || vec![far_off("a", 2, 0.0)];
     let [short, long] = [[22.0, 30.0], [64.0, 72.0]];
     assert_eq!(words(Far::Tailstock, vec![], short), loose);
@@ -272,7 +372,7 @@ fn the_words_say_what_holds_the_bar_past_the_slot() {
     assert_eq!(words(Far::Chuck(4.0), further(), short)[0], loose[0]);
     assert_eq!(words(Far::Tailstock, further(), short)[0], loose[0]);
     assert_eq!(words(Far::Chuck(4.0), vec![pocket("flat", 0, 1.0)], short), held);
-    assert_eq!(words(Far::Chuck(4.0), vec![pocket("across", 0, 14.0)], long), perhaps);
+    assert_eq!(words(Far::Chuck(4.0), vec![pocket("across", 0, 14.0)], long), held);
 }
 
 /// Cut off further out by a pocket, the piece past the slot is loose though it was in a second

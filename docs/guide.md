@@ -2221,14 +2221,18 @@ After a part off by the chuck:
 - with a neck of 0, no step that cuts may follow at all.
 
 After a part off at the far end, the part is still cut. With a neck, a step past it or into it is warned of. Cut right
-through, a step that cuts past the slot is refused: the bar there is loose on a tailstock, and in a
-second chuck nothing drives it.
+through, a step that cuts past the slot is refused: the bar there is loose on a tailstock, and with a
+second chuck nothing drives it. What of it does not reach the second chuck is loose there too.
 
 **What the simulation calls loose.** What reaches the chuck is held, however short, and so is what
 reaches a second chuck. What reaches a tailstock alone is held only after a part off by the chuck
 cut it off there; after any other cut through it is loose. All else is loose. A bar less than 0.1 mm
 thick counts as cut through. A part in a loose piece is named by the step that freed it. Of a loose
 piece with no part in it, a part off at the far end says it itself before the run.
+
+**What a second chuck alone holds** is not loose, but nothing drives it. The step that cuts it off
+from the first chuck says so, with where it begins and which parts are in it. A part off right
+through says it before the run.
 
 **How long.** It is slow, mostly because of the A axis. For a test part 58 mm long in a 14 mm bar,
 with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes for the profile and

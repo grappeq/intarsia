@@ -8,6 +8,9 @@
 //! - **A parting off at a part's far end says itself** that the bar past it is loose. Of a
 //!   piece there with nothing of a part in it no more is said. Where its line says that a
 //!   second chuck holds it, and the piece is loose for what another step cut, it is said.
+//! - **What it leaves in a second chuck alone** is no loose piece, and nothing drives it: that
+//!   is said once, by the step that cut it off, unless it is a parting off right through, whose
+//!   own line has it at either end.
 //! - **Which parts are in a piece** is asked of their maps, as on a board. Of a part whose map
 //!   for the angle is not at hand, by where it is along the bar.
 
@@ -19,39 +22,19 @@ use crate::axis::{FarEnd, Tips};
 use crate::build::{Built, End, THROUGH};
 use crate::gcode::Segment;
 use crate::project::{PlacedModel, Task};
-use crate::sim::on_a_bar::{freed_of_bar, Holds};
+use crate::sim::on_a_bar::{freed_of_bar, not_driven, standing_as_it_lies, take_out, Holds};
 use crate::sim::{self, OfParts, Piece, Pieces};
 
 /// Where the bar stands as it lies, `bottom` mm thick, cell by cell: none where it is cut
 /// through.
 fn standing(stock: &Workpiece, bottom: f64) -> Vec<bool> {
     let map = &stock.map;
-    let mut stands = map.material(bottom);
     let asked: Vec<(usize, f64)> = (0..map.nx).map(|column| (column, THROUGH)).collect();
-    let thin = stock.thinner(&asked).unwrap_or_else(|| as_it_lies(stock, bottom, &stands));
-    for row in stands.chunks_mut(map.nx) {
-        row.iter_mut().zip(&thin).filter(|(_, thin)| thin.is_some()).for_each(|(stands, _)| *stands = false);
-    }
+    // Of a stock that is not laid from the axis, as it lies.
+    let Some(thin) = stock.thinner(&asked) else { return standing_as_it_lies(map, stock.underside().map(|(under, _)| under), bottom) };
+    let mut stands = map.material(bottom);
+    take_out(&mut stands, &thin.iter().map(Option::is_some).collect::<Vec<_>>());
     stands
-}
-
-/// [`Workpiece::thinner`] of a stock that is not laid from the axis: how high and how wide it
-/// stands at each place along it, as it lies.
-fn as_it_lies(stock: &Workpiece, bottom: f64, stands: &[bool]) -> Vec<Option<f64>> {
-    let map = &stock.map;
-    let under = stock.underside().map(|(under, _)| under);
-    let across = |column: usize| {
-        let (mut high, mut rows) = ([f64::INFINITY, f64::NEG_INFINITY], [usize::MAX, 0]);
-        for row in (0..map.ny).filter(|row| stands[row * map.nx + column]) {
-            let at = row * map.nx + column;
-            let low = under.map_or(-bottom, |under| f64::from(under[at]));
-            high = [high[0].min(low), high[1].max(f64::from(map.z[at]))];
-            rows = [rows[0].min(row), row + 1];
-        }
-        let wide = rows[1].saturating_sub(rows[0]) as f64 * map.cell;
-        (high[1] - high[0]).max(0.0).min(wide)
-    };
-    (0..map.nx).map(|column| Some(across(column)).filter(|across| *across < THROUGH)).collect()
 }
 
 /// Whether the part from `low` to `high` along the bar is in `piece`, known by its place among
@@ -75,6 +58,22 @@ fn along(found: &Pieces, piece: &Piece, (nx, cell): (usize, f64), [low, high]: [
         }
     }
     (2 * its > all).then_some(share >= PART_WHOLE)
+}
+
+/// A part of the drawing that is in a piece, whole or not.
+struct InIt<'p> {
+    model: u32,
+    name: &'p str,
+    whole: bool,
+    /// Whether it is among those checked.
+    checked: bool,
+}
+
+/// The names of `parts`, as a piece is said to be of them.
+fn named<'p>(parts: impl Iterator<Item = &'p InIt<'p>>) -> OfParts<'p> {
+    let (whole, pieces): (Vec<_>, Vec<_>) = parts.partition(|part| part.whole);
+    let names = |parts: Vec<&InIt<'p>>| parts.into_iter().map(|part| part.name).collect();
+    OfParts { whole: names(whole), pieces_of: names(pieces) }
 }
 
 impl Pass<'_> {
@@ -111,37 +110,38 @@ impl Pass<'_> {
         let own = went.part.as_deref().and_then(|part| part.as_ref().ok());
         let said_from = off.filter(|off| off.end == End::Far).and(own).filter(|own| says_loose(own)).and_then(|own| own.parted.first()).map(|parted| parted.at);
 
-        let placed = project.design.as_ref().map_or(&[][..], |design| &design.models[..]);
+        let within: Vec<Vec<InIt>> = came.freed.iter().map(|piece| self.parts_in(&found, piece)).collect();
         let (mut freed, mut of) = (Vec::new(), Vec::new());
-        for piece in came.freed {
-            let mut parts = OfParts::default();
+        for (piece, within) in came.freed.into_iter().zip(&within) {
             // One of a part that is not checked has no name here, and is in it all the same.
-            let mut any = false;
-            for model in placed {
-                let by_its_place = || along(&found, &piece, (nx, cell), self.reaches(model));
-                let Some(k) = self.checked.iter().position(|(id, ..)| *id == model.id) else {
-                    any |= by_its_place().is_some();
-                    continue;
-                };
-                let (id, name, map) = self.checked[k];
-                let is = if self.sides.missing(self.now, k) { by_its_place() } else { piece_of_part(&found.of, found.of[piece.first], nx, cell, map) };
-                match is {
-                    Some(true) => {
-                        let [x, y] = piece.middle();
-                        went.cut_loose.push(Loose { model: id, at: self.sides.point(self.now, [rounded2(x), rounded2(y)]), area: rounded2(piece.area) });
-                        parts.whole.push(name);
-                    }
-                    Some(false) => parts.pieces_of.push(name),
-                    None => {}
-                }
-            }
-            any |= !(parts.whole.is_empty() && parts.pieces_of.is_empty());
-            if any || said_from.is_none_or(|from| piece.bounds[0] < from - cell) {
+            let checked = || within.iter().filter(|part| part.checked);
+            let [x, y] = piece.middle();
+            went.cut_loose.extend(checked().filter(|part| part.whole).map(|part| Loose { model: part.model, at: self.sides.point(self.now, [rounded2(x), rounded2(y)]), area: rounded2(piece.area) }));
+            let parts = named(checked());
+            if !within.is_empty() || said_from.is_none_or(|from| piece.bounds[0] < from - cell) {
                 freed.push(piece);
                 of.push(parts);
             }
         }
         went.warnings.extend(sim::cut_free_check_naming(&freed, &of));
+        if off.is_none() {
+            went.warnings.extend(came.not_driven.iter().map(|piece| not_driven(piece, &named(self.parts_in(&found, piece).iter()))));
+        }
+    }
+
+    /// The parts of the drawing that are in `piece`, one of `found`.
+    fn parts_in(&self, found: &Pieces, piece: &Piece) -> Vec<InIt<'_>> {
+        let (nx, cell) = (self.stock.map.nx, self.stock.map.cell);
+        let placed = self.project.design.as_ref().map_or(&[][..], |design| &design.models[..]);
+        let of = |model: &'_ PlacedModel| {
+            let at = self.checked.iter().position(|(id, ..)| *id == model.id);
+            let whole = match at.filter(|k| !self.sides.missing(self.now, *k)) {
+                Some(k) => piece_of_part(&found.of, found.of[piece.first], nx, cell, self.checked[k].2),
+                None => along(found, piece, (nx, cell), self.reaches(model)),
+            }?;
+            Some((whole, at.is_some()))
+        };
+        placed.iter().filter_map(|model| of(model).map(|(whole, checked)| InIt { model: model.id, name: &model.name, whole, checked })).collect()
     }
 
     /// From where to where along the bar a part reaches: by the box round it where its
