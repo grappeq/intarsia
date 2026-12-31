@@ -132,6 +132,107 @@ fn right_through_beside_a_blunt_point_leaves_no_pin() {
     }
 }
 
+/// What of `part`, its low end at `low`, was cut at the most.
+fn cut_of(part: &[Triangle], low: f64, stock: &Around) -> Option<f64> {
+    let bar = round_bar(CELL);
+    let placed: Vec<Triangle> = part.iter().map(|t| t.map(|[x, y, z]| [x + low, y, z])).collect();
+    cut_into(&lines_of(&placed, &bar), &bar.map().z, stock, 0.01).map(|cut| cut.most)
+}
+
+/// A part that comes to a blunt point of a radius of `point` at both its ends, a slope to it.
+fn blunt(point: f64) -> Vec<Triangle> {
+    let long = 5.0 - point;
+    about_the_axis(&turned(&[[0.0, point], [long, 5.0], [LONG - long, 5.0], [LONG, point]], 90), 7.0)
+}
+
+fn with_mills(mut scene: Scene) -> Scene {
+    scene.p.tools.extend([mill_of("narrow", 2.0), mill_of("three", 3.0)]);
+    scene
+}
+
+/// The same with the tip past the axis: it is under the axis beside the point alone, never over
+/// the part, and the bar is through with no pin.
+#[test]
+fn past_the_axis_beside_a_blunt_point() {
+    for (tool, low, point) in [("narrow", LOW, 0.3), ("three", LOW + 0.3, 0.3), ("t-endmill", LOW + 0.0005, 0.3), ("t-endmill", LOW, 0.3), ("narrow", LOW, 0.8)] {
+        for neck in [-0.3, -1.0] {
+            let part = blunt(point);
+            let step = part_off("x", |task| (task.neck, task.end, task.tool_id) = (neck, End::Far, Some(tool.into())));
+            let scene = with_mills(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&part, low, [0.0; 2]).steps(vec![step]));
+            let file = whole(&scene, "x");
+            let (stock, problems) = cut_as_built(&scene, &file, CELL);
+            assert_eq!(problems, [], "{tool} {low}");
+            assert_eq!(cut_of(&part, low, &stock), None);
+            let high = low + LONG;
+            assert!(stands(&stock, high + CELL, high + 1.2)[0] < 0.0011, "{tool} {low}: {:?}", stands(&stock, high + CELL, high + 1.2));
+            let radius = file.program.tools[0].tool.diameter / 2.0;
+            let under: Vec<RoundMove> = moves_of(&scene.p, &file, 1).into_iter().filter(|m| m.stroke.from[2].min(m.stroke.to[2]) < 0.0).collect();
+            assert!((under.iter().map(|m| m.stroke.to[2]).fold(0.0, f64::min) - neck).abs() < 1e-9);
+            // Down, once round, and up.
+            assert_eq!(under.len(), 3, "{under:?}");
+            assert!(under.iter().all(|m| [m.stroke.from[0], m.stroke.to[0]].iter().all(|x| x - radius >= high - 1e-9 && x - radius < high + 0.0021)), "{under:?}");
+        }
+    }
+}
+
+/// The plunge that cuts the bar in two is the one that goes past the axis: from over all that
+/// stands there down to its depth, a depth of the row a turn at the most and no faster than
+/// the row plunges, once round, and up to the axis for the way over the point. Beside the end
+/// face the mill does not come down again.
+#[test]
+fn it_goes_past_the_axis_in_the_plunge_that_severs() {
+    for profile in [square(), domed(), coned()] {
+        let part = about_the_axis(&turned(&profile, 90), 7.0);
+        for neck in [-0.0002, -0.2, -0.3, -1.0] {
+            let scene = scene_of(&part, Far::Tailstock, far_off("x", 1, neck));
+            let file = whole(&scene, "x");
+            let moves = moves_of(&scene.p, &file, 1);
+            let first = moves.iter().position(|m| m.stroke.to[2] < 0.0).unwrap();
+            let Stroke { from, to, turned: [a, b] } = moves[first].stroke;
+            let turns = (b - a).abs() / 360.0;
+            assert!(from[2] >= 0.5 && from[0] == to[0] && to[1] == 0.0, "{:?}", moves[first]);
+            assert!((from[2] - to[2]) / turns <= 0.62 * 1.01 + 0.002, "{:?}", moves[first]);
+            let row = &scene.p.tools.iter().find(|tool| tool.id == "t-endmill").unwrap().cutting[0];
+            let minutes = moves[first].minutes(1800.0).unwrap();
+            assert!((from[2] - to[2]) / minutes <= row.plunge * 1.01, "{:?}", moves[first]);
+            // The core of 0.5 round the axis goes past the mill at the row's feed at the most.
+            assert!(turns * std::f64::consts::TAU * 0.5 / minutes <= row.feed * 1.01, "{:?}", moves[first]);
+            let round = &moves[first + 1].stroke;
+            assert!(round.from == round.to && (round.turned[1] - round.turned[0]).abs() >= 359.99, "{round:?}");
+            let up = &moves[first + 2].stroke;
+            assert!(up.turned[0] == up.turned[1] && up.to[2] >= 0.001 && up.to[..2] == up.from[..2], "{up:?}");
+            // From there on it only goes along and up, over the axis, and lifts once at the end.
+            let (last, after) = moves[first + 3..].split_last().unwrap();
+            assert!(last.rapid && after.iter().all(|m| !m.rapid && m.stroke.to[2] >= 0.001 && m.stroke.to[0] <= m.stroke.from[0]), "{after:?}");
+            // Up to it the bar still holds.
+            let held = cut(&scene.p, &file, &moves[..first], round_bar(CELL)).0;
+            assert!(stands(&held, 0.0, BAR[0])[1] >= 0.5 - UNDER);
+        }
+    }
+}
+
+/// A neck thinner than the blunt point it joins, where the mill's edge touches that to the
+/// thousandth: it is as thin as asked up to the point, at both ends of a part.
+#[test]
+fn a_neck_beside_a_blunt_point_is_as_thin_as_asked() {
+    for (tool, low) in [("narrow", LOW), ("three", LOW + 0.3), ("t-endmill", LOW + 0.0005), ("t-endmill", LOW)] {
+        for (end, neck, point) in [(End::Chuck, 1.0, 0.8), (End::Far, 1.0, 0.8), (End::Far, 2.0, 1.4), (End::Far, 2.0, 0.3)] {
+            let part = blunt(point);
+            let step = part_off("x", |task| (task.neck, task.end, task.tool_id) = (neck, end, Some(tool.into())));
+            let scene = with_mills(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR).with(&part, low, [0.0; 2]).steps(vec![step]));
+            let file = whole(&scene, "x");
+            let (stock, problems) = cut_as_built(&scene, &file, CELL);
+            assert_eq!(problems, [], "{tool} {end:?}");
+            assert_eq!(cut_of(&part, low, &stock), None);
+            let [from, to] = if end == End::Chuck { [low - 1.2, low - CELL] } else { [low + LONG + CELL, low + LONG + 1.2] };
+            let [most, least] = stands(&stock, from, to);
+            assert!(least >= neck / 2.0 - UNDER && most <= neck / 2.0 + OVER, "{tool} {end:?} {low} {neck} {point}: {most} {least}");
+            reads_back(&file);
+            assert_eq!(file, whole(&scene, "x"));
+        }
+    }
+}
+
 /// A dome and a cone are finished down to where they come to the neck's radius.
 #[test]
 fn a_rounded_far_end_is_finished_down_to_the_neck() {
@@ -289,6 +390,55 @@ fn it_needs_a_held_far_end_and_room() {
             assert_eq!(why(end - LONG - missing + 0.02).len(), 1);
         }
     }
+}
+
+/// Where the slot would come to what holds the bar's far end the step is refused, and names it;
+/// where it just does not, no edge of the mill comes there. Of a rounded part drawn off the
+/// square, whose box ends past it.
+#[test]
+fn the_slot_stays_off_the_walls_of_what_holds_the_far_end() {
+    let part = about_the_axis(&turned(&domed(), 60), 11.0);
+    for (far, end, wall) in [(Far::Tailstock, BAR[0], "the tailstock"), (Far::Chuck(8.0), BAR[0] - 8.0, "chuck")] {
+        for neck in [2.0, 0.0, -0.3] {
+            let scene = |low: f64| with_askew(Scene::bar_of(BarShape::Round, far, BAR), &part, -30.0, low).steps(vec![far_off("x", 1, neck)]);
+            // Its slot past the wall, up to it and nearer than may be.
+            for past in [WIDE, 0.5, 0.0] {
+                let said = scene(end - LONG - WIDE + past).why("x");
+                assert!(said.len() == 1 && said[0].starts_with("The slot at the part's far end is ") && said[0].contains(wall), "{said:?}");
+            }
+            let missing: f64 = scene(end - LONG - WIDE).why("x")[0].split(" mm too near").next().unwrap().rsplit(' ').next().unwrap().parse().unwrap();
+            let fits = scene(end - LONG - WIDE - missing - 0.01);
+            let moves = moves_of(&fits.p, &whole(&fits, "x"), 1);
+            let edge = moves.iter().map(|m| m.stroke.from[0].max(m.stroke.to[0]) + R).fold(0.0, f64::max);
+            assert!(edge < end && edge > end - missing - 0.03, "{edge} {end} {missing}");
+        }
+    }
+}
+
+/// The collet hits the bar beside the slot, which only the list finds. It is reported at the
+/// step; those below say that they were checked as if it had been cut; and it left no neck, and
+/// cleared no stem of the profile above it.
+#[test]
+fn a_far_end_with_a_problem_that_the_list_finds_does_not_count() {
+    let part = turned(&[[0.0, 5.0], [15.0, 5.0]], 48);
+    let run = |tool: &str, at: f64| {
+        let off = part_off("off", |task| (task.neck, task.end, task.tool_id) = (2.0, End::Far, Some(tool.into())));
+        let mut scene = with_askew(Scene::bar_of(BarShape::Round, Far::Tailstock, BAR), &part, -30.0, 20.0).with(&part, 45.0, [0.0; 2]).steps(vec![lathe("turned", |_| ()), off, hole_of(5.5)]);
+        crate::axis::tests::over_the_bit(&mut scene.p, 8.0, 40.0, 8.0);
+        scene.p.tools.extend([twist_drill(), Tool { id: "stub".into(), length: Some(5.0), flute_length: Some(4.5), ..mill_of("", 3.175) }]);
+        let scene = holed_at(scene, [at, 7.0]);
+        // By itself it has a file, and nothing is known of the collet.
+        assert!(of(&scene, "off").is_ok());
+        let t = timeline_given(&scene.p, &mut Cache::default(), None, &scene.parts).unwrap();
+        let hits = t.steps[1].problems.iter().any(|problem| problem.kind == ProblemKind::StickOut);
+        let counts = crate::build::counts::counts_as_cut(&t.steps[1]);
+        let below = t.steps[2].part.as_deref().unwrap().as_ref().unwrap().warnings.clone();
+        assert!(t.steps[2].errors.is_empty());
+        (hits, counts, [" the neck that ", " the stem that ", "was checked as if"].map(|what| below.iter().filter(|line| line.contains(what)).count()))
+    };
+    // Past the slot, and into the stem over the neck.
+    assert_eq!([50.0, 37.0].map(|at| run("t-endmill", at)), [(false, true, [1, 0, 0]), (false, true, [0, 0, 0])]);
+    assert_eq!([50.0, 37.0].map(|at| run("stub", at)), [(true, false, [0, 0, 1]), (true, false, [0, 1, 1])]);
 }
 
 /// Another part in the slot, a neck thicker than a profile above leaves, and one that joins

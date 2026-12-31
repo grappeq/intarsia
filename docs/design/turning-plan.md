@@ -1261,6 +1261,12 @@ object" there was objected to. Where this part and the one above differ, this on
   an error in the height leaves no pip. -0.2 is 0.2 mm past the middle.
 - The tip goes past the axis only in the slot, beside the part's end face. Along the point of a
   rounded end it stops at the axis as now: there the part itself is under the mill.
+- **It goes there in the plunge that cuts the bar in two**: down beside the end face to that depth,
+  once round, up to the axis, and from there over the point. The mill does not lift and come down
+  a second time beside a piece that is loose.
+- **Where the mill's edge touches a blunt point** at the part's end it stands 0.001 mm further off,
+  in the finish and in the last plunge alike, with a neck and right through. Held up by the point,
+  it would leave the bar beside the end face as thick as that.
 - A number below 0 is for the far end alone. At the end by the chuck it is refused.
 
 ## What holds the part, and the order
@@ -1272,13 +1278,21 @@ object" there was objected to. Where this part and the one above differ, this on
   cut the bar through anywhere further out: nothing would hold the part.
 - After a far end with a neck, a step on the part itself is allowed. One past the neck or into it is
   warned of, as past a profile's neck before.
+- **Past the far stem of a profile** a step is warned of the same way where that stem is under 4 mm
+  across, as beside a pointed or a thin end: it alone drives the bar there. The line says how thick
+  it is, where, whose it is, and to move the step above that one. Of several profiles of a part the
+  thinnest stem is said. Nothing is said of a stem of 4 mm or more, of the one at the low end, where
+  the step is told already that it cuts into that stem, or once that end is parted off: then
+  the neck's line or the refusal holds. The parting off of that end itself is told nothing.
 - After a far end cut through, a step on the part is allowed and the bar counts as sticking out
   from there. A step that cuts past the slot is refused: that piece is loose.
 
 ## Older files
 
 - The project file goes to version 35. A lathe profile's `neck` is dropped as it is read, and the
-  page says so once. More material stays on the bar than before, never less.
+  page says so once. Where the neck was thinner than half the part beside it, as the default of
+  2 mm mostly was, more material stays on the bar there than before. Where it was typed thicker
+  than that, less may stay: the stem is half as thick as the part, and 2 mm at the least.
 
 ## The pieces
 

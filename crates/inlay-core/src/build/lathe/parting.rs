@@ -21,16 +21,19 @@
 //!   where there is one, and ends beside the end face: the part comes free with
 //!   nothing left to cut. At the far end it begins there and goes on over the point: the
 //!   part stays on the chuck, and what comes loose lies behind the mill.
-//! - **Past the axis**, at the far end where it is asked, the mill goes down once more beside
-//!   the end face, and nowhere else ([`Parting::past`]): along the point the part itself is under
-//!   it.
+//! - **Past the axis**, at the far end where it is asked, that last plunge beside the end face
+//!   goes on down, and comes up to the axis before the way over the point ([`Along::past`]): along
+//!   that the part itself is under the mill. It is one plunge: what it cuts loose is not gone
+//!   down beside again.
+//! - **Beside the end face** the mill stands a thousandth further off where its edge touches a
+//!   blunt point ([`Parting::beside`]), in the finish and in the last depth alike.
 
 use super::super::part_off::SLOT;
 use super::super::turned_path::{thousandth_up, TurnedPath};
 use super::super::turning_tasks::{End, OnTheAxis, PartOff, SAME_PLACE};
 use super::super::{num, Means, Neck};
 use super::above::Profile;
-use super::along::{Along, LEAST};
+use super::along::Along;
 use super::at_once::Bar;
 use super::finish::Finish;
 use super::limits::{comes_to, stem, Limits, FAR, STEM};
@@ -149,7 +152,7 @@ pub(in super::super) struct Parting<'a> {
     pub(in super::super) end: End,
     /// How thick the neck is to be, 0 for right through.
     pub(in super::super) neck: f64,
-    /// How far past the axis the tip then goes: [`PartOff::past_the_axis`].
+    /// How far past the axis the tip goes in the last plunge: [`PartOff::past_the_axis`].
     pub(in super::super) past: f64,
     /// How far along the part its end is finished: [`finishes_to`].
     pub(in super::super) to: f64,
@@ -176,17 +179,21 @@ impl Parting<'_> {
         let radius = self.mill.diameter / 2.0;
         let mill = FlatMill { radius, off: thousandth_up(radius) };
         let (end, face) = (self.end, face(self.part.ends, self.end));
-        let [far, near] = places(self.part.ends, end, self.mill.diameter);
+        let [far, _] = places(self.part.ends, end, self.mill.diameter);
         let kept = KEPT.min(OF_THE_MILL * self.mill.diameter);
         let floor = self.floor();
-        // No middle further into the part than beside the face where that alone is cut.
-        let top = if (self.to - face).abs() > SAME_PLACE { self.to } else { near };
 
         let [from, to] = in_order(end, if end == End::Chuck { -FAR } else { self.long + FAR }, meets(self.part, end, 2.0 * floor));
         let neck = Outline::bar(from, to, floor);
+        let fine = self.part.outline.with(&neck);
+        // Right through, the point is cut to the axis with no neck round it.
+        let near = self.beside(if self.neck > 0.0 { &fine } else { &self.part.outline });
+        // No middle further into the part than beside the face where that alone is cut.
+        let top = if (self.to - face).abs() > SAME_PLACE { self.to } else { near };
+
         let limits = Limits {
             skin: self.part.outline.grown(kept).with(&neck),
-            fine: self.part.outline.with(&neck),
+            fine,
             finished: in_order(end, near, self.to),
             bar: Outline::bar(0.0, self.long, self.sweeps),
             long: self.long,
@@ -204,13 +211,28 @@ impl Parting<'_> {
         }
         if self.neck == 0.0 {
             self.through(out, &finish, &bar, [near, top], floor);
-            if self.past > 0.0 {
-                self.past(out, near);
-            }
         }
         // A core left for the last depth covers nothing: it is cut.
         let inside = (self.neck > 0.0).then(|| covered(&self.part.outline, &bar.left, in_order(end, face, meets(self.part, end, self.neck)), self.part.ends[0])).flatten();
         inside.into_iter().chain(left_standing(&limits, &bar.left, in_order(end, face, self.to), self.part.ends)).collect()
+    }
+
+    /// Where the mill's middle stands beside the end face, to cut down to `over`. Where its edge
+    /// touches a blunt point, that holds it up from the first of its way over the part, and the
+    /// bar would stay as thick as the point beside it: a thousandth off it, it does not.
+    fn beside(&self, over: &Outline) -> f64 {
+        let [_, near] = places(self.part.ends, self.end, self.mill.diameter);
+        if (self.to - face(self.part.ends, self.end)).abs() <= SAME_PLACE {
+            return near;
+        }
+        let mill = FlatMill { radius: self.mill.diameter / 2.0, off: 0.0 };
+        let [low, high] = in_order(self.end, near, self.to);
+        let held_up = mill.lowest_along(over, low, high).at(near).is_some_and(|height| height > mill.lowest_at(over, near) + SKIN);
+        match self.end {
+            _ if !held_up => near,
+            End::Chuck => near - 0.001,
+            End::Far => near + 0.001,
+        }
     }
 
     /// The slot down to `floor`, with the bar as it was before any step. Gives
@@ -253,15 +275,9 @@ impl Parting<'_> {
 
     /// The last depth of a cut right through, from what stands `floor` round the
     /// axis: to the axis with the mill's middle over it, ending beside the end face, or
-    /// beginning there at the far end.
+    /// beginning there at the far end, and past the axis there where that is asked.
     fn through(&self, out: &mut TurnedPath, finish: &Finish, bar: &Bar, [near, top]: [f64; 2], floor: f64) {
         let mill = FlatMill { off: 0.0, ..finish.mill };
-        // Where the mill's edge touches the end face of a blunt point, that point holds it up from
-        // the first of its way on, and a pin as thick would stay: a thousandth off it, it does not.
-        let [low, high] = in_order(self.end, near, top);
-        let held_up = mill.lowest_along(&self.part.outline, low, high).at(near).is_some_and(|height| height > mill.lowest_at(&self.part.outline, near) + SKIN);
-        let off = if self.end == End::Chuck { -0.001 } else { 0.001 };
-        let near = if held_up { near + off } else { near };
         let [low, high] = in_order(self.end, near, top);
         let lowest = mill.lowest_along(&self.part.outline, low, high);
         // As far along the point of the part as it is thinner than what still holds it.
@@ -273,28 +289,16 @@ impl Parting<'_> {
         let [low, high] = in_order(self.end, near, from);
         let way = lowest.between(low, high);
         let rests = mill.lowest_at(&bar.left, high) + finish.rough.max(self.cutting.stepdown / 4.0) + BEFORE;
-        let along = Along { mill, cutting: self.cutting, long: self.long };
+        let along = Along { mill, cutting: self.cutting, long: self.long, past: 0.0 };
         out.onto_the_axis(true);
         // Along a thin pin of the part's depth by depth, none of it down to the axis: the part is
         // not free yet.
         if finish.takes_too_much(&along, &way, bar) {
             finish.at_each_depth(out, &along, &way, &mut bar.clone());
         }
-        along.pass(out, &way, rests, &bar.left, &[], &|from, to| finish.turns(mill, from, to));
-        out.onto_the_axis(false);
-    }
-
-    /// Down past the axis beside the end face, `near` it, where the bar is cut through: with
-    /// the mill as high as the machine takes it for, it cuts nothing.
-    fn past(&self, out: &mut TurnedPath, near: f64) {
-        // At the axis itself there is no speed to say.
-        let deep = self.past.max(LEAST);
-        out.onto_the_axis(true);
-        out.over(near);
-        out.straight(near, BEFORE);
-        out.turn(near, -deep, ((BEFORE + deep) / self.cutting.stepdown).max(1.0), None);
-        out.turn(near, -deep, 1.0, None);
-        out.up();
+        // It begins beside the end face at the far end, where alone it may go past the axis.
+        let last = Along { past: self.past, ..along };
+        last.pass(out, &way, rests, &bar.left, &[], &|from, to| finish.turns(mill, from, to));
         out.onto_the_axis(false);
     }
 }

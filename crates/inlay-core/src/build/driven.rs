@@ -12,7 +12,7 @@
 //! - **Past the neck a parting off leaves** at a held far end, and into it, it is said how thick
 //!   that is, and no more: it may have been set thick for this.
 //! - **Into a stem a lathe profile leaves** at its part's low end or at a held far one it is said
-//!   the same way ([`stems`]).
+//!   the same way ([`stems`]), and past a thin one at a held far end as past a neck.
 //! - **A step that does not count as cut left none of these** ([`super::counts`]): asked
 //!   only where something would be said for it, or a step refused.
 //! - **Over the slot and above the neck** there is no material, and a cut there is none.
@@ -108,7 +108,7 @@ fn sweeps(project: &Project) -> f64 {
 /// What is said of the `cuts` of step `index`: of necks, then of stems.
 fn said_of<'p>(counted: &Counted, index: usize, cuts: &Cuts, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<String> {
     let mut said = past_necks(counted, index, cuts, at_hand);
-    said.extend(stems::into_stems(counted, index, cuts, at_hand));
+    said.extend(stems::said_of(counted, index, cuts, at_hand));
     said
 }
 

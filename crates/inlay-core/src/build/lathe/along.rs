@@ -28,6 +28,9 @@ pub(super) struct Along<'a> {
     pub(super) cutting: &'a CuttingSettings,
     /// How long the bar is.
     pub(super) long: f64,
+    /// How far past the axis the tip goes where a pass goes down first, all in that one
+    /// plunge, before it comes up to the pass's way: 0 for no further down than the way.
+    pub(super) past: f64,
 }
 
 /// A place on the way at which the bar turns once, whatever comes before and
@@ -58,7 +61,11 @@ impl Along<'_> {
             if rests < out.height() {
                 out.straight(first[0], rests.max(first[1]));
             }
-            self.down(out, first, left);
+            if self.past > 0.0 {
+                self.down_past_the_axis(out, first, left);
+            } else {
+                self.down(out, first, left);
+            }
             whole = true;
         }
         self.stop(out, &points[0], left, &mut whole);
@@ -139,6 +146,17 @@ impl Along<'_> {
             out.turn(to[0], to[1], (deep / self.cutting.stepdown).max(1.0), furthest);
         }
         out.turn(to[0], to[1], 1.0, furthest);
+    }
+
+    /// The same on past the axis, with the bar turning as fast as for what is cut on the way
+    /// there, and with it standing back up to the place.
+    fn down_past_the_axis(&self, out: &mut TurnedPath, to: [f64; 2], left: &Outline) {
+        let furthest = self.furthest(left, to, to);
+        // At the axis itself there is no speed to say.
+        let low = -self.past.max(LEAST);
+        out.turn(to[0], low, ((out.height() - low) / self.cutting.stepdown).max(1.0), furthest);
+        out.turn(to[0], low, 1.0, furthest);
+        out.straight(to[0], to[1]);
     }
 
     /// Whether the mill is past the bar's end all over.

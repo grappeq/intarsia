@@ -232,6 +232,109 @@ fn nothing_is_said_of_a_far_stem_that_is_not_there() {
     }
 }
 
+/// Part 1 from 20 to 35, by `profile`, and a cylinder of 10 across from 45 to 60.
+fn beside_a_cylinder(profile: &[[f64; 2]], far: Far, turn: f64, steps: Vec<Step>) -> Scene {
+    let bar = with_askew(Scene::bar_of(BarShape::Round, far, BAR), &about_the_axis(&turned(profile, 48), 11.0), turn, 20.0);
+    let mut scene = bar.with(&turned(&[[0.0, 5.0], [15.0, 5.0]], 48), 45.0, [0.0; 2]).steps(steps);
+    scene.p.tools.extend([twist_drill(), mill_of("wide", 6.0), mill_of("narrow", 2.0)]);
+    scene
+}
+
+/// Its far end a radius of `radius` for the last 5 mm, and then a point.
+fn thin_end(radius: f64) -> Vec<[f64; 2]> {
+    vec![[0.0, 5.0], [8.0, 5.0], [10.0, radius], [15.0 - radius / 2.0, radius], [15.0, 0.0]]
+}
+
+fn past(name: &str, thick: &str) -> String {
+    format!("This step cuts past the stem that \"{name}\" above leaves, {thick} mm thick at 35 mm from the jaws' tips: only that stem drives the bar there. Move this step above it.")
+}
+
+/// Whatever cuts past a far stem thinner than 4 mm is told so, for a part set straight by any
+/// turn; past a thicker one, and past the low one, nothing is said.
+#[test]
+fn a_cut_past_a_thin_far_stem_is_warned_of() {
+    let first = || lathe("turned", |_| ());
+    let second = || lathe("x", |task| task.model = 2);
+    let of_end = |profile: &[[f64; 2]], far: Far, turn: f64, step: Step| stems(&beside_a_cylinder(profile, far, turn, vec![first(), step]));
+    for (far, turn) in [(Far::Tailstock, 0.0), (Far::Chuck(6.0), -30.0), (Far::Tailstock, 17.0)] {
+        // At a point 2 mm at the least; beside a thicker end half of it.
+        for (radius, thick) in [(1.0, "2"), (1.8, "2"), (3.0, "3"), (3.9, "3.9")] {
+            assert_eq!(of_end(&thin_end(radius), far, turn, second()), [past("turned", thick)], "{radius}");
+        }
+        for radius in [4.0, 4.3, 5.0] {
+            assert_eq!(of_end(&thin_end(radius), far, turn, second()), [""; 0], "{radius}");
+        }
+    }
+    let thin = thin_end(1.0);
+    // Every kind of step, on the other part or on the bar.
+    for step in [part_off("x", |task| task.model = 2), far_off("x", 2, 2.0), far_off("x", 2, -0.3)] {
+        assert_eq!(of_end(&thin, Far::Tailstock, 0.0, step), [past("turned", "2")]);
+    }
+    for step in [pocket("x", 0, 2.0), contour("x", 0, vec![]), facing()] {
+        let flat = |from: f64, to: f64| stems(&drawn(beside_a_cylinder(&thin, Far::Tailstock, 0.0, vec![first(), step.clone()]), from, to));
+        assert_eq!(flat(46.0, 53.0), [past("turned", "2")]);
+        assert_eq!(flat(66.0, 72.0), [past("turned", "2")]);
+        assert_eq!(flat(24.0, 31.0), [""; 0]);
+    }
+    let hole = |steps: Vec<Step>, x: f64| stems(&holed_at(beside_a_cylinder(&thin, Far::Tailstock, 0.0, steps.into_iter().chain([hole_of(3.0)]).collect()), [x, 7.0]));
+    assert_eq!(hole(vec![first()], 50.0), [past("turned", "2")]);
+    // The bar by the chuck, and the part.
+    assert_eq!((hole(vec![first()], 10.0), hole(vec![first()], 25.0)), (vec![], vec![]));
+    // Into the stem and past it in one step: of the end one line.
+    let both = Step { region_ids: Vec::new(), ..facing() };
+    let mut all = beside_a_cylinder(&thin, Far::Tailstock, 0.0, vec![first(), both]);
+    let Task::Facing { depth, .. } = &mut all.p.steps[1].task else { unreachable!() };
+    *depth = 6.5;
+    assert_eq!(stems(&all).iter().filter(|line| line.contains("35 mm from")).collect::<Vec<_>>(), [&into_far("turned", "2")]);
+    // In the right order, and blunt parts as ever.
+    assert_eq!(stems(&beside_a_cylinder(&thin, Far::Tailstock, 0.0, vec![lathe("other", |task| task.model = 2), lathe("x", |_| ())])), [""; 0]);
+    assert_eq!(stems(&two(Far::Tailstock, vec![first(), second()])), [""; 0]);
+    // A thin low end, with the part itself past it.
+    let low: Vec<[f64; 2]> = thin.iter().rev().map(|[x, r]| [15.0 - x, *r]).collect();
+    assert_eq!(of_end(&low, Far::Tailstock, 0.0, pocket("x", 0, 1.0)), [""; 0]);
+    assert_eq!(of_end(&low, Far::Tailstock, 0.0, second()), [""; 0]);
+}
+
+/// Which steps are told nothing of a thin far stem: those the part's own parting off at that end
+/// answers for, and those below a profile that is not there. Of two profiles of a part, and of
+/// one of them that goes past the other's stem.
+#[test]
+fn a_thin_far_stem_that_does_not_drive_the_bar_is_not_said() {
+    let thin = thin_end(1.0);
+    let first = || lathe("turned", |_| ());
+    let second = || lathe("x", |task| task.model = 2);
+    let scene = |steps: Vec<Step>| beside_a_cylinder(&thin, Far::Tailstock, 0.0, steps);
+    let by = |id: &str, tool: &str| lathe(id, |task| task.clearing_tool_ids = vec![tool.into()]);
+    // The parting off of that end, whatever its mill, and one by the chuck.
+    for (neck, tool) in [(1.0, "t-endmill"), (0.0, "wide"), (-0.3, "wide")] {
+        let off = part_off("x", |task| (task.neck, task.end, task.tool_id) = (neck, End::Far, Some(tool.into())));
+        assert_eq!(stems(&scene(vec![first(), off])), [""; 0]);
+    }
+    assert_eq!(stems(&scene(vec![first(), part_off("x", |_| ())])), [""; 0]);
+    // Parted off there the neck is said, or the step refused; at the far end of the other part not.
+    let parted = scene(vec![first(), far_off("off", 1, 1.0), second()]);
+    assert_eq!((stems(&parted), of_necks(&parted)), (vec![], vec![cuts("past", "off", "1").replace("at 35", "at 34.75")]));
+    assert!(of(&scene(vec![first(), far_off("off", 1, 0.0), second()]), "x").unwrap_err()[0].contains("that piece is loose"));
+    assert_eq!(stems(&scene(vec![first(), far_off("off", 2, 2.0), lathe("x", |task| (task.model, task.to) = (2, Some(9.0)))])), [past("turned", "2")]);
+    // A parting off or a profile that is suppressed is not there, and a stretch that ends in the part leaves no stem.
+    assert_eq!(stems(&scene(vec![first(), Step { suppressed: true, ..far_off("off", 1, 1.0) }, second()])), [past("turned", "2")]);
+    assert_eq!(stems(&scene(vec![Step { suppressed: true, ..first() }, second()])), [""; 0]);
+    assert_eq!(stems(&scene(vec![lathe("turned", |task| task.to = Some(7.0)), second()])), [""; 0]);
+    // A second profile of the part: no further with the same mill, past it with a wider one.
+    assert_eq!(stems(&scene(vec![first(), lathe("x", |_| ())])), [""; 0]);
+    assert_eq!(stems(&scene(vec![first(), by("x", "wide")])), [past("turned", "2")]);
+    // Over the longer stem of another profile there is no material any more.
+    let over = |steps: Vec<Step>| stems(&holed_at(scene(steps.into_iter().chain([hole_of(2.0)]).collect()), [39.3, 7.0]));
+    assert_eq!(over(vec![by("short", "narrow")]), [past("short", "2")]);
+    assert_eq!(over(vec![by("short", "narrow"), by("long", "wide")]), [""; 0]);
+    // One whose file is not to be run is not named.
+    let list = scene(vec![first(), second()]);
+    let file = whole(&list, "x");
+    let told = crate::build::below_not_run(&list.p, 1, &file, &list.parts, &[0]).unwrap();
+    assert!(!told.warnings.iter().any(|line| line.contains("the stem")), "{:?}", told.warnings);
+    assert_eq!(file, whole(&list, "x"));
+}
+
 /// A profile of the part before one that is cut through at its far end, and of the part itself
 /// with the slot's mill, cut nothing past that slot; of the part after it they do, and so does
 /// the part's own with a wider mill.

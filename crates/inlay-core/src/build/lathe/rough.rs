@@ -105,7 +105,7 @@ impl Rough<'_> {
     pub(super) fn pass(&self, out: &mut TurnedPath, way: &Heights, stands: &Heights, left: &Outline, ridge: f64, bar: &mut Bar) {
         let ridges = ridge.max(self.ridge).max(self.cutting.stepdown / 4.0);
         let highest = way.points().last().and_then(|last| stands.at(last[0])).unwrap_or(0.0);
-        let along = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long };
+        let along = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long, past: 0.0 };
         let turns = |from, to| self.turns(from, to, ridge);
         along.pass(out, way, highest + ridges + BEFORE, left, &[], &turns);
         bar.gone(self.mill, way, &[], &turns);

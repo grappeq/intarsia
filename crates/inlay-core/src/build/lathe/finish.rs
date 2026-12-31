@@ -151,7 +151,7 @@ impl Finish<'_> {
 
     /// Cuts what was `planned` from the `bar`, and gives how that then is.
     pub(super) fn cut(&self, out: &mut TurnedPath, planned: &Planned, bar: Bar) -> Bar {
-        let rim = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long };
+        let rim = Along { mill: self.mill, cutting: self.cutting, long: self.limits.long, past: 0.0 };
         let axis = Along { mill: self.on_the_axis(), ..rim };
         let left = &bar.left;
         // The bar as each pass leaves it.
