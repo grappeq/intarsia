@@ -2153,12 +2153,12 @@ Three steps cut while the bar turns. They are offered only for a bar on the 4th 
 - **Lathe profile** turns the part's outline: cylinders, cones, square shoulders, grooves and
   domed ends.
 - **Grooves** cuts grooves that wind round the part: see [Grooves](#grooves).
-- **Part off** cuts the slot that takes the part off the bar, at its end by the chuck.
+- **Part off** cuts the slot that takes the part off the bar, at its end by the chuck or at its far end.
 
 **What you set.** In a lathe profile with **Cut** on **All round**: the part (where there are several), the stretch (**From**, **To**, counted from the
 part's end by the chuck, or all of it), **Left for the finish** (0.2 mm), **Ridge on slopes**
-(0.02 mm) and the tools, and where the bar's far end is held the neck there. The panel draws the outline, and what the tools cannot reach in
-orange. In a part off: the part, one tool and the neck. Speeds and depths come from each tool's
+(0.02 mm) and the tools. The panel draws the outline, and what the tools cannot reach in
+orange. In a part off: the part, the **End** (**By the chuck** or **Far end**), one tool and the neck. Speeds and depths come from each tool's
 cutting row.
 
 This is the profile **All round**. It can instead cut [picked faces](#picked-faces) alone.
@@ -2182,30 +2182,46 @@ only what those before it left. The finish leaves the ridge you set on cones and
 - A flat, a hole or a slot is not turned. It is left for other steps.
 - A stretch that is not round is turned to the circle its corners sweep, and the step says where.
 
-**The neck.** A part off leaves a neck, 2 mm across unless you set another. Stop the spindle and saw it by hand, then file
-the stub. A neck of 0 cuts the part free, and is taken only where the bar's far end is held. Where
-the far end is held, the profile leaves a neck there too. At the end by the chuck it leaves a stem,
-at least half as thick as the part there, which drives the part until it is parted off. A later step
-that cuts into that stem, or into or past the neck at the far end, says so, and how thick it was. A
-flat on the part that runs out over the stem is not said, unless it goes less than half as far
-from the axis as the part reaches there.
+**The ends.** A lathe profile cuts no neck. Where its stretch reaches an end of the part that
+something holds, it leaves a stem past that end, half as thick as the part beside it and 2 mm at
+the least: the one by the chuck drives the part, and the one at a held far end joins it to the
+tailstock or the second chuck. At a free far end the bar past the part is turned away. A part off
+parts one end of the part; add one for each end you want parted. **Far end** can be chosen only
+where the bar's far end is held.
 
-**The order in the list.** The profile first, then flats and holes, and the part off last. With two
-parts, start with the one furthest from the chuck.
+**The neck.** A part off leaves a neck, 2 mm across unless you set another. Stop the spindle and
+saw it by hand, then file the stub. A neck of 0 cuts right through; by the chuck it is taken only
+where the bar's far end holds the part. At the far end it may also be below 0, down to -1: the
+mill goes that far past the middle, so that an error in the height leaves no pip. -0.2 is 0.2 mm
+past the middle.
+
+**What a later step is told.** A step that cuts into a stem, or into or past a neck, says so, and
+how thick it was. Past the far stem of a profile it is told only where that stem is under 4 mm
+across: it alone drives the bar there, so move the step above the profile. A flat on the part that
+runs out over a stem is not said, unless it goes less than half as far from the axis as the part
+reaches there.
+
+**The order in the list.** The profile first, then flats and holes, then the part off at the far
+end, and the one by the chuck last: the chuck drives the bar through that end. A new part off is
+put in that order. With two parts, start with the one furthest from the chuck.
 
 **The part's card.** What was turned is judged round the bar. Material seen from above on level
 faces is not said a second time where the check round the bar says every place of it, nor on
 slopes where its deepest is what that check found. Turned slopes are not counted as partly cut, and after a part off the neck's line
-stands in place of "Outline held". A cut into the part seen from above that no step accounts for
+stands in place of "Outline held". The card has a line for each end that is parted off, and says where a stem still holds
+a far end that no part off has cut. A cut into the part seen from above that no step accounts for
 is said also where the bar was cut as it turned, as perhaps that. Where lathe profiles that ran
 take all of the part's length, its underside is cut: it is not said to be "Underside not cut" or
 "not reached". That takes the stock worked out as the project is now.
 
-After a part off:
+After a part off by the chuck:
 
 - nothing more of that part is cut;
 - with a neck, only what lies between the chuck and the slot may still be cut, not the neck;
 - with a neck of 0, no step that cuts may follow at all.
+
+After a part off at the far end, the part is still cut. With a neck, a step past it or into it is warned of. Cut right
+through, the bar past the slot is loose, and a step that cuts there is refused.
 
 **How long.** It is slow, mostly because of the A axis. For a test part 58 mm long in a 14 mm bar,
 with a 3.175 mm mill taking 0.5 mm a pass, the app works out about 95 minutes for the profile and
@@ -2247,7 +2263,7 @@ as those faces need; **All round** turns the whole outline, as above.
   there only where there are some to add. A face that looks along the bar cannot be
   picked. A part from an STL file has no faces: its lathe profile starts on **All round**.
 - **Ridge on curves** starts at 0.005 mm. **Left for the finish** and the tools are as above.
-  The stretch and the neck are not used.
+  The stretch is not used.
 - **Bar turns** and the time are said once the file is made.
 
 **How the mill moves.**
@@ -2265,7 +2281,7 @@ Whichever faces you pick, the mill never goes into the rest of the part. The ste
 the reason, where a face is not as it was when picked (the part has changed: pick it again), where
 the part's surface has gaps (nothing would hold the mill up there: mend the part's file), where
 the mill cannot come down to all of a face, such as a hollow narrower than the mill, and where a
-line would come too near what holds the bar. A profile on picked faces leaves no neck or stem, and
+line would come too near what holds the bar. A profile on picked faces leaves no stem, and
 does not count as turning the part all round.
 
 **It has not been tried on the machine.** Run the file in air first, with nothing in the

@@ -74,8 +74,37 @@ describe("the card of a turned part", () => {
 
   it("says how the part hangs after parting off", () => {
     const hangs = (neck: number) => [file(["o"], { parted: [{ model: 1, neck, at: 10 }] })];
-    expect(lines(card({}, hangs(2)))).toMatchObject([{ tone: "plain", text: "Held by a neck of 2 mm", go: { to: "stock", at: 2 } }]);
-    expect(texts(card({}, hangs(0)))).toEqual(['Cut free by "Part off"']);
+    expect(lines(card({}, hangs(2)))).toMatchObject([{ tone: "plain", text: "By the chuck: held by a neck of 2 mm", go: { to: "stock", at: 2 } }]);
+    expect(texts(card({}, hangs(0)))).toEqual(['By the chuck: cut free by "Part off"']);
     expect(texts(card({ cutLoose: { stepId: "o", at: [0, 0], area: 4 } }, hangs(0)))).toEqual(['Cut loose by "Part off": nothing holds it']);
+  });
+
+  const farOff = step("f", "Far off", { type: "part_off", model: 1, end: "far" });
+  const two = { ...project, steps: [steps[0], farOff, steps[1]] };
+  const parted = (id: string, neck: number, end?: "far") => file([id], { parted: [{ model: 1, neck, at: 10, ...(end ? { end } : {}) }] });
+
+  it("has a row for each end that is parted off, naming it", () => {
+    const of = card({}, [parted("f", 0, "far"), parted("o", 2)], two);
+    expect(texts(of)).toEqual(["By the chuck: held by a neck of 2 mm", 'Far end: cut through by "Far off"']);
+    expect(lines(of).map((l) => l.key)).toEqual(["parted", "parted-far"]);
+    expect(texts(card({}, [parted("f", 0.6, "far")], two))).toEqual(["Far end: held by a neck of 0.6 mm"]);
+  });
+
+  it("says that a stem holds a held far end which a profile left and nothing parts off", () => {
+    const stem = "Far end: still held by a stem";
+    const bar = (change: object = {}, task: object = {}) =>
+      ({ ...project, base: { held: "axis", farEnd: "tailstock" }, machine: {}, design: { ...project.design, models: [{ ...model, size: [30, 10, 10] }] }, steps: [step("l", "Lathe profile", { type: "lathe", model: 1, ...task }), farOff], ...change }) as unknown as Project;
+    const shown = (of: Project, files: StockTimeline["files"] = [], cut = true) => {
+      const result = { steps: of.steps.map((s) => ({ stepId: s.id, countsAsCut: cut })), models: [part()], smallest: 0.05, files, snapshots: [{}] } as unknown as StockTimeline;
+      return texts(cardOf({ project: of, result }, of, of.design!.models![0]));
+    };
+    expect(shown(bar())).toContain(stem);
+    expect(shown(bar({}, { to: 30 }))).toContain(stem);
+    expect(shown(bar(), [parted("f", 0, "far")])).not.toContain(stem);
+    expect(shown(bar(), [parted("o", 0)])).toContain(stem);
+    expect(shown(bar(), [], false)).not.toContain(stem);
+    expect(shown(bar({}, { to: 20 }))).not.toContain(stem);
+    expect(shown(bar({}, { faces: { moves: "along", picked: [] } }))).not.toContain(stem);
+    expect(shown(bar({ base: { held: "axis" } }))).not.toContain(stem);
   });
 });

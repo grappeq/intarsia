@@ -394,7 +394,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
   lathe: "Turns a part's outline with a flat end mill, the bar turning as it cuts.",
   grooves: "Cuts picked grooves of a part, the bar turning as the mill goes along.",
-  part_off: "Cuts a part off the bar at its end by the chuck, the bar turning as the mill cuts.",
+  part_off: "Cuts a part off the bar at its end by the chuck or at its far end, the bar turning as the mill cuts.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
 

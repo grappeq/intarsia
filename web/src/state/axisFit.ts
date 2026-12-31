@@ -13,7 +13,7 @@ import { fmt, stepToolIds } from "./model";
  * How near a jaw or a tailstock a part's low and high end can be for each bit of the project, mm: the tool's middle stays half the wider
  * of the collet and the bit, and what is kept off, from there, and beside the part it is to have the most that a step cuts there with
  * it, as the core counts it (`clearancesOnBar`): its width and the finishing allowance of the project or of a contour, what a pocket
- * on a part's outline clears round the part, and at the low end the slot of a parting off. With no bit, what every bit needs.
+ * on a part's outline clears round the part, and the slot of a parting off at the end it is of. With no bit, what every bit needs.
  */
 export function endRoom(project: Project): [low: number, high: number] {
   const collet = project.machine.holderDiameter ?? COLLET_DEFAULT.holderDiameter;
@@ -23,13 +23,13 @@ export function endRoom(project: Project): [low: number, high: number] {
   const rooms = project.tools.map(({ id, diameter }) => {
     const middle = Math.max(collet, diameter) / 2 + clearance;
     let round = diameter + project.setup.finishAllowance;
-    let slot = 0;
+    const slot = { chuck: 0, far: 0 };
     for (const { task, regionIds, setup } of project.steps.filter((step) => stepToolIds(step).includes(id))) {
       if (task.type === "contour" && setup) round = Math.max(round, diameter + setup.finishAllowance);
       if (task.type === "pocket" && task.fromModel && regionIds.some((r) => (task.fromModel!.toModel ? outlines : open).has(r))) round = Math.max(round, task.fromModel.margin ?? MARGIN);
-      if (task.type === "part_off") slot = SLOT * diameter;
+      if (task.type === "part_off") slot[task.end ?? "chuck"] = SLOT * diameter;
     }
-    return [Math.max(round, slot), round].map((beside) => middle - diameter / 2 + beside);
+    return [slot.chuck, slot.far].map((beside) => middle - diameter / 2 + Math.max(round, beside));
   });
   return [0, 1].map((end) => Math.max(collet / 2 + clearance, ...rooms.map((room) => room[end]))) as [number, number];
 }

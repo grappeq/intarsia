@@ -1,4 +1,9 @@
 /* The panels of a lathe profile and a parting off: the part from the side. */
+/* In the pictures of a parting off's end: the bar that is not of the part. */
+.pic-raw {
+  fill-opacity: 0.45;
+}
+
 .turning-pic {
   margin: 0 0 10px;
   padding: 4px;

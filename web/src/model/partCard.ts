@@ -27,8 +27,9 @@ import { isInlay } from "../state/model";
 import { drilledHoles, type EdgeParts } from "./sideLeft";
 import { turnedWords } from "./slant";
 import { cutAsTurned, turnedRows } from "./turnedCard";
+import { farHeld } from "./turningNew";
 import { facedRow } from "./facedCard";
-import { leftSaidRound, saidRound, shapesToSay } from "./turnedParts";
+import { leftSaidRound, saidRound, shapesToSay, stemAtTheFarEnd } from "./turnedParts";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
 export type Go = { to: "stock"; at: number; colours: boolean } | { to: "shapes"; ids: number[]; side?: number };
@@ -233,7 +234,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     });
   }
   // What was found round the bar, where a step turned it as it cut: of the whole part, whatever sides the list has.
-  const round = turnedRows(result, part, model, timeline.project.steps, { quoted, depth, toStep, toEnd }, (part.notCheckedOn?.length ?? 0) > 0);
+  const farStem = stemAtTheFarEnd(result, timeline.project, model) && farHeld(timeline.project);
+  const round = turnedRows(result, part, model, timeline.project.steps, { quoted, depth, toStep, toEnd }, (part.notCheckedOn?.length ?? 0) > 0, farStem);
   faults.push(...round.faults);
 
   // The parts that hold the same material, in one line.

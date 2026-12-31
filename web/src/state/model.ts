@@ -246,7 +246,7 @@ export function defaultInlay(type: StepType): Task {
       // About Y, as a turn is first added: left and right swap.
       return { type, about: "y", angle: 180 };
     case "lathe":
-      return { type, model: 0, clearingToolIds: [], allowance: 0.2, ridge: 0.02, neck: 2 };
+      return { type, model: 0, clearingToolIds: [], allowance: 0.2, ridge: 0.02 };
     case "part_off":
       return { type, model: 0, toolId: null, neck: 2 };
     case "grooves":

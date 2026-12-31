@@ -133,6 +133,12 @@ describe("the outline of a turned part", () => {
 describe("the shapes of a turned part", () => {
   const ids = (of: Project, checked = part(), files: unknown[] = [parted]) => shapesToSay(result(of, checked, files), checked, of)!.map((s) => s.shape);
 
+  it("keeps the outline of a part whose far end alone is cut through", () => {
+    const far = (neck: number) => ({ ...parted, built: { parted: [{ model: 1, neck, at: 29, end: "far" }] } });
+    const said = (file: unknown) => ids(both, part(), [file]).length;
+    expect(said(far(0))).toBe(said(far(2)) + 1);
+  });
+
   it("does not count slopes of the stretch turned, nor the outline the neck hangs by", () => {
     // The hole, and the slope inside it, which the check round the bar does not see into.
     expect(ids(both)).toEqual([4, 5]);

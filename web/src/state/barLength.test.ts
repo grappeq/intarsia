@@ -22,8 +22,8 @@ import { BarSizes } from "../components/BarFields";
 import type { BarClearances, MaterialHeld, Project, Step, Tool } from "../core/types";
 import { barLength, holdOn, setBarLength, setFarEnd, type AxisResult } from "./axis";
 import { endRoom, fitDesign, fitStock } from "./axisFit";
-import { isRecounted, readFrom, recountedFrom } from "./barRecounted";
-import { lengthLine, RECOUNTED } from "./barWords";
+import { neckGoneFrom, openedSaid, openedSaidOf, readFrom, recountedFrom } from "./barRecounted";
+import { lengthLine, NECK_GONE, RECOUNTED } from "./barWords";
 import { DEFAULT_MACHINE, emptyDesign, newProject } from "./model";
 import { initial, reducer } from "./store";
 
@@ -145,10 +145,34 @@ describe("a bar of an older project", () => {
     expect(recountedFrom(JSON.stringify({ formatVersion: 32, project: { base: { held: "axis" } } }))).toBe(false);
     expect(recountedFrom("not a file")).toBe(false);
     const marked = readFrom(axis, bar("none"));
-    expect(isRecounted(marked)).toBe(true);
+    expect(openedSaid(marked)).toBe(RECOUNTED);
     const opened = reducer(initial, { type: "openProject", project: marked });
     expect(opened.notice).toEqual({ kind: "info", text: RECOUNTED });
     expect(reducer(initial, { type: "openProject", project: bar("none") }).notice?.text).not.toBe(RECOUNTED);
+  });
+});
+
+describe("a lathe profile's neck of an older project", () => {
+  const file = (version: number, base: object, tasks: object[] = [{ type: "lathe", neck: 2 }]) => JSON.stringify({ formatVersion: version, project: { base: { held: "axis", ...base }, steps: tasks.map((task) => ({ task })) } });
+
+  it("is said gone where it was cut: a profile all round on a held far end", () => {
+    for (const base of [{ farEnd: "tailstock" }, { farEnd: "chuck" }, { tailstock: true }, { inFarChuck: 10 }]) expect(neckGoneFrom(file(34, base)), JSON.stringify(base)).toBe(true);
+    // The default neck was cut where none was written.
+    expect(neckGoneFrom(file(34, { farEnd: "tailstock" }, [{ type: "lathe" }]))).toBe(true);
+    expect(neckGoneFrom(file(35, { farEnd: "tailstock" }))).toBe(false);
+    expect(neckGoneFrom(file(34, {}))).toBe(false);
+    expect(neckGoneFrom(file(34, { tailstock: false }))).toBe(false);
+    expect(neckGoneFrom(file(34, { farEnd: "tailstock" }, [{ type: "part_off", neck: 2 }]))).toBe(false);
+    expect(neckGoneFrom(file(34, { farEnd: "tailstock" }, [{ type: "lathe", faces: { picked: [] } }]))).toBe(false);
+    expect(neckGoneFrom("not a file")).toBe(false);
+  });
+
+  it("is said once as the project opens, after the bar's length where that is said too", () => {
+    const text = file(31, { inChuck: 10, tailstock: true });
+    expect(openedSaidOf(text)).toBe(`${RECOUNTED} ${NECK_GONE}`);
+    const marked = readFrom(file(34, { farEnd: "tailstock" }), bar("none"));
+    expect(openedSaid(marked)).toBe(NECK_GONE);
+    expect(reducer(initial, { type: "openProject", project: marked }).notice).toEqual({ kind: "info", text: NECK_GONE });
   });
 });
 
@@ -183,6 +207,7 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
         ["a contour's own allowance", [contour("t", 0.8)], false, 0.8 - finishAllowance, 0.8 - finishAllowance],
         ["a contour of another bit", [contour("", 0.8)], false, 0, 0],
         ["a parting off", [partOff], false, Math.max(0, diameter / 4 - finishAllowance), 0],
+        ["a parting off at the far end", [step({ type: "part_off", model: 1, toolId: "t", neck: 0, end: "far" }, { regionIds: [] })], false, 0, Math.max(0, diameter / 4 - finishAllowance)],
         ["a pocket on an open outline", [pocket({ margin: 25 })], true, 25 - diameter - finishAllowance, 25 - diameter - finishAllowance],
         ["its usual margin", [pocket({})], true, Math.max(0, 6 - diameter - finishAllowance), Math.max(0, 6 - diameter - finishAllowance)],
         ["a pocket on a closed outline", [pocket({ margin: 25 })], false, 0, 0],
@@ -211,7 +236,7 @@ describe.skipIf(!existsSync(wasmFile))("against the core", async () => {
     file.project.base = { ...file.project.base, held: "axis", inChuck: 15 };
     const text = JSON.stringify(file);
     const read = readFrom(text, JSON.parse(wasm.projectFromFile(text)));
-    expect([read.design!.width, isRecounted(read)]).toEqual([170, true]);
+    expect([read.design!.width, openedSaid(read)]).toEqual([170, RECOUNTED]);
     expect(recountedFrom(wasm.projectToFile(JSON.stringify(read)))).toBe(false);
   });
 });

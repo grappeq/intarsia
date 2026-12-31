@@ -40,6 +40,13 @@ function turnedStretches(project: Project, model: Placed, ids?: ReadonlySet<stri
   return joined;
 }
 
+/** Whether a lathe profile that counts as cut goes to the part's far end, where it leaves a stem while something holds that end. */
+export function stemAtTheFarEnd(result: Pick<StockTimeline, "steps">, project: Project, model: Placed): boolean {
+  // A part whose size is not known has no far end to say anything of.
+  const last = model.size && turnedStretches(project, model, countedSteps(result)).pop();
+  return !!last && last[1] >= lengthAlong(model) - AT_END;
+}
+
 /** The stock as it was last worked out, with the project it was worked out for. */
 type Listed = { project: Project; result: Pick<StockTimeline, "steps"> | null } | null;
 
@@ -98,14 +105,15 @@ function turnedSlopes(result: Pick<StockTimeline, "steps">, part: PartChecked, p
 }
 
 /**
- * The outlines held where the part hangs after a parting off, which its own row says ("Held by a neck of ..."). Not one a step that
+ * The outlines held where the part hangs after a parting off, which its own row says ("... held by a neck of ..."). A far end cut
+ * through says nothing of what holds the part there, so it drops none by itself. Not one a step that
  * does not turn the bar cuts, on the bed or from a side, and not of a list with sides, which says what joins the part its own way.
  */
 function partedOutlines(result: Pick<StockTimeline, "files">, part: PartChecked, project: Project, model: Placed): number[] {
   if ((part.sides?.length ?? 0) > 0) return [];
-  const parted = (result.files ?? []).flatMap((file) => file.built?.parted ?? []).filter((one) => one.model === model.id).pop();
-  // A part cut right through and loose has no row of its parting.
-  if (!parted || (!(parted.neck > 0) && part.cutLoose)) return [];
+  const parted = (result.files ?? []).flatMap((file) => file.built?.parted ?? []).filter((one) => one.model === model.id);
+  // A part cut right through by the chuck and loose has no row of that parting.
+  if (!parted.some((one) => one.neck > 0 || (one.end !== "far" && !part.cutLoose))) return [];
   const outlines = (part.shapes ?? []).filter((shape) => shape.kind === "outline" && shape.verdict === "inPart").map((shape) => shape.shape);
   const cutOtherwise = project.steps.some((step) => !step.suppressed && step.task?.type !== "lathe" && step.task?.type !== "part_off" && (step.regionIds ?? []).some((id) => outlines.includes(id)));
   return cutOtherwise ? [] : outlines;

@@ -706,10 +706,9 @@ export const HELP = {
   turnStretch: { title: "The stretch cut", text: "Measured from the part's end by the chuck. Empty: the part's own end. Drag the handles, or type." },
   turnAllowance: { title: "Left for the finish", text: "What the roughing leaves for the last pass, on radii and on shoulders." },
   turnRidge: { title: "Ridge on slopes", text: "The most the finish leaves standing on a cone or a dome. Lower is smoother and takes longer." },
-  turnNeck: { title: "Neck at the held end", text: "How thick the bar is left past the part where something holds its far end." },
   grooveRidge: { title: "Ridge between passes", text: "The most that may stand between ways side by side. Lower is smoother and takes longer." },
   grooveTwice: { title: "Last pass twice", text: "The last pass of each way is run again, to cut what a mill that bent away left." },
-  partNeck: { title: "Neck across", text: "How thick the bar is left at the part's end. 0 cuts right through, where the far end holds the part." },
+  partNeck: { title: "Neck across", text: "How thick the bar is left at the part's end. 0 cuts right through; by the chuck only where the far end holds the part. At the far end, -1 to 0 cuts that far past the middle." },
 } satisfies Record<string, HelpEntry>;
 
 export type HelpTopic = keyof typeof HELP;

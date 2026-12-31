@@ -295,7 +295,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
       );
     }
     case "held-neck":
-      return kept("Your part hangs by a thin neck", [`A neck ${amount ? `${amount} across ` : ""}is left, and your part hangs by it.`], { todo: "stop the spindle, then saw through the neck.", picture: "neck" });
+      return kept("A thin neck holds your part", [`A neck ${amount ? `${amount} across ` : ""}is left at that end of your part.`], { todo: "stop the spindle, then saw through the neck.", picture: "neck" });
     case "cut-free":
       return kept("Your part is cut off", ["The cut goes right through, so your part comes free."], { picture: "cut-free" });
     case "nothing-differs":

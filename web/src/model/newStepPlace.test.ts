@@ -81,4 +81,14 @@ describe("a new step where the list ends in a parting off", () => {
   it("keeps a place that is named", () => {
     expect(ids(insertNew(list, "o", of("n", "facing")))).toEqual(["a", "o", "n", "q"]);
   });
+
+  it("puts a parting off at a far end above the same part's by the chuck", () => {
+    const off = (id: string, model: number, end?: "far") => ({ id, name: id, task: { type: "part_off", model, ...(end ? { end } : {}) } }) as unknown as Step;
+    const both = [of("a", "lathe"), off("b", 2), off("c", 1)];
+    expect(ids(insertNew(both, undefined, off("n", 1, "far")))).toEqual(["a", "b", "n", "c"]);
+    expect(ids(insertNew(both, undefined, off("n", 3, "far")))).toEqual(["a", "b", "c", "n"]);
+    expect(ids(insertNew(both, undefined, off("n", 1)))).toEqual(["a", "b", "c", "n"]);
+    // With none by the chuck it goes last.
+    expect(ids(insertNew([off("f", 1, "far")], undefined, off("n", 1, "far")))).toEqual(["f", "n"]);
+  });
 });

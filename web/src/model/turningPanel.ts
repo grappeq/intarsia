@@ -5,7 +5,9 @@ import { cutChanged, noFacesWhy } from "./latheFaces";
 import type { TurnedOutline } from "../core/turnedOutline";
 import type { Built, LeftStanding, Project, Setup, Step, Tool } from "../core/types";
 import { fmt } from "../state/model";
-import { newTurningStep, type TurningType } from "./turningNew";
+import { NOTHING_AT_THE_FAR_END, newTurningStep, type PartEnd, type TurningType } from "./turningNew";
+
+export { NOTHING_AT_THE_FAR_END };
 
 /** The ranges the core reads (`Lathe::validate`, `PartOff::validate`), which an agent's command is held to as well. */
 export const RANGES = {
@@ -13,6 +15,8 @@ export const RANGES = {
   allowance: [0, 2],
   ridge: [0.005, 0.5],
   neck: [0.5, 50],
+  /** How far past the axis a cut right through at a part's far end may go (`PAST_THE_AXIS`). */
+  past: 1,
 } as const;
 
 /** The core's line for a cut right through with nothing to hold the part (`NOTHING_HOLDS`). */
@@ -121,8 +125,18 @@ export function keyed(key: string, shift: boolean, value: number, corners: reado
   }
 }
 
-/** A parting off's neck as typed: 0 (right through) or in the range. */
-export const neckTaken = (value: number): boolean => value === 0 || (value >= RANGES.neck[0] && value <= RANGES.neck[1]);
+/** A parting off's neck as typed: 0 (right through) or in the range; at the far end also below 0, past the axis. */
+export const neckTaken = (value: number, end: PartEnd = "chuck"): boolean => value === 0 || (value >= RANGES.neck[0] && value <= RANGES.neck[1]) || (end === "far" && value < 0 && value >= -RANGES.past);
+
+/** What the panel says of a neck that leaves none; null of one that does. `held`: whether something holds the bar's far end. */
+export function neckSaid(neck: number, end: PartEnd, held: boolean): { text: string; refused: boolean } | null {
+  if (end === "far") {
+    if (neck > 0) return null;
+    return { text: neck < 0 ? `Cuts ${fmt(-neck)} mm past the middle.` : "Cut right through.", refused: false };
+  }
+  if (neck !== 0) return null;
+  return held ? { text: "Cut right through: the far end holds the part.", refused: false } : { text: NOTHING_HOLDS, refused: true };
+}
 
 /** The places the mills cannot reach: what the neck covers is not one of them, it is left on purpose. */
 export const unreached = (left: readonly LeftStanding[] | undefined): LeftStanding[] => (left ?? []).filter((place) => !place.neck);
@@ -164,11 +178,11 @@ export interface Frame {
   to: number;
 }
 
-/** What of the bar is drawn: from the jaws' tips, or from `low` where the part begins before, to a little past the part. */
-export function frameOf(outline: Pick<TurnedOutline, "low" | "length" | "bar">, low: number = outline.low): Frame {
+/** What of the bar is drawn: from the jaws' tips, or from `low` where the part begins before, to a little past the part, or to `high` past it. */
+export function frameOf(outline: Pick<TurnedOutline, "low" | "length" | "bar">, low: number = outline.low, high: number = outline.low + outline.length): Frame {
   const from = Math.min(0, low);
   const end = outline.low + outline.length;
-  const to = Math.max(end, Math.min(outline.bar.length, end + Math.max(2, outline.length * 0.1)));
+  const to = Math.max(end, high, Math.min(outline.bar.length, end + Math.max(2, outline.length * 0.1)));
   const scale = (VIEW.right - VIEW.chuck) / Math.max(to - from, 0.001);
   const reaches = Math.max(outline.bar.reaches, 0.001);
   return {

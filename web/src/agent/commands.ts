@@ -156,6 +156,7 @@ import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { stretchForPart } from "../model/turningNew";
+import { readFrom } from "../state/barRecounted";
 import { GROOVE_MILLS } from "../model/grooves";
 import { isTurn } from "../state/turn";
 import { faceOfShape, isEdgeShape } from "../model/shapeFaces";
@@ -183,7 +184,7 @@ import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/sm
 import { snapshotGrid } from "../model/snapshotGrid";
 import { object, problemWith, type Schema } from "./schema";
 import { SEEN_FROM_FACES, seenFromSaid } from "./seenFrom";
-import { isTurningType, STEP_TYPES, TURNING_ADD_SAID, TURNING_BUILD_SAID, TURNING_KEYS, TURNING_SETUP, TURNING_UPDATE_SAID, turningAdded, turningBuiltSaid, turningChecked, turningRead, placedAboveSaid, placeAbove, listWith, turningSettings } from "./turningSteps";
+import { isTurningType, STEP_TYPES, TURNING_ADD_SAID, TURNING_BUILD_SAID, TURNING_KEYS, TURNING_SETUP, TURNING_UPDATE_SAID, partEndAsSaid, turningAdded, turningBuiltSaid, turningChecked, turningRead, placedAboveSaid, placeAbove, listWith, turningSettings } from "./turningSteps";
 import { TURN_NOTES, TURN_WHAT, belowSaid, builtTab, tabsOfBuilt, fileSide, newTurn, sidesError, sidesFor, sidesOfList, stockSizeOf, tabsAsDrawn, turnAddRefused, turnUpdateRefused, turnsBetween, updatedTurn, withSide, sideSaid, type SidesSaid, UNASKED } from "./turn";
 
 /**
@@ -946,6 +947,8 @@ function patchTask(task: Task, patch: Input): Task {
       else delete out.rest;
       continue;
     }
+    if (key === "neck" && type === "lathe")
+      throw new CommandError("invalid_input", 'task.neck is not a setting of a lathe profile: it cuts no neck, and leaves a stem at a held far end. Add a part_off step with task.end "far" and task.neck to part that end off.');
     if (!fixed.includes(key) && !optional.includes(key)) {
       throw new CommandError(
         "invalid_input",
@@ -1695,7 +1698,8 @@ export const COMMANDS: Command[] = withFinishing([
         (await db.listProjects()).some((p) => p.id === project.id);
       await host.apply({
         type: "openProject",
-        project: clash ? { ...project, id: newId() } : project,
+        // Marked with what is said once as an older file is opened, as on the page.
+        project: readFrom(input.file.text, clash ? { ...project, id: newId() } : project),
       });
       return {
         openedAsCopy: clash,
@@ -3407,7 +3411,7 @@ export const COMMANDS: Command[] = withFinishing([
           step.regionIds,
           state.tools,
         );
-      index = placeAbove(project.steps, type, index, after);
+      index = placeAbove(project.steps, type, index, after, step.task);
       // A new step lies as the one before it where it goes: its depths are held to the stock as the material lies there.
       const where = stepWhereNew((await sidesFor(project)).sides, project.steps, { index, after }, project);
       // Picked faces are named by their ids, and made what the step keeps of them.
@@ -4327,6 +4331,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     // Tabs placed and edges kept free are read against the step's shapes as they are now, shapeIds named with them taken.
     const { tabsAt: givenAt, tabsFree: givenFree, ...settings } = input.task as Input;
     out.task = stretchForPart(step.task, patchTask(out.task, settings), settings);
+    out.task = partEndAsSaid(step.task, out.task, settings, state.project, (why) => new CommandError("invalid_input", why));
     if (givenAt !== undefined || givenFree !== undefined) out.task = withPlacesGiven(out, givenAt, givenFree, state);
     out.task = withTabsByChecked(out.task, (settings as Input).tabsBy, givenAt, givenFree);
     // Tied by hand: only on a model's shapes.

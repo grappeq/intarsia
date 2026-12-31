@@ -37,5 +37,8 @@ export function lengthLine(project: Project): string | null {
 /** Said where a change that says no length changed the bar's (`lengthAsked`). */
 export const TYPE_AGAIN = "Type the bar's length again.";
 
+/** Said once as a project from before version 35 opens whose lathe profile cut a neck at a held far end. */
+export const NECK_GONE = "A lathe profile cuts no neck now: a stem stays at the bar's far end. Add a Part off at the far end.";
+
 /** Said once as a project from before version 32 with a bar in it opens. */
 export const RECOUNTED = "The bar's length is now counted between the jaws.";

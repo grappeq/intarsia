@@ -3,7 +3,7 @@ import type { LeftStanding, PlacedModel, Project, Tool } from "../core/types";
 import { turningSettings } from "../agent/turningSteps";
 import { DEFAULT_SETUP, newProject } from "../state/model";
 import { NEEDS_THE_AXIS } from "./turningNew";
-import { addedByButton, caught, frameOf, keyed, neckTaken, NOTHING_HOLDS, partPoints, RANGES, SLOT, slowestWords, stretchOf, typedEnd, unreachedLine, VIEW, withEnd } from "./turningPanel";
+import { addedByButton, caught, frameOf, keyed, neckSaid, neckTaken, NOTHING_AT_THE_FAR_END, NOTHING_HOLDS, partPoints, RANGES, SLOT, slowestWords, stretchOf, typedEnd, unreachedLine, VIEW, withEnd } from "./turningPanel";
 
 type Files = { readFileSync(path: URL, encoding: "utf8"): string };
 const { readFileSync }: Files = await import("node:" + "fs");
@@ -96,6 +96,7 @@ describe("the ranges of the fields", () => {
     expect(tasks).toContain(`[${RANGES.allowance[0]}.0, ${RANGES.allowance[1]}.0]`);
     expect(tasks).toContain(`[${RANGES.ridge[0]}, ${RANGES.ridge[1]}]`);
     expect(tasks).toContain(`const NECK: [f64; 2] = [${RANGES.neck[0]}, ${RANGES.neck[1]}.0];`);
+    expect(tasks).toContain(`const PAST_THE_AXIS: f64 = ${RANGES.past}.0;`);
   });
 
   it("are the ones an agent is told", () => {
@@ -103,12 +104,26 @@ describe("the ranges of the fields", () => {
     expect(lathe.from).toContain(`${RANGES.stretch[0]} to ${RANGES.stretch[1]}`);
     expect(lathe.allowance).toContain(`${RANGES.allowance[0]} to ${RANGES.allowance[1]}`);
     expect(lathe.ridge).toContain(`${RANGES.ridge[0]} to ${RANGES.ridge[1]}`);
-    expect(lathe.neck).toContain(`${RANGES.neck[0]} to ${RANGES.neck[1]}`);
+    expect(lathe).not.toHaveProperty("neck");
+    expect(turningSettings("part_off").settings.neck).toContain(`below 0 to -${RANGES.past}`);
     expect(turningSettings("part_off").settings.neck).toContain(`${RANGES.neck[0]} to ${RANGES.neck[1]}`);
   });
 
   it("take a parting off's neck of 0 or in the range", () => {
-    expect([0, 0.2, 0.5, 2, 50, 51].map(neckTaken)).toEqual([true, false, true, true, true, false]);
+    expect([0, 0.2, 0.5, 2, 50, 51, -0.2].map((v) => neckTaken(v))).toEqual([true, false, true, true, true, false, false]);
+  });
+
+  it("take one below 0, down to -1, at the far end alone", () => {
+    expect([-0.2, -1, -1.001, 0, 0.2, 2].map((v) => neckTaken(v, "far"))).toEqual([true, true, false, true, false, true]);
+  });
+
+  it("say what a neck that leaves none does, by the end", () => {
+    expect(neckSaid(2, "chuck", false)).toBeNull();
+    expect(neckSaid(2, "far", true)).toBeNull();
+    expect(neckSaid(0, "chuck", true)).toEqual({ text: "Cut right through: the far end holds the part.", refused: false });
+    expect(neckSaid(0, "chuck", false)).toEqual({ text: NOTHING_HOLDS, refused: true });
+    expect(neckSaid(0, "far", true)?.text).toBe("Cut right through.");
+    expect(neckSaid(-0.2, "far", true)?.text).toBe("Cuts 0.2 mm past the middle.");
   });
 });
 
@@ -134,6 +149,7 @@ describe("what a made file says in the panel", () => {
   it("says the core's refusal and slot as the core has them", () => {
     const parting = core("part_off.rs");
     expect(parting).toContain(`"${NOTHING_HOLDS}"`);
+    expect(parting).toContain(`"${NOTHING_AT_THE_FAR_END}"`);
     expect(parting).toContain(`const SLOT: f64 = ${SLOT};`);
   });
 });

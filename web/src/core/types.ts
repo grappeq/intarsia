@@ -973,8 +973,6 @@ export interface LatheStep {
   allowance: number;
   /** The most the finish leaves standing on a cone or a dome. */
   ridge: number;
-  /** How thick the bar is left at the part's far end where something holds it there. */
-  neck: number;
   /** The faces it cuts, the bar turned only as far as they need (version 33). Absent for all round. */
   faces?: LatheFaces;
 }
@@ -1029,15 +1027,17 @@ export interface GrooveList {
   cannot: { from: number; to: number; why: string }[];
 }
 
-/** A part cut off the bar at its low end, the bar turning as the mill cuts (version 31). Its panel adds it. */
+/** A part cut off the bar at one of its ends, the bar turning as the mill cuts (version 31). Its panel adds it. */
 export interface PartOffStep {
   type: "part_off";
   /** The placed part's id among the drawing's models. */
   model: number;
   /** A flat end mill. */
   toolId: string | null;
-  /** How thick the bar is left at the part's end face, mm. 0 is right through. */
+  /** How thick the bar is left at the part's end face, mm. 0 is right through; at the far end also below 0, to -1: the tip that far past the axis. */
   neck: number;
+  /** The end it is at (version 35). Absent for the one by the chuck. */
+  end?: "far";
 }
 
 /** The face of the material, as it first lay, that is up as a step is cut, or that a shape is of: the six faces. */
@@ -1699,6 +1699,8 @@ export interface Parted {
   model: number;
   neck: number;
   at: number;
+  /** At which of the part's ends; absent for the one by the chuck. */
+  end?: "far";
 }
 
 /** A place of a turned part where material is left on it. Lengths mm, `from` and `to` from the part's low end. */
@@ -1709,7 +1711,7 @@ export interface LeftStanding {
   deep: number;
   /** It lies between two walls: a groove too narrow for the mills. */
   groove: boolean;
-  /** The neck covers the part there. Missing where it does not. */
+  /** The neck of a parting off, or the stem of a profile, covers the part there. Missing where neither does. */
   neck?: boolean;
 }
 

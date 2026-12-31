@@ -62,4 +62,14 @@ describe("the parting off's picture", () => {
     expect(renderToStaticMarkup(<PartingPicture outline={outline} neck={2} slot={4} held={false} />)).toContain("with a neck of 2 mm");
     expect(renderToStaticMarkup(<PartingPicture outline={outline} neck={0} slot={4} held />)).toContain("cut right through");
   });
+
+  it("draws the slot past the part's far end, the mill past the axis below 0", () => {
+    const draw = (neck: number) => renderToStaticMarkup(<PartingPicture outline={outline} end="far" neck={neck} slot={4} held />);
+    expect(draw(2)).toContain("The slot at the part&#x27;s far end, with a neck of 2 mm");
+    expect(draw(-1)).toContain("far end, cut right through");
+    const mill = (html: string) => /class="turning-mill" x="([\d.]+)" y="0" width="[\d.]+" height="([\d.]+)"/.exec(html)!.slice(1).map(Number);
+    expect(mill(draw(-1))[1]).toBeGreaterThan(mill(draw(0))[1]);
+    // The part runs from 6 to 64 mm along the bar, and the far slot begins where it ends.
+    expect(mill(draw(0))[0]).toBeGreaterThan(mill(renderToStaticMarkup(<PartingPicture outline={outline} neck={0} slot={4} held />))[0]);
+  });
 });

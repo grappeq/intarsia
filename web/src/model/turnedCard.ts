@@ -5,7 +5,7 @@
 import type { CutRound, LeftRound, LeftStanding, Parted, PartChecked, PlacedModel, Step, StockTimeline } from "../core/types";
 import type { CardLine, Go } from "./partCard";
 import { NOT_CHECKED_KEY, TONES } from "./notChecked";
-import { turnedModel } from "./turningNew";
+import { endOf, type PartEnd, turnedModel } from "./turningNew";
 
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
@@ -52,7 +52,7 @@ const at = (n: number) => `${Math.round(n * 10) / 10 + 0}`;
  * The lines of the check round the bar for part `model`: the faults, the line of what was not checked (`taken`: another such line
  * has the key already), and the plain facts, in that order on the card. `steps` are those the stock was worked out for.
  */
-export function turnedRows(result: Pick<StockTimeline, "files">, part: PartChecked, model: Pick<PlacedModel, "id" | "at">, steps: readonly Step[], say: Words, taken = false): { faults: CardLine[]; unchecked: CardLine[]; facts: CardLine[] } {
+export function turnedRows(result: Pick<StockTimeline, "files">, part: PartChecked, model: Pick<PlacedModel, "id" | "at">, steps: readonly Step[], say: Words, taken = false, farStem = false): { faults: CardLine[]; unchecked: CardLine[]; facts: CardLine[] } {
   const faults: CardLine[] = [];
   const facts: CardLine[] = [];
   const nameOf = (id: string) => steps.find((s) => s.id === id)?.name;
@@ -101,34 +101,50 @@ export function turnedRows(result: Pick<StockTimeline, "files">, part: PartCheck
   }
   if (overOutline && usable(overOutline.most)) facts.push(overRow(overOutline, own.flatMap((file) => file.built?.leftStanding ?? []), say, along, place));
 
-  const hangs = (result.files ?? []).flatMap((file) => (file.built?.parted ?? []).filter((one) => one.model === model.id).map((one) => ({ one, ids: file.stepIds }))).pop();
-  if (hangs) facts.push(...partedRows(hangs.one, hangs.ids, steps, model, part, say, low));
+  // The last parting of each end, the one by the chuck first.
+  const hangs = (result.files ?? []).flatMap((file) => (file.built?.parted ?? []).filter((one) => one.model === model.id).map((one) => ({ one, ids: file.stepIds })));
+  for (const end of ["chuck", "far"] as const) {
+    const last = hangs.filter((hang) => endOf(hang.one) === end).pop();
+    if (last) facts.push(...partedRows(last.one, last.ids, steps, model, part, say, low));
+  }
+  // `farStem`: a profile left one at a held far end. Said until that end is parted off.
+  if (farStem && !hangs.some((hang) => endOf(hang.one) === "far"))
+    facts.push({ key: "farStem", tone: "plain", text: "Far end: still held by a stem", title: "The lathe profile leaves a stem at the far end. A part off at the far end cuts it." });
 
   return { faults, unchecked: uncheckedRows(part, steps, say, taken), facts };
 }
 
-/** What stands further out than the part, in a groove or under the neck where a step's own list of such places has one there. */
+/** What stands further out than the part, in a groove or under a neck or a stem where a step's own list of such places has one there. */
 function overRow(left: LeftRound, standing: LeftStanding[], say: Words, along: (x: number) => string, place: (found: LeftRound) => string): CardLine {
   const where = Number(along(left.along));
   const match = standing.filter((s) => where >= s.from - SAME_PLACE && where <= s.to + SAME_PLACE).sort((a, b) => b.deep - a.deep)[0];
   const text = match?.groove
     ? `Material left: ${say.depth(left.most)} mm in a groove at ${at(match.from)} mm`
     : `Material left: up to ${say.depth(left.most)} mm at ${at(where)} mm`;
-  const why = match?.groove ? ` The groove, ${at(match.from)} to ${at(match.to)} mm, is too close for the mills.` : match?.neck ? " The neck covers the part there." : "";
+  const why = match?.groove ? ` The groove, ${at(match.from)} to ${at(match.to)} mm, is too close for the mills.` : match?.neck ? " A neck or a stem covers the part there." : "";
   const row = match?.groove
     ? { label: `In a groove at ${at(match.from)} mm`, value: `${say.depth(left.most)} mm` }
     : { label: `Further out, at ${at(where)} mm`, value: `up to ${say.depth(left.most)} mm` };
   return { key: "overOutline", tone: "plain", text, row, figures: { amount: `${say.depth(left.most)} mm` }, place: `thickest ${place(left)}`, title: `Further out than the part, which turning leaves. Thickest ${place(left)}.${why}`, go: say.toEnd };
 }
 
-/** How the part hangs on the bar after its parting off. Nothing for a part cut free where the card says it is loose. */
+/** What each end of a part is called in a line of its own. */
+const END_NAMED: Record<PartEnd, { line: string; neck: string }> = { chuck: { line: "By the chuck", neck: "Neck by the chuck" }, far: { line: "Far end", neck: "Neck at the far end" } };
+
+/** How the part hangs on the bar after a parting off, at that end. Nothing of one by the chuck of a part cut free where the card says it is loose. */
 function partedRows(parted: Parted, ids: readonly string[], steps: readonly Step[], model: Pick<PlacedModel, "id">, part: PartChecked, say: Words, low: number): CardLine[] {
-  const off = steps.find((s) => ids.includes(s.id) && s.task?.type === "part_off" && s.task.model === model.id);
+  const end = endOf(parted);
+  const off = steps.find((s) => ids.includes(s.id) && s.task?.type === "part_off" && s.task.model === model.id && endOf(s.task) === end);
   const go = off ? say.toStep(off.id) : undefined;
+  const key = end === "far" ? "parted-far" : "parted";
   const where = `${at(parted.at - low)} mm from the part's end by the chuck (${at(parted.at)} mm along the bar)`;
   if (parted.neck > 0) {
-    return [{ key: "parted", tone: "plain", text: `Held by a neck of ${at(parted.neck)} mm`, row: { label: "Held by a neck", value: `${at(parted.neck)} mm` }, help: "held-neck", figures: { amount: `${at(parted.neck)} mm` }, title: `${parted.neck} mm across, ${where}. Stop the spindle, then saw it.`, go }];
+    const across = `${at(parted.neck)} mm`;
+    return [{ key, tone: "plain", text: `${END_NAMED[end].line}: held by a neck of ${across}`, row: { label: END_NAMED[end].neck, value: across }, help: "held-neck", figures: { amount: across }, title: `${parted.neck} mm across, ${where}. Stop the spindle, then saw it.`, go }];
   }
+  const by = off ? say.quoted(off.name) : "parting off";
+  // At the far end a cut through frees only the bar past the part: the chuck still has it.
+  if (end === "far") return [{ key, tone: "plain", help: "other", text: `${END_NAMED.far.line}: cut through by ${by}`, title: `Cut right through ${where}.`, go }];
   if (part.cutLoose) return [];
-  return [{ key: "parted", tone: "plain", text: `Cut free by ${off ? say.quoted(off.name) : "parting off"}`, title: `Cut right through ${where}.`, go }];
+  return [{ key, tone: "plain", text: `${END_NAMED.chuck.line}: cut free by ${by}`, title: `Cut right through ${where}.`, go }];
 }

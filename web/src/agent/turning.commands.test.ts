@@ -124,15 +124,16 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     expect((await run(host, "step_add", { type: "lathe", shapeIds: [0] })).refused).toContain("holds no shapes");
     expect((await run(host, "step_add", { type: "lathe", task: { model: 99 } })).refused).toContain("99 is none");
     const lathe = await ok(host, "step_add", { type: "lathe" });
-    expect(lathe.step).toMatchObject({ name: "Lathe profile 1", type: "lathe", shapeIds: [], task: { model, clearingToolIds: ["m"], allowance: 0.2, ridge: 0.02, neck: 2 } });
+    expect(lathe.step).toMatchObject({ name: "Lathe profile 1", type: "lathe", shapeIds: [], task: { model, clearingToolIds: ["m"], allowance: 0.2, ridge: 0.02 } });
+    expect(lathe.step.task).not.toHaveProperty("neck");
     expect(lathe.step).not.toHaveProperty("missing", expect.stringContaining("Click shapes"));
     const off = await ok(host, "step_add", { type: "part_off", task: { neck: 0 } });
     expect(off.step).toMatchObject({ name: "Part off 1", task: { model, toolId: "m", neck: 0 } });
     expect(steps(host).map((s) => s.task.type)).toEqual(["lathe", "part_off"]);
 
     const id = lathe.step.id;
-    const changed = await ok(host, "step_update", { id, task: { from: 2, to: 30, allowance: 0.5, ridge: 0.1, neck: 4 } });
-    expect(changed.step.task).toMatchObject({ from: 2, to: 30, allowance: 0.5, ridge: 0.1, neck: 4 });
+    const changed = await ok(host, "step_update", { id, task: { from: 2, to: 30, allowance: 0.5, ridge: 0.1 } });
+    expect(changed.step.task).toMatchObject({ from: 2, to: 30, allowance: 0.5, ridge: 0.1 });
     const whole = await ok(host, "step_update", { id, task: { from: null, to: null } });
     expect(whole.step.task).not.toHaveProperty("from");
     expect(whole.step.task).not.toHaveProperty("to");
@@ -141,7 +142,7 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     for (const [task, why] of [
       [{ allowance: 3 }, "from 0 to 2 mm"],
       [{ ridge: 1 }, "0.005 to 0.5"],
-      [{ neck: 0.2 }, "0.5 to 50"],
+      [{ neck: 2 }, "part_off step"],
       [{ from: -1 }, "from 0 to 100000"],
       [{ model: 99 }, "99 is none"],
       [{ clearingToolIds: ["d"] }, "flat end"],
@@ -152,12 +153,18 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     expect((await run(host, "step_update", { id: off.step.id, task: { toolId: "d" } })).refused).toContain("flat end");
     expect((await run(host, "step_update", { id, shapeIds: [0] })).refused).toContain("holds no shapes");
     expect((await run(host, "step_add", { type: "lathe", task: { allowance: 3 } })).refused).toContain("from 0 to 2 mm");
+    expect((await run(host, "step_add", { type: "lathe", task: { neck: 2 } })).refused).toContain("part_off step");
+    expect((await run(host, "step_update", { id: off.step.id, task: { neck: -0.2 } })).refused).toContain("far end alone");
+    // The bar's far end is free here: nothing to part the far end off from.
+    expect((await run(host, "step_update", { id: off.step.id, task: { end: "far" } })).refused).toContain("Nothing holds the bar's far end");
+    expect((await run(host, "step_update", { id: off.step.id, task: { end: "middle" } })).refused).toContain('"chuck" or "far"');
     expect(steps(host)).toBe(before);
 
     const settings = (await ok(host, "step_settings")).types;
     const of = (type: string) => settings.find((t: any) => t.type === type);
-    expect(Object.keys(of("lathe").settings)).toEqual(["model", "from", "to", "clearingToolIds", "allowance", "ridge", "neck", "faces"]);
-    expect(Object.keys(of("part_off").settings)).toEqual(["model", "toolId", "neck"]);
+    expect(Object.keys(of("lathe").settings)).toEqual(["model", "from", "to", "clearingToolIds", "allowance", "ridge", "faces"]);
+    expect(Object.keys(of("part_off").settings)).toEqual(["model", "toolId", "neck", "end"]);
+    expect(of("part_off").optional).toEqual(["end"]);
     expect(of("lathe").setupUsed).toContain("safeHeight");
     expect((await ok(host, "step_update", { id, setup: { safeHeight: 7 } })).step.setup.safeHeight).toBe(7);
   }, undefined);
@@ -174,6 +181,22 @@ describe.skipIf(!built)("the steps that turn the bar as they cut, by an agent", 
     const named = await ok(host, "step_add", { type: "facing", after: off.step.id });
     expect(named).not.toHaveProperty("placed");
     expect(steps(host).at(-1)?.task.type).toBe("facing");
+  }, undefined);
+
+  it("part off the far end of a held bar, first, with the tip past the middle", async () => {
+    const { host } = await onTheAxis();
+    await ok(host, "stock_set", { tailstock: true, width: 80 });
+    const chuck = await ok(host, "step_add", { type: "part_off", task: SHORT.part_off });
+    expect(chuck.step.task).not.toHaveProperty("end");
+    const far = await ok(host, "step_add", { type: "part_off", task: { neck: -0.2 } });
+    expect(far.step.task).toMatchObject({ end: "far", neck: -0.2 });
+    expect(far.placed).toContain("parted first");
+    expect(steps(host).map((s) => s.task.type === "part_off" && (s.task.end ?? "chuck"))).toEqual(["far", "chuck"]);
+    const built = await ok(host, "step_build", { id: far.step.id });
+    expect(Object.values(built.parts).flatMap((p: any) => p.parted ?? [])).toEqual([expect.objectContaining({ neck: 0, end: "far" })]);
+    const back = await ok(host, "step_update", { id: far.step.id, task: { end: "chuck" } });
+    expect(back.step.task).toMatchObject({ neck: 0 });
+    expect(back.step.task).not.toHaveProperty("end");
   }, undefined);
 
   it.each([[["lathe"]], [["part_off"]], [["lathe", "part_off"]]])("give the file of %j by the export, whole and of one step", async (types) => {

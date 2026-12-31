@@ -38,8 +38,8 @@ import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
 import { axisKept, lengthAfterUndo, lengthAsked, newSetUp } from "./axis";
-import { isRecounted, readFrom } from "./barRecounted";
-import { RECOUNTED, TYPE_AGAIN } from "./barWords";
+import { openedSaid, readFrom } from "./barRecounted";
+import { TYPE_AGAIN } from "./barWords";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
 import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
@@ -589,7 +589,8 @@ function step(state: AppState, action: Action): AppState {
         folders: action.folders,
       });
       const routed = action.route ? applyRoute(loaded, action.route, true) : loaded;
-      return isRecounted(action.project) ? { ...routed, notice: { kind: "info", text: RECOUNTED } } : routed;
+      const said = openedSaid(action.project);
+      return said ? { ...routed, notice: { kind: "info", text: said } } : routed;
     }
     case "openProject": {
       const opened = withSnapshots({
@@ -619,7 +620,8 @@ function step(state: AppState, action: Action): AppState {
         lastEdit: null,
         builtBegun: {},
       });
-      return isRecounted(action.project) ? { ...opened, notice: { kind: "info", text: RECOUNTED } } : opened;
+      const said = openedSaid(action.project);
+      return said ? { ...opened, notice: { kind: "info", text: said } } : opened;
     }
     case "updateProject":
       return withSnapshots({ ...state, project: action.update(state.project) });

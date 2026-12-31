@@ -1,11 +1,12 @@
 // The pictures of the two turning steps: the part from the side, the chuck to the left. A lathe profile's has two handles for the
-// stretch that is turned; a parting off's has the slot and the neck left in it.
+// stretch that is turned; a parting off's has the slot at one end of the part and the neck left in it.
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { TurnedOutline } from "../core/turnedOutline";
 import type { LeftStanding } from "../core/types";
 import { caught, frameOf, keyed, partPoints, stretchOf, unreached, VIEW, withEnd, type Frame } from "../model/turningPanel";
 import { fmt } from "../state/model";
+import type { PartEnd } from "../model/turningNew";
 
 type Stretch = { from?: number; to?: number };
 
@@ -128,28 +129,56 @@ export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; l
   );
 }
 
-export function PartingPicture({ outline, neck, slot, held }: { outline: TurnedOutline; neck: number; slot: number; held: boolean }) {
-  const low = outline.low - slot;
-  const frame = frameOf(outline, low);
+/** The bar in a chuck at each end with the slot at one end of the part, 56 by 40, for the choice of the end. */
+function partEndPicture(end: PartEnd) {
+  const x = end === "far" ? 39.8 : 10;
+  return (
+    <svg viewBox="0 0 56 40" aria-hidden="true">
+      <rect className="pic-area" x="0" y="6" width="6" height="28" />
+      <rect className="pic-area" x="50" y="6" width="6" height="28" />
+      <rect className="pic-stock pic-raw" x="6" y="11" width="44" height="18" />
+      <rect className="pic-stock" x="17" y="11" width="22" height="18" />
+      <rect className="pic-cut solid" x={x} y="11" width="6.2" height="7" />
+      <rect className="pic-cut solid" x={x} y="22" width="6.2" height="7" />
+      <rect className="pic-tool" x={x + 0.6} y="1" width="5" height="15" />
+    </svg>
+  );
+}
+
+export const PART_END_PICTURES = { chuck: partEndPicture("chuck"), far: partEndPicture("far") };
+
+export function PartingPicture({ outline, end = "chuck", neck, slot, held }: { outline: TurnedOutline; end?: PartEnd; neck: number; slot: number; held: boolean }) {
+  const far = end === "far";
+  const [first, last] = [outline.low, outline.low + outline.length];
+  // The slot, in mm along the bar.
+  const [from, to] = far ? [last, last + slot] : [first - slot, first];
+  const frame = frameOf(outline, Math.min(first, from), far ? to + slot : last);
   const reaches = frame.out(outline.bar.reaches);
-  const [left, right] = [frame.x(low), frame.x(outline.low)];
-  const thick = frame.out(Math.min(neck / 2, outline.bar.reaches));
+  const [left, right] = [frame.x(from), frame.x(to)];
+  // Below 0 the tip goes past the axis by as much, and nothing is left there.
+  const thick = frame.out(Math.max(0, Math.min(neck / 2, outline.bar.reaches)));
+  const tip = neck < 0 ? VIEW.middle + frame.out(-neck) : VIEW.middle - thick;
+  // Where the second chuck begins: by the chuck's end it holds what is beyond the part, at the far end what is beyond the slot.
+  const chuck = far ? Math.min(frame.x(Math.max(outline.bar.length, to)), VIEW.width - 8) : frame.x(last);
+  const where = far ? "far end" : "end by the chuck";
   return (
     <div className="turning-pic">
-      <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="img" aria-label={neck > 0 ? `The slot at the part's end by the chuck, with a neck of ${fmt(neck)} mm left in it` : "The slot at the part's end by the chuck, cut right through"}>
-        <Bar outline={outline} frame={frame} until={left} />
+      <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="img" aria-label={neck > 0 ? `The slot at the part's ${where}, with a neck of ${fmt(neck)} mm left in it` : `The slot at the part's ${where}, cut right through`}>
+        <Bar outline={outline} frame={frame} until={far ? frame.x(first) : left} />
+        {far && <rect className="turning-raw" x={right} y={VIEW.middle - reaches} width={Math.max(0, chuck - right)} height={2 * reaches} />}
         <rect className="turning-raw" x={left} y={VIEW.middle - thick} width={Math.max(0, right - left)} height={2 * thick} />
         <polygon className="turning-part" points={partPoints(outline, frame)} />
-        {held && <rect className="turning-chuck" x={frame.x(outline.low + outline.length)} y={VIEW.middle - reaches} width={Math.max(8, VIEW.width - frame.x(outline.low + outline.length))} height={2 * reaches} />}
-        <rect className="turning-mill" x={left} y={0} width={Math.max(2, right - left)} height={VIEW.middle - thick} />
+        {held && <rect className="turning-chuck" x={chuck} y={VIEW.middle - reaches} width={Math.max(8, VIEW.width - chuck)} height={2 * reaches} />}
+        <rect className="turning-mill" x={left} y={0} width={Math.max(2, right - left)} height={tip} />
         <Axis />
         <text x={0} y={164}>
           Chuck
         </text>
-        <text x={(left + right) / 2} y={164} textAnchor="middle">
+        {/* Clear of "Chuck" where the slot lies near the jaws. */}
+        <text x={Math.max((left + right) / 2, 62)} y={164} textAnchor="middle">
           Slot
         </text>
-        <text x={(right + frame.x(outline.low + outline.length)) / 2} y={164} textAnchor="middle">
+        <text x={(frame.x(first) + frame.x(last)) / 2} y={164} textAnchor="middle">
           Part
         </text>
       </svg>

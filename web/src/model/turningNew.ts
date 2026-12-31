@@ -1,7 +1,8 @@
 // A new step that turns the bar as it cuts, a lathe profile, grooves or a parting off: which part it is of, what it starts with and where in
 // the list it goes, for the page's panel and for an agent's command alike. Free of the window and of the core.
 
-import type { PlacedModel, Project, Setup, Step, Task } from "../core/types";
+import type { PartOffStep, PlacedModel, Project, Setup, Step, Task } from "../core/types";
+import { heldBy } from "../state/barWords";
 import { newStep } from "../state/model";
 import { partWords, type Named } from "./partName";
 
@@ -25,6 +26,35 @@ export function stretchForPart(before: Task, after: Task, named: object): Task {
   // Picked faces are of the other part: none are picked of this one.
   if (rest.faces && !("faces" in named)) rest.faces = { ...rest.faces, picked: [] };
   return { ...rest, ...("from" in named && from !== undefined ? { from } : {}), ...("to" in named && to !== undefined ? { to } : {}) };
+}
+
+/** An end of a part in the bar: the one by the chuck, or the one towards the bar's far end. */
+export type PartEnd = "chuck" | "far";
+
+export const endOf = (task: Pick<PartOffStep, "end">): PartEnd => task.end ?? "chuck";
+
+/** Whether something holds the bar's far end, which a parting off at the part's far end needs (`far_end_held` of the core). */
+export const farHeld = (project: Pick<Project, "base" | "machine">): boolean => heldBy(project as Project) !== "none";
+
+/** The core's line for a parting off at the far end where nothing holds the bar there (`NOTHING_AT_THE_FAR_END`). */
+export const NOTHING_AT_THE_FAR_END = "Nothing holds the bar's far end, so there is nothing to part this end off from: a lathe profile turns the bar past it away. Hold the bar's far end, or part off at the end by the chuck.";
+
+/** The neck a parting off is given where the one it had cannot be at the end by the chuck and nothing holds the far end, mm. */
+const DEFAULT_NECK = 2;
+
+/**
+ * What choosing an end changes of a parting off, for the panel and an agent alike. A neck below 0 is for the far end alone: by the
+ * chuck it becomes 0, or the default where nothing holds the far end and a cut right through would leave the part loose.
+ */
+export function partEndChange(task: Pick<PartOffStep, "neck">, end: PartEnd, held: boolean): { end: "far" | undefined; neck: number } {
+  if (end === "far") return { end: "far", neck: task.neck };
+  return { end: undefined, neck: task.neck < 0 ? (held ? 0 : DEFAULT_NECK) : task.neck };
+}
+
+/** The end a new parting off of part `model` begins at: the far one where only the one by the chuck has one already and the far end is held. */
+function freeEnd(steps: readonly Step[], model: number, held: boolean): PartEnd {
+  const ends = steps.flatMap((step) => (!step.suppressed && step.task?.type === "part_off" && step.task.model === model ? [endOf(step.task)] : []));
+  return held && ends.includes("chuck") && !ends.includes("far") ? "far" : "chuck";
 }
 
 /** The core's line for such a step with the stock on the bed (`NEEDS_THE_AXIS`). */
@@ -56,13 +86,18 @@ export function turningPart(project: Pick<Project, "design">, named?: unknown): 
 
 /**
  * A new lathe profile, step of grooves or parting off of the part named, or of the only one, with the core's defaults and no mill chosen; refused
- * with the stock on the bed. A parting off goes at the end of the list, and so does a profile where no place is named, unless the list
- * ends in a parting off: then just above it (`abovePartOff`).
+ * with the stock on the bed. A parting off is at the end `end` names, else at the one still free (`freeEnd`), and goes at the end of
+ * the list, one at the far end above the same part's by the chuck. A profile where no place is named goes at the end too, unless the
+ * list ends in a parting off: then just above it (`abovePartOff`).
  */
-export function newTurningStep(type: TurningType, project: Pick<Project, "design" | "steps" | "base">, setup: Setup, named?: unknown): { step: Step } | { refused: string } {
+export function newTurningStep(type: TurningType, project: Pick<Project, "design" | "steps" | "base" | "machine">, setup: Setup, named?: unknown, end?: unknown): { step: Step } | { refused: string } {
   if (project.base.held !== "axis") return { refused: NEEDS_THE_AXIS };
   const part = turningPart(project, named);
   if ("refused" in part) return part;
   const step = newStep(type, [], project.steps, setup);
-  return { step: { ...step, task: { ...step.task, model: part.model } as Task } };
+  const task = { ...step.task, model: part.model } as Task;
+  // An end that is neither word is refused by the command that named it.
+  const at = end === "far" || end === "chuck" ? end : freeEnd(project.steps, part.model, farHeld(project));
+  if (task.type === "part_off" && at === "far") task.end = "far";
+  return { step: { ...step, task } };
 }

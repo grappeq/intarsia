@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Built, Project, Step } from "../core/types";
 import { defaultInlay, STEP_LABELS, stepToolIds } from "../state/model";
-import { STEP_TYPES, turningBuiltSaid, turningChecked } from "./turningSteps";
+import { partEndAsSaid, placeAbove, placedAboveSaid, STEP_TYPES, turningBuiltSaid, turningChecked } from "./turningSteps";
 
 describe("the steps that turn the bar as they cut", () => {
   it("have a name and are among the types an agent adds", () => {
@@ -29,5 +29,44 @@ describe("the steps that turn the bar as they cut", () => {
     expect(() => turningChecked(step(1, [0]), project, refused)).toThrow("holds no shapes");
     expect(() => turningChecked(step(2), project, refused)).toThrow("2 is none");
     expect(turningChecked(step(1), project, refused).regionIds).toEqual([]);
+  });
+});
+
+describe("a parting off's end, by an agent", () => {
+  const refused = (why: string) => new Error(why);
+  const held = { base: { held: "axis", farEnd: "tailstock" }, machine: {} } as unknown as Project;
+  const free = { base: { held: "axis" }, machine: {} } as unknown as Project;
+  const off = (task: object = {}) => ({ type: "part_off", model: 1, toolId: "t", neck: 2, ...task }) as unknown as Step["task"];
+
+  it('is kept as "far" or left out', () => {
+    expect(partEndAsSaid(off(), off({ end: "far" }), { end: "far" }, held, refused)).toMatchObject({ end: "far", neck: 2 });
+    expect(partEndAsSaid(off({ end: "far" }), off({ end: "chuck" }), { end: "chuck" }, held, refused)).not.toHaveProperty("end");
+    expect(() => partEndAsSaid(off(), off({ end: "far" }), { end: "far" }, free, refused)).toThrow("Nothing holds the bar's far end");
+    // A step already there keeps it, as the panel shows it: its file is refused.
+    expect(partEndAsSaid(off({ end: "far" }), off({ end: "far" }), { end: "far" }, free, refused)).toMatchObject({ end: "far" });
+    expect(() => partEndAsSaid(off(), off({ end: "middle" }), { end: "middle" }, held, refused)).toThrow('"chuck" or "far"');
+  });
+
+  it("changed to the chuck's, takes no neck below 0 with it unless one is named, which the core then reads", () => {
+    const was = off({ end: "far", neck: -0.2 });
+    expect(partEndAsSaid(was, off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, held, refused)).toMatchObject({ neck: 0 });
+    expect(partEndAsSaid(was, off({ end: "chuck", neck: -0.2 }), { end: "chuck" }, free, refused)).toMatchObject({ neck: 2 });
+    expect(partEndAsSaid(was, off({ end: "chuck", neck: -0.5 }), { end: "chuck", neck: -0.5 }, held, refused)).toMatchObject({ neck: -0.5 });
+    // A change that names no end leaves the neck alone.
+    expect(partEndAsSaid(was, off({ end: "far", neck: -1 }), { toolId: "u" }, held, refused)).toMatchObject({ end: "far", neck: -1 });
+  });
+
+  it("says the far end in what a file came to", () => {
+    const built = { parted: [{ model: 1, neck: 0, at: 30, end: "far" }] } as unknown as Built;
+    expect(turningBuiltSaid(built)).toEqual({ parted: [{ model: 1, neck: 0, at: 30, end: "far" }] });
+  });
+
+  it("puts a far one above the same part's by the chuck, and says so", () => {
+    const chuck = { name: "Part off 1", task: off() } as unknown as Step;
+    const far = { name: "Part off 2", task: off({ end: "far" }) } as unknown as Step;
+    expect(placeAbove([chuck], "part_off", undefined, undefined, far.task)).toBe(0);
+    expect(placeAbove([chuck], "part_off", undefined, undefined, chuck.task)).toBeUndefined();
+    expect(placedAboveSaid([chuck], far, 0, undefined).placed).toContain("the far end of a part is parted first");
+    expect(placedAboveSaid([chuck], far, 0, "x")).toEqual({});
   });
 });

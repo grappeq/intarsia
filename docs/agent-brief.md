@@ -63,11 +63,19 @@ jaws' tips.
 
 With the stock a bar on the 4th axis, `step_add` takes two types that cut while the bar turns:
 `lathe` (a part's outline, roughed and finished with flat end mills) and `part_off` (the slot
-that cuts the part off at its end by the chuck). Each names its part in `task.model` and takes no
+that cuts the part off at one of its ends). Each names its part in `task.model` and takes no
 `shapeIds`; `step_settings` gives their fields. Name the mills widest first: each cuts only what
-those before it left. Put the profile first, then flats and holes, and the parting off last; with
-two parts start with the one furthest from the chuck. Nothing can cut a part after its parting
-off. A `neck` of 0 is refused unless the bar's far end is held.
+those before it left.
+
+A `lathe` cuts no neck: at a held far end it leaves a stem, half as thick as the part there. A
+`part_off` is at the end by the chuck, or with `task.end` `"far"` at the far end, only where that
+end is held. `neck` is mm across, 0.5 to 50, or 0 to cut right through; at the far end also below
+0 to -1, the tip that far past the bar's axis. By the chuck, 0 is refused unless the far end is
+held.
+
+Put the profile first, then flats and holes, then the far end's parting off, and the chuck's
+last; with two parts start with the one furthest from the chuck. Nothing can cut a part after its
+parting off by the chuck.
 
 `step_build` makes and simulates their files, and `gcode_export` gives them. A cut while the bar
 turns has not been tried on the machine: say so with the file, and to run it in air first, then on

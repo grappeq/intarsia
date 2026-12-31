@@ -5,7 +5,7 @@ import { useRef } from "react";
 import type { Built, GroovesStep, LatheStep, PartOffStep, StepType } from "../core/types";
 import { NOT_TAKEN } from "./numberEntry";
 import { useTurnedOutline } from "../model/useTurnedOutline";
-import { addedByButton, neckTaken, NOTHING_HOLDS, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
+import { addedByButton, neckSaid, neckTaken, NOTHING_AT_THE_FAR_END, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
 import { addedGrooves, whereAsked } from "../model/grooves";
 import { grooveLists } from "../model/live";
 import { grooveChoice } from "../state/grooveChoice";
@@ -13,7 +13,7 @@ import { GrooveFields } from "./GrooveFields";
 import { insertNew } from "../model/newStepPlace";
 import { cutChanged, noFacesWhy } from "../model/latheFaces";
 import { partWords } from "../model/partName";
-import type { TurningType } from "../model/turningNew";
+import { endOf, partEndChange, type PartEnd, type TurningType } from "../model/turningNew";
 import { farEndChoice, farEndOf } from "../state/axisFarEnd";
 import { fmt, resolveTool, STEP_LABELS } from "../state/model";
 import { useApp, useDispatch, useStateNow } from "../state/store";
@@ -23,7 +23,7 @@ import { LATHE_CUT_PICTURES } from "./LathePictures";
 import { NumberField } from "./NumberField";
 import { PickedFaceFields } from "./PickedFaceFields";
 import { PictureChoice } from "./PictureChoice";
-import { PartingPicture, ProfilePicture } from "./TurningPictures";
+import { PART_END_PICTURES, PartingPicture, ProfilePicture } from "./TurningPictures";
 import "./turningFields.css";
 
 /** The mill a parting off is drawn with while none is chosen, mm. */
@@ -87,14 +87,14 @@ export function TurningFields({ task, built, onChange }: { task: LatheStep | Par
         </select>
       </label>}
       {outline?.error && <p className="hint warn">{outline.error}</p>}
-      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} held={held} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
+      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
     </>
   );
 }
 
 type Outline = ReturnType<typeof useTurnedOutline>;
 
-function ProfileFields({ task, noFaces, outline, held, built, onChange }: { task: LatheStep; noFaces: string | undefined; outline: Outline; held: boolean; built: Built | undefined; onChange: (change: Partial<LatheStep>) => void }) {
+function ProfileFields({ task, noFaces, outline, built, onChange }: { task: LatheStep; noFaces: string | undefined; outline: Outline; built: Built | undefined; onChange: (change: Partial<LatheStep>) => void }) {
   const length = outline?.length;
   // What the step says, also where that is past the part: the core's refusal is of these numbers. An end left out is the part's.
   const [from, to] = [task.from ?? (length === undefined ? undefined : 0), task.to ?? length];
@@ -140,7 +140,6 @@ function ProfileFields({ task, noFaces, outline, held, built, onChange }: { task
         <NumberField label="Left for the finish" unit="mm" min={RANGES.allowance[0]} max={RANGES.allowance[1]} value={task.allowance} help="turnAllowance" onChange={(v) => v !== undefined && onChange({ allowance: v })} />
         <NumberField label="Ridge on slopes" unit="mm" min={RANGES.ridge[0]} max={RANGES.ridge[1]} value={task.ridge} help="turnRidge" onChange={(v) => v !== undefined && onChange({ ridge: v })} />
       </div>
-      {held && <NumberField label="Neck at the held end" unit="mm" min={RANGES.neck[0]} max={RANGES.neck[1]} value={task.neck} help="turnNeck" onChange={(v) => v !== undefined && onChange({ neck: v })} />}
       {line && <p className="turning-unreached">{line}</p>}
       {built && <Came built={built} />}
     </>
@@ -148,23 +147,35 @@ function ProfileFields({ task, noFaces, outline, held, built, onChange }: { task
 }
 
 function PartingFields({ task, outline, held, heldWords, mill, onChange }: { task: PartOffStep; outline: Outline; held: boolean; heldWords: string; mill: number | undefined; onChange: (change: Partial<PartOffStep>) => void }) {
+  const end = endOf(task);
+  const said = neckSaid(task.neck, end, held);
   return (
     <>
-      {outline && <PartingPicture outline={outline} neck={task.neck} slot={SLOT * (mill ?? PICTURED_MILL)} held={held} />}
+      <PictureChoice<PartEnd>
+        label="End"
+        value={end}
+        onChange={(to) => onChange(partEndChange(task, to, held))}
+        options={[
+          { value: "chuck", label: "By the chuck", picture: PART_END_PICTURES.chuck, tip: "The part's end towards the chuck that turns the bar" },
+          { value: "far", label: "Far end", picture: PART_END_PICTURES.far, off: held || end === "far" ? undefined : "Nothing holds the bar's far end", tip: "The part's other end, parted first" },
+        ]}
+      />
+      {end === "far" && !held && <p className="turning-unreached">{NOTHING_AT_THE_FAR_END}</p>}
+      {outline && <PartingPicture outline={outline} end={end} neck={task.neck} slot={SLOT * (mill ?? PICTURED_MILL)} held={held} />}
       <NumberField
         deferred
         label="Neck across"
         unit="mm"
-        min={0}
+        min={end === "far" ? -RANGES.past : 0}
         max={RANGES.neck[1]}
         value={task.neck}
         help="partNeck"
         onChange={(v) => {
-          if (v === undefined || !neckTaken(v)) return NOT_TAKEN;
+          if (v === undefined || !neckTaken(v, end)) return NOT_TAKEN;
           onChange({ neck: v });
         }}
       />
-      {task.neck === 0 && <p className={held ? "hint" : "turning-unreached"}>{held ? "Cut right through: the far end holds the part." : NOTHING_HOLDS}</p>}
+      {said && <p className={said.refused ? "turning-unreached" : "hint"}>{said.text}</p>}
       <dl className="stats">
         <dt>Far end</dt>
         <dd>{heldWords}, set with the material</dd>

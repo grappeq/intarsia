@@ -28,19 +28,26 @@ export function insertAt(steps: readonly Step[], index: number, step: Step): Ste
 
 /**
  * Where a new step of `type` that would go to `index` goes instead: a list that ends in a parting off takes a step of any other kind
- * just above it, since nothing cuts a part after it. A place the user or an agent named is not asked of this.
+ * just above it, since nothing cuts a part after it. A parting off at a part's far end, of the part `farOf`, goes above the one by the
+ * chuck of the same part: the far end is parted first. A place the user or an agent named is not asked of this.
  */
-export function abovePartOff(steps: readonly Step[], type: StepType, index: number): number {
-  if (type === "part_off") return index;
+export function abovePartOff(steps: readonly Step[], type: StepType, index: number, farOf?: number): number {
+  if (type === "part_off") {
+    const chuck = farOf === undefined ? -1 : steps.findIndex((s) => s.task?.type === "part_off" && s.task.model === farOf && s.task.end !== "far");
+    return chuck < 0 ? index : Math.min(index, chuck);
+  }
   let first = steps.length;
   while (first > 0 && steps[first - 1].task?.type === "part_off") first--;
   return Math.min(index, first);
 }
 
+/** The part whose far end `task` parts off, else undefined. */
+export const farPartOf = (task: Step["task"] | undefined): number | undefined => (task?.type === "part_off" && task.end === "far" ? task.model : undefined);
+
 /** `step` put after the step `afterId`; with no such step, last, or above the parting off the list ends in. */
 export function insertNew(steps: readonly Step[], afterId: string | undefined, step: Step): Step[] {
   const after = steps.findIndex((one) => one.id === afterId);
-  return insertAt(steps, after >= 0 ? after + 1 : abovePartOff(steps, step.task.type, steps.length), step);
+  return insertAt(steps, after >= 0 ? after + 1 : abovePartOff(steps, step.task.type, steps.length, farPartOf(step.task)), step);
 }
 
 /** True where a part's shape is among the shapes picked. */

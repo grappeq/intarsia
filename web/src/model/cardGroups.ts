@@ -171,7 +171,7 @@ export function helpOf(line: Pick<CardLine, "key" | "tone" | "help">): HelpKind 
   if (key === "overOutline") return "over-outline";
   if (key === "held") return "held";
   if (key === "joined") return "still-joined";
-  if (key === "parted") return "cut-free";
+  if (key === "parted" || key === "parted-far") return "cut-free";
   if (DRAWN_KEYS.test(key)) return "cut-as-drawn";
   if (QUIET_KEYS.test(key)) return "nothing-differs";
   return "other";
