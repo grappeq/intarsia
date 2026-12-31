@@ -1,6 +1,6 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 6 of 9 done
+Plan of 2026-12-31 · 7 of 10 done
 
 - [x] W? A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [x] W? A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
@@ -9,6 +9,7 @@ Plan of 2026-12-31 · 6 of 9 done
 - [x] W? The panel, picking in 3D, an agent's commands and the guide · 2026-12-31 · 3ab6aaa5
 - [ ] W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · waits for the owner
 - [x] W? A step below a thread is told how thin the thread made a stem or a neck, not how thick it was left · 2026-12-31 · e4888d25
+- [x] W? The shank and what of the V's side does not cut go into nothing of a bar that stands thicker past an open end, and each stem is told of truly · 2027-01-01 · 649d97f5
 - [ ] W? By a shoulder the first pass goes down in more depths than it needs, over air: the bar counts as thick as the shoulder within the V's radius · to build
 - [ ] W? Grooves gives a file whose shank goes into the bar past an open end: the list finds it once the file is made, and the step does not refuse it · to build
 
