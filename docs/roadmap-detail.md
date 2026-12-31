@@ -197,8 +197,8 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
     in 3D and cut with ball, V and flat mills, with their plan in
     [design/grooves-plan.md](design/grooves-plan.md). What they leave is W228 to W230 and,
     in the limits, W231. Nothing was tried on the machine.
-  - **The thread on the bar is not built**, and has no plan yet: an outside thread as the
-    same move, X and A together, with a 60° cutter.
+  - **The thread on the bar** has [a plan of its own](design/bar-thread-plan.md): an outside
+    thread as the same move, X and A together, with a 60° cutter.
 
 <a id="w187"></a>
 
