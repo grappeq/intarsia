@@ -322,7 +322,7 @@ fn made(sides: &Sides, at: &End) -> Ends {
         let loose = at.steps.iter().any(|went| went.cut_loose.iter().any(|l| l.model == model));
         let joined = (!quiet).then(|| still_joined(sides.lists[now][k].2, loose, &joins));
         if let Some(index) = last_on_edge.filter(|_| !loose && joined.as_ref().is_some_and(|j| j.places == 0)) {
-            let freed = freed.get_or_insert_with(|| Freed::of(&list, &stands, sides.lie(now)));
+            let freed = freed.get_or_insert_with(|| Freed::of(&list, &stands, sides.lie(now), crate::axis::Tips::of(project).map(|tips| tips.far_end())));
             if freed.holds(sides.lists[now][k].2, stands.nx) {
                 warned.push((index, joined_nowhere(name)));
             }

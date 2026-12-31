@@ -113,7 +113,7 @@ fn freed(deep: f64, along: [f64; 2], [low, high]: [f64; 2]) -> bool {
     let grid = Grid { cell: map.cell, nx: map.nx, ny: map.ny, start: map.start };
     let part = ModelMap::new(&plate(9.0, 2.0, 3.0), &PlacedModel { lift: 9.0, ..placed(1, [25.5, 15.5], [9.0, 2.0, 3.0]) }, grid, across).unwrap();
     let list = List { lies: &lies(&p), steps: &t.steps, files: &t.files, size };
-    Freed::of(&list, &Stands::of(&stock).unwrap(), at(0.0)).holds(&part, map.nx)
+    Freed::of(&list, &Stands::of(&stock).unwrap(), at(0.0), Some(crate::axis::FarEnd::Nothing)).holds(&part, map.nx)
 }
 
 /// The floor of a trench goes by a cut at 90: that frees the block. A trench
@@ -124,4 +124,12 @@ fn a_cut_at_90_frees_a_block_of_a_round_bar_only_where_the_bar_still_held_it() {
     assert!(freed(15.0, [19.0, 41.0], [-10.5, -5.0]), "its floor taken at 90");
     assert!(!freed(15.0, [19.0, 24.0], [-10.5, -5.0]), "still held at its far end");
     assert!(!freed(19.9, [19.0, 41.0], [-9.0, -5.0]), "free before");
+}
+
+/// Cut right through at 90 near the chuck, the long piece past the cut is freed, a block in it
+/// with it, and not the short one in the chuck.
+#[test]
+fn a_cut_at_90_frees_what_the_chuck_does_not_hold() {
+    assert!(freed(1.0, [12.0, 16.0], [-11.0, 11.0]), "past the cut");
+    assert!(!freed(1.0, [44.0, 48.0], [-11.0, 11.0]), "in the chuck");
 }

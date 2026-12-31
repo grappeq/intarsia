@@ -1,0 +1,162 @@
+//! What a step cuts free of a bar on the 4th axis, asked of the stock after every step that
+//! cuts it, whether it turns the bar or not. What then holds a piece is
+//! [`crate::sim::on_a_bar`]'s to say.
+//!
+//! - **A place along the bar thinner across than [`THROUGH`] is cut through**, as
+//!   [`super::cut_through`] has it: a slot right through leaves a pin a few thousandths thick
+//!   at the axis, which the picture of the bar from above shows as material.
+//! - **A parting off at a part's far end says itself** that the bar past it is loose. Of a
+//!   piece there with nothing of a part in it no more is said. Where its line says that a
+//!   second chuck holds it, and the piece is loose for what another step cut, it is said.
+//! - **Which parts are in a piece** is asked of their maps, as on a board. Of a part whose map
+//!   for the angle is not at hand, by where it is along the bar.
+
+use std::rc::Rc;
+
+use super::{piece_of_part, rounded2, Loose, Pass, StepRun, Workpiece, PART_EDGE, PART_PIECE, PART_WHOLE};
+use crate::against::Window;
+use crate::axis::{FarEnd, Tips};
+use crate::build::{Built, End, THROUGH};
+use crate::gcode::Segment;
+use crate::project::{PlacedModel, Task};
+use crate::sim::on_a_bar::{freed_of_bar, Holds};
+use crate::sim::{self, OfParts, Piece, Pieces};
+
+/// Where the bar stands as it lies, `bottom` mm thick, cell by cell: none where it is cut
+/// through.
+fn standing(stock: &Workpiece, bottom: f64) -> Vec<bool> {
+    let map = &stock.map;
+    let mut stands = map.material(bottom);
+    let asked: Vec<(usize, f64)> = (0..map.nx).map(|column| (column, THROUGH)).collect();
+    let thin = stock.thinner(&asked).unwrap_or_else(|| as_it_lies(stock, bottom, &stands));
+    for row in stands.chunks_mut(map.nx) {
+        row.iter_mut().zip(&thin).filter(|(_, thin)| thin.is_some()).for_each(|(stands, _)| *stands = false);
+    }
+    stands
+}
+
+/// [`Workpiece::thinner`] of a stock that is not laid from the axis: how high and how wide it
+/// stands at each place along it, as it lies.
+fn as_it_lies(stock: &Workpiece, bottom: f64, stands: &[bool]) -> Vec<Option<f64>> {
+    let map = &stock.map;
+    let under = stock.underside().map(|(under, _)| under);
+    let across = |column: usize| {
+        let (mut high, mut rows) = ([f64::INFINITY, f64::NEG_INFINITY], [usize::MAX, 0]);
+        for row in (0..map.ny).filter(|row| stands[row * map.nx + column]) {
+            let at = row * map.nx + column;
+            let low = under.map_or(-bottom, |under| f64::from(under[at]));
+            high = [high[0].min(low), high[1].max(f64::from(map.z[at]))];
+            rows = [rows[0].min(row), row + 1];
+        }
+        let wide = rows[1].saturating_sub(rows[0]) as f64 * map.cell;
+        (high[1] - high[0]).max(0.0).min(wide)
+    };
+    (0..map.nx).map(|column| Some(across(column)).filter(|across| *across < THROUGH)).collect()
+}
+
+/// Whether the part from `low` to `high` along the bar is in `piece`, known by its place among
+/// `found`, as [`piece_of_part`] says it, by that alone. A piece beside others, a slug or one
+/// of two halves, is taken for the part's only where it is the most of the bar there.
+fn along(found: &Pieces, piece: &Piece, (nx, cell): (usize, f64), [low, high]: [f64; 2]) -> Option<bool> {
+    let edge = PART_EDGE.min((high - low) / 4.0);
+    let (low, high) = (low + edge, high - edge);
+    let [from, _, to, _] = piece.bounds;
+    let share = ((to.min(high) - from.max(low)) / (high - low)).max(0.0);
+    if share.is_nan() || share < PART_PIECE {
+        return None;
+    }
+    let label = found.of[piece.first];
+    let there = |column: usize| (from.max(low)..to.min(high)).contains(&((column as f64 + 0.5) * cell));
+    let (mut its, mut all) = (0usize, 0usize);
+    for row in found.of.chunks(nx) {
+        for (_, of) in row.iter().enumerate().filter(|(column, of)| **of != 0 && there(*column)) {
+            all += 1;
+            its += usize::from(*of == label);
+        }
+    }
+    (2 * its > all).then_some(share >= PART_WHOLE)
+}
+
+impl Pass<'_> {
+    /// What is to be known of the stock, `bottom` mm thick, before a cut of `segments` within
+    /// `touched`, to find what that frees: of a board where it stands, and only where the cut
+    /// goes through it; of a bar on the 4th axis all of it, for [`Pass::freed_on_the_bar`].
+    pub(super) fn before_freeing(&self, segments: &[Segment], bottom: f64, touched: Option<Window>) -> (Option<Vec<bool>>, Option<Workpiece>) {
+        if self.project.base.held.on_axis() {
+            return (None, Some(self.stock.clone()));
+        }
+        (sim::reaches_bottom(segments, self.stock.opens_below(bottom, touched)).then(|| self.stock.map.material(bottom)), None)
+    }
+
+    /// After step `index` has cut the bar, which stood `before` it: what it freed is said, and
+    /// the parts in that are cut loose by it. Nothing of a board, which has no `before`.
+    pub(super) fn freed_on_the_bar(&mut self, index: usize, before: Option<Workpiece>, went: &mut StepRun) {
+        let Some(before) = before else { return };
+        let project = self.project;
+        let bottom = self.stock.thickness(project.base.thickness);
+        let off = match &project.steps[index].task {
+            Task::PartOff(off) if off.goes_through() => Some(off),
+            _ => None,
+        };
+        let far = Tips::of(project).map_or(FarEnd::Nothing, |tips| tips.far_end());
+        let holds = Holds { far, on_the_tailstock: self.finished.on_the_tailstock, parts_off: off.is_some_and(|off| off.end == End::Chuck) };
+        let (nx, cell, start) = (self.stock.map.nx, self.stock.map.cell, self.stock.map.start);
+        let came = freed_of_bar(|| standing(&before, bottom), &standing(&self.stock, bottom), nx, cell, start, holds);
+        if self.finished.on_the_tailstock != came.on_the_tailstock {
+            Rc::make_mut(&mut self.finished).on_the_tailstock = came.on_the_tailstock;
+        }
+        let Some(found) = came.found else { return };
+
+        // Where the step's own line says that the bar is loose, from there on.
+        let own = went.part.as_deref().and_then(|part| part.as_ref().ok());
+        let said_from = off.filter(|off| off.end == End::Far).and(own).filter(|own| says_loose(own)).and_then(|own| own.parted.first()).map(|parted| parted.at);
+
+        let placed = project.design.as_ref().map_or(&[][..], |design| &design.models[..]);
+        let (mut freed, mut of) = (Vec::new(), Vec::new());
+        for piece in came.freed {
+            let mut parts = OfParts::default();
+            // One of a part that is not checked has no name here, and is in it all the same.
+            let mut any = false;
+            for model in placed {
+                let by_its_place = || along(&found, &piece, (nx, cell), self.reaches(model));
+                let Some(k) = self.checked.iter().position(|(id, ..)| *id == model.id) else {
+                    any |= by_its_place().is_some();
+                    continue;
+                };
+                let (id, name, map) = self.checked[k];
+                let is = if self.sides.missing(self.now, k) { by_its_place() } else { piece_of_part(&found.of, found.of[piece.first], nx, cell, map) };
+                match is {
+                    Some(true) => {
+                        let [x, y] = piece.middle();
+                        went.cut_loose.push(Loose { model: id, at: self.sides.point(self.now, [rounded2(x), rounded2(y)]), area: rounded2(piece.area) });
+                        parts.whole.push(name);
+                    }
+                    Some(false) => parts.pieces_of.push(name),
+                    None => {}
+                }
+            }
+            any |= !(parts.whole.is_empty() && parts.pieces_of.is_empty());
+            if any || said_from.is_none_or(|from| piece.bounds[0] < from - cell) {
+                freed.push(piece);
+                of.push(parts);
+            }
+        }
+        went.warnings.extend(sim::cut_free_check_naming(&freed, &of));
+    }
+
+    /// From where to where along the bar a part reaches: by the box round it where its
+    /// triangles are not at hand.
+    fn reaches(&self, model: &PlacedModel) -> [f64; 2] {
+        let own = self.parts.of(model).map(|part| {
+            let all = part.triangles().iter().flatten().map(|p| p[0]);
+            all.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], x| [low.min(x), high.max(x)])
+        });
+        let [low, _, high, _] = model.bounds();
+        own.filter(|[low, high]| low < high).unwrap_or([low, high])
+    }
+}
+
+/// Whether the file of a parting off at a far end says that the bar past it is loose.
+fn says_loose(own: &Built) -> bool {
+    own.before.iter().any(|line| line.ends_with(crate::build::BAR_PAST_IT_LOOSE))
+}

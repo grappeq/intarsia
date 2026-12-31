@@ -101,7 +101,7 @@ fn right_through_and_past_the_axis() {
                 assert!([m.stroke.from[0], m.stroke.to[0]].iter().all(|x| (x - near).abs() < 0.0011), "{m:?}");
             }
             assert_eq!(file.parted, [Parted { model: 1, neck: 0.0, at: HIGH, end: End::Far }]);
-            assert!(file.before.iter().any(|line| line == "\"part1.step\" is cut free at its far end, 36 mm from the jaws' tips: only the chuck holds it then, and the bar past it is loose."), "{:?}", file.before);
+            assert!(file.before.iter().any(|line| line == "\"part1.step\" is cut free at its far end, 36 mm from the jaws' tips: only the chuck holds it then. The second chuck alone holds the bar past it, and nothing drives that."), "{:?}", file.before);
             assert!(file.left_standing.is_empty(), "{:?}", file.left_standing);
             let [from, to] = file.means.to_the_axis.unwrap();
             assert!((from - near).abs() < 0.012 && (to - (HIGH + WIDE - R)).abs() < 0.012, "{from} {to}");

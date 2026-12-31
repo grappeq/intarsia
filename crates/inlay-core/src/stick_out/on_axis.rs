@@ -25,7 +25,7 @@
 
 use super::housing_side::{towards, Side};
 use super::{crossed, fault, floor_to, mm, up, Bounds, Grip, Why};
-use crate::axis::{said_kept, Places, JAWS, SECOND_JAWS};
+use crate::axis::{said_kept, FarEnd, Places, JAWS, SECOND_JAWS};
 use crate::gcode::Segment;
 use crate::project::Machine;
 use crate::sim::{over_a_bit, SAME};
@@ -88,6 +88,8 @@ impl Off {
 pub(crate) struct OnAxis {
     /// How much is kept off the chuck, the tailstock and the second chuck.
     keep: f64,
+    /// What holds the bar's far end.
+    pub(crate) far: FarEnd,
     /// What each tool must stick out for its collet and the housing over it to
     /// keep off them.
     asked: Vec<Asked>,
@@ -96,7 +98,12 @@ pub(crate) struct OnAxis {
 impl OnAxis {
     /// Of a file on the bar of `places`, with no move of it taken in.
     pub(crate) fn of(places: &Places) -> OnAxis {
-        OnAxis { keep: places.keep, asked: Vec::new() }
+        let far = match places {
+            Places { second_chuck: Some(_), .. } => FarEnd::Chuck,
+            Places { tailstock: Some(_), .. } => FarEnd::Tailstock,
+            _ => FarEnd::Nothing,
+        };
+        OnAxis { keep: places.keep, far, asked: Vec::new() }
     }
 
     /// Takes in the moves `segments` of the file, made by `tools` in the

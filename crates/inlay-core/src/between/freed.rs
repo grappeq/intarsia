@@ -13,6 +13,8 @@
 use super::stands::Stands;
 use super::web::{self, List};
 use crate::against::ModelMap;
+use crate::axis::FarEnd;
+use crate::sim::on_a_bar::{freed_of_bar, Holds};
 use crate::sim::{cut_free_found, Pieces, THROUGH};
 use crate::turn::Lie;
 use crate::views::opposite;
@@ -28,7 +30,10 @@ impl Freed {
     /// Of the stock at the end, the material lying as `end`. What the faces
     /// cut is read from the steps' own moves: a turn lowers a face's view by
     /// what an edge's cut took, and the view no longer tells the two apart.
-    pub(super) fn of(list: &List, stands: &Stands, end: Lie) -> Freed {
+    /// `far`: of a bar on the 4th axis, what holds its far end. That is held at its ends
+    /// ([`crate::sim::on_a_bar`]), and no parting off cut one read here: this is of lists laid
+    /// on the one sheet.
+    pub(super) fn of(list: &List, stands: &Stands, end: Lie, far: Option<FarEnd>) -> Freed {
         let (nx, ny, cell) = (stands.nx, stands.ny, stands.cell);
         let after: Vec<bool> = (0..nx * ny).map(|c| stands.stands(c)).collect();
         let open: Vec<usize> = (0..nx * ny).filter(|&c| !after[c] && stands.taken(c)).collect();
@@ -47,7 +52,13 @@ impl Freed {
                 before[c] = above.min(f64::from(top)) - (-thick - beneath).max(f64::from(under)) > THROUGH;
             }
         }
-        let (freed, found) = cut_free_found(&before, &after, nx, cell, [0.0; 2]);
+        let (freed, found) = match far {
+            Some(far) => {
+                let of_bar = freed_of_bar(|| before, &after, nx, cell, [0.0; 2], Holds::by(far));
+                (of_bar.freed, of_bar.found)
+            }
+            None => cut_free_found(&before, &after, nx, cell, [0.0; 2]),
+        };
         let labels = found.as_ref().map_or_else(Vec::new, |found| freed.iter().map(|piece| found.of[piece.first]).collect());
         Freed { found, labels }
     }

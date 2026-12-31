@@ -7,7 +7,8 @@
 //!   refused. One that cut the bar right through leaves nothing to drive it: that is refused
 //!   before there is a file (`turning_tasks::parted_off`).
 //! - **Past the slot of one at a part's far end** that cut the bar right through the step is
-//!   refused: that piece is loose. So it is of the thin pin on it that the slot leaves next to
+//!   refused: nothing drives that piece, and it is loose or in a second chuck alone
+//!   ([`PastIt`]). So it is of the thin pin on it that the slot leaves next to
 //!   the axis ([`Slot::loose`]). The rest of the slot is air, and the part itself is cut on.
 //! - **Past the neck a parting off leaves** at a held far end, and into it, it is said how thick
 //!   that is, and no more: it may have been set thick for this.
@@ -30,6 +31,7 @@ mod stems;
 use super::counts::Counted;
 use super::lathe::{by_the_box, far_necks, hundredth, parting::LAST, AtHand, FarNeck};
 use super::part_off::SLOT;
+use super::past_the_slot::PastIt;
 use super::turning_tasks::{part_of, End, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
 use crate::gcode::Segment;
@@ -62,7 +64,7 @@ pub(super) fn checked(project: &Project, index: usize, mut built: Built, parts: 
         if off.end == End::Far {
             let past = || cuts.come_into([slot.to, f64::INFINITY], sweeps) || cuts.come_into([slot.loose, slot.to], LAST);
             if off.goes_through() && past() && counted.may_have_cut(at) {
-                return Err(vec![format!("\"{}\" above cuts the bar through, and this step cuts past its slot: that piece is loose. Move this step above it.", above.name)]);
+                return Err(vec![format!("\"{}\" above cuts the bar through, and this step cuts past its slot: {}. Move this step above it.", above.name, PastIt::of(&counted, index, slot.to, &at_hand).why())]);
             }
             continue;
         }

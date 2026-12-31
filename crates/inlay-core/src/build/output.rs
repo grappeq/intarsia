@@ -524,13 +524,18 @@ pub(super) fn simulated(built: Built) -> Preview {
     let before = sim::reaches_bottom(segments, thickness).then(|| map.material(thickness));
     // Simulate what the file says, read back from its text.
     let on_axis = built.on_axis.is_some();
+    // A bar is held at its ends, and not by the most of its edge.
+    let far = built.on_axis.as_ref().map(|on_axis| on_axis.far);
     let holder = if on_axis { Some(crate::stick_out::round_on_axis(&built.machine)) } else { crate::stick_out::holder_of(&built.machine) };
     let (mut problems, _, leasts) =
         sim::simulate_segments_held(&mut map, segments, &tools, thickness + through, holder);
     let mut built = built;
     problems.extend(crate::stick_out::settle(&mut built, &crate::stick_out::held(&leasts, &tools)));
     let checks = before
-        .map(|before| sim::cut_free(&before, &map.material(thickness), map.nx, map.cell))
+        .map(|before| match far {
+            Some(far) => sim::on_a_bar::freed_of_bar(|| before, &map.material(thickness), map.nx, map.cell, map.start, sim::on_a_bar::Holds::by(far)).freed,
+            None => sim::cut_free(&before, &map.material(thickness), map.nx, map.cell),
+        })
         .and_then(|freed| sim::cut_free_check(&freed, built.part == Part::Plug))
         .into_iter()
         .collect();

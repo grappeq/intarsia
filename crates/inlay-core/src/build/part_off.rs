@@ -6,6 +6,7 @@ use serde::Serialize;
 use super::counts::Counted;
 use super::driven::slot;
 use super::lathe::{AtHand, hundredth, others_within, out_of_the_bar, parting, slowest_said, standing, standing_said, sticks_out, sticks_out_past, told_apart, Profile};
+use super::past_the_slot::PastIt;
 use super::turning_file::{Made, Turned};
 use super::turning_tasks::{flat_mills, End, OnTheAxis, PartOff, SAME_PLACE};
 use super::{num, Built};
@@ -46,13 +47,14 @@ pub struct Parted {
 }
 
 impl Parted {
-    /// What the operator is to know before the file is run.
-    fn said(&self, name: &str) -> String {
+    /// What the operator is to know before the file is run. `past`: what holds the bar past
+    /// a slot right through at the far end.
+    fn said(&self, name: &str, past: PastIt) -> String {
         if self.end == End::Far {
             return if self.neck > 0.0 {
                 format!("\"{name}\" hangs on a neck of {} mm at its far end, {} mm from the jaws' tips. Stop the spindle, then saw it.", num(self.neck), hundredth(self.at))
             } else {
-                format!("\"{name}\" is cut free at its far end, {} mm from the jaws' tips: only the chuck holds it then, and the bar past it is loose.", hundredth(self.at))
+                format!("\"{name}\" is cut free at its far end, {} mm from the jaws' tips: {}", hundredth(self.at), past.said())
             };
         }
         if self.neck > 0.0 {
@@ -87,7 +89,7 @@ pub(super) fn refusals(project: &Project, task: &PartOff, ends: Option<[f64; 2]>
 
 /// The steps above step `index` that cut the bar through at a part's far end: where it then
 /// ends, and the step's name. Those that may count as cut: of a bar cut off more is said.
-fn cut_off<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<(f64, &'a str)> {
+pub(super) fn cut_off<'a, 'p>(counted: &Counted<'a>, index: usize, at_hand: &dyn Fn(u32) -> Option<&'p OnTheAxis>) -> Vec<(f64, &'a str)> {
     let project = counted.project;
     let of = |at: usize| {
         let Task::PartOff(off) = &project.steps[at].task else { return None };
@@ -188,6 +190,8 @@ pub(super) fn built(project: &Project, index: usize, task: &PartOff, placed: &Pl
     }
     let at = if task.goes_through() { parting::face(part.ends, task.end) } else { parting::meets(part, task.end, task.neck) };
     let parted = Parted { model: task.model, neck: task.thick(), at: (at * 1000.0).round() / 1000.0, end: task.end };
+    // Written in the file, and so by what is known before the stock is cut.
+    let past = PastIt::of(&known_first, index, slot[1], &at_hand);
     let tools = vec![ProgramTool { number, tool: (*mill).clone() }];
-    turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name)], warnings, notes, left_standing, parted: Some(parted), means: parting::means(task, part, mill), as_laid: false, bar_turns: Vec::new() })
+    turned.built(Made { tools, moves, slowest, before: vec![parted.said(&placed.name, past)], warnings, notes, left_standing, parted: Some(parted), means: parting::means(task, part, mill), as_laid: false, bar_turns: Vec::new() })
 }

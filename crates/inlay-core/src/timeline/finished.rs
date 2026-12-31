@@ -68,10 +68,14 @@ struct Group {
     cut: Marks,
 }
 
-/// What the finishing steps so far were found to leave and to cut.
+/// What is kept beside the stock from step to step: what the finishing steps so far were
+/// found to leave and to cut, and how a bar is held.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Finished {
     groups: Vec<Group>,
+    /// Of a bar on the 4th axis: what stands at the tailstock alone is held there
+    /// ([`crate::sim::on_a_bar`]).
+    pub(super) on_the_tailstock: bool,
 }
 
 /// The place of the stock's grid at `at`, where it has one.

@@ -48,6 +48,7 @@ mod lathe_foot_turn;
 mod lathe_lowest;
 mod lathe_ridges;
 mod lathe_roughed;
+mod loose_on_a_bar;
 mod part_off;
 mod part_off_cut;
 mod part_off_far;

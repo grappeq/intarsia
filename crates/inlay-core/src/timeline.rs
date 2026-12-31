@@ -35,6 +35,7 @@ mod finished;
 mod from_angle;
 mod from_the_list;
 mod in_a_run;
+mod loose_on_a_bar;
 mod lying;
 mod made_once;
 mod not_in_the_file;
@@ -2166,8 +2167,7 @@ impl Pass<'_> {
                     // stock's bottom, or after a turn to the underside: what it
                     // cuts free is looked for only then.
                     let bottom = self.stock.thickness(project.base.thickness);
-                    let material_before = sim::reaches_bottom(&segments, self.stock.opens_below(bottom, touched))
-                        .then(|| self.stock.map.material(bottom));
+                    let (material_before, bar_before) = self.before_freeing(&segments, bottom, touched);
                     let already = self.cut_already(index).and_then(|(stock, outcome)| {
                         let (problems, leasts) = outcome.from(start);
                         Some((stock, problems, outcome.feeding?, leasts))
@@ -2198,6 +2198,7 @@ impl Pass<'_> {
                         went.warnings.push(rest_without_warning(&names));
                     }
                     went.warnings.extend(air_warning(project, index, feeding));
+                    self.freed_on_the_bar(index, bar_before, &mut went);
                     if let Some(material_before) = material_before {
                         let map = &self.stock.map;
                         let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell, map.start);

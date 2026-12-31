@@ -16,6 +16,7 @@ pub use places::{Place, SAME};
 mod problem;
 pub use problem::{Deepest, ProblemKind, RapidAt, SimProblem, RAPID, TURNS_ON_FLAT};
 mod down_a_slope;
+pub(crate) mod on_a_bar;
 mod under;
 
 use crate::gcode::{Interpreted, Segment};
