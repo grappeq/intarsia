@@ -4,6 +4,7 @@
 import { cutChanged, noFacesWhy } from "./latheFaces";
 import type { TurnedOutline } from "../core/turnedOutline";
 import type { Built, LeftStanding, Project, Setup, Step, Tool } from "../core/types";
+import { FLANKS } from "./barThread";
 import { fmt } from "../state/model";
 import { NOTHING_AT_THE_FAR_END, newTurningStep, type PartEnd, type TurningType } from "./turningNew";
 
@@ -46,6 +47,9 @@ export function addedByButton(type: TurningType, project: Project, setup: Setup,
   const mills = tools.filter((t) => t.kind === "flat_end");
   const task = made.step.task;
   if (task.type === "lathe" && !noFacesWhy(project.design?.models?.find((m) => m.id === task.model))) Object.assign(task, cutChanged(task, true));
+  // A thread takes a V cutter of 60 degrees or sharper.
+  const vees = tools.filter((t) => t.kind === "v_bit" && (t.tipAngle ?? 90) <= FLANKS);
+  if (task.type === "bar_thread" && vees.length === 1) task.toolId = vees[0].id;
   if (mills.length === 1) {
     if (task.type === "lathe") task.clearingToolIds = [mills[0].id];
     if (task.type === "part_off") task.toolId = mills[0].id;

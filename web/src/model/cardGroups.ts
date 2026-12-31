@@ -40,6 +40,7 @@ export type HelpKind =
   | "from-side"
   | "more-sides"
   | "grooves"
+  | "bar-thread"
   | "between-sides"
   | "not-checked"
   | "left-level"
@@ -248,7 +249,7 @@ export function cardGroups(of: GroupsOf): CardGroups {
 
   groups.look.push(...later);
   for (const line of of.grooves) {
-    groups.look.push({ id: line.key, help: "grooves", tone: "plain", label: line.row?.label ?? line.text, value: line.row?.value, text: line.text, figures: line.figures, source: { of: "state" } });
+    groups.look.push({ id: line.key, help: line.help ?? "grooves", tone: "plain", label: line.row?.label ?? line.text, value: line.row?.value, text: line.text, figures: line.figures, source: { of: "state" } });
   }
   groups.look.push(...unchecked);
   groups.look.sort((a, b) => rank(a) - rank(b));

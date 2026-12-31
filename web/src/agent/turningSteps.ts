@@ -11,15 +11,16 @@ import { endOf, farHeld, isTurningType, NOTHING_AT_THE_FAR_END, newTurningStep, 
 export { isTurningType };
 
 /** The types an agent may add. */
-export const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
+// The thread on the bar has no commands of its own yet, so it is not offered to be added.
+export const STEP_TYPES = (Object.keys(STEP_LABELS) as StepType[]).filter((type) => type !== "bar_thread");
 
 /** The settings a default of theirs does not have. */
-export const TURNING_KEYS = { lathe: ["from", "to", "faces"], grooves: ["twice"], part_off: ["end"] };
+export const TURNING_KEYS = { lathe: ["from", "to", "faces"], grooves: ["twice"], part_off: ["end"], bar_thread: ["drawn", "from", "to", "twice"] };
 
 /** What of a step's setup they take. */
 const TURNING_USES = "safeHeight and plungeClearance. The rest of a setup does not touch a cut made while the bar turns.";
 const GROOVES_USES = "safeHeight, plungeClearance and the ramp angle, which is the angle a mill goes into the material at.";
-export const TURNING_SETUP = { lathe: TURNING_USES, grooves: GROOVES_USES, part_off: TURNING_USES };
+export const TURNING_SETUP = { lathe: TURNING_USES, grooves: GROOVES_USES, part_off: TURNING_USES, bar_thread: GROOVES_USES };
 
 const MODEL_NOTE = "The id of the part it turns, as project_get's models list gives it. step_add without it takes the only part of the drawing; with more than one, name it.";
 
@@ -27,6 +28,7 @@ const FACES_NOTE =
   'Cut these faces of the part alone, the bar turned only as far as they need; null turns the part all round again. An object: picked, the ids of faces as model_faces lists them, in place of those picked (never first, count, area or middle); addAllAlike true, which then adds every face alike the one picked last (same kind, size and distance from the axis); moves, "along" (default: the bar held still in every cut); or "round" (the bar rocking as it cuts over curved faces; flat faces and hollows are still cut along; it can take several times as long). What is left out stays. With faces, from and to are not used, and ridge starts at 0.005 unless you set one.';
 
 const NOTES: Record<TurningType, Record<string, string>> = {
+  bar_thread: {},
   lathe: {
     model: MODEL_NOTE,
     from: "Where the stretch turned begins, mm from the part's low end, the one towards the chuck, 0 to 100000. Absent, or null to take it away: the part's own end.",
@@ -53,6 +55,7 @@ const NOTES: Record<TurningType, Record<string, string>> = {
 };
 
 const WHAT: Record<TurningType, string> = {
+  bar_thread: "cuts an outside thread on a peg of a part with a V cutter, the bar turning as it goes",
   lathe: "turns a part's outline with flat end mills, the bar turning as they cut",
   grooves: "cuts picked grooves of a part with flat, ball or V-bit mills, the bar turning as they go along; each groove whole, never deeper than it is",
   part_off: "cuts a part off the bar at one of its ends, by the chuck or the far one, with a flat end mill as the bar turns",

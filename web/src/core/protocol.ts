@@ -6,7 +6,7 @@ import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
 import type { PartName } from "../model/scaledPart";
 import type { TurnedOutline } from "./turnedOutline";
-import type { AnglePage, Attention, BarClearances, BarReach, BroughtUp, Built, ClearancesAsk, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached, GrooveList } from "./types";
+import type { AnglePage, Attention, BarClearances, BarReach, BroughtUp, Built, ClearancesAsk, Design, EdgePlan, Face, FacePage, Feature, JawsOnBar, Nearest, SeenAtAngle, SeenFrom, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, MaterialHeld, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ReachAsk, ShapeCut, StepSide, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary, Unreached, GrooveList, PegList, BarThreadFacts } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -77,6 +77,10 @@ export interface CoreApi {
    * does not place, and one with no triangles. `project` as for `modelFeaturesOfFace`. Asked as `modelOutline` is.
    */
   modelUnreached(name: PartName, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): Unreached | null;
+  /** The pegs of the project's part `modelId` that a thread by its numbers may go on. Asked as `modelOutline` is. */
+  modelPegs(name: PartName, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): PegList;
+  /** What the thread on the bar of step `stepId` comes to; `name` is its part's. Takes seconds on a drawn thread: ask in the worker alone. */
+  barThreadFacts(name: PartName, range: [number, number] | null, project: Project, stepId: string, part?: GivenPart): BarThreadFacts;
   /** The grooves of the project's part `modelId`, on the 4th axis; refused in the step's words. Asked as `modelOutline` is. */
   modelGrooves(name: PartName, range: [number, number] | null, project: Project, modelId: number, part?: GivenPart): GrooveList;
   /**

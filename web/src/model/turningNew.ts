@@ -1,4 +1,4 @@
-// A new step that turns the bar as it cuts, a lathe profile, grooves or a parting off: which part it is of, what it starts with and where in
+// A new step that turns the bar as it cuts, a lathe profile, grooves, a thread or a parting off: which part it is of, what it starts with and where in
 // the list it goes, for the page's panel and for an agent's command alike. Free of the window and of the core.
 
 import type { PartOffStep, PlacedModel, Project, Setup, Step, Task } from "../core/types";
@@ -6,12 +6,12 @@ import { heldBy } from "../state/barWords";
 import { newStep } from "../state/model";
 import { partWords, type Named } from "./partName";
 
-export type TurningType = "lathe" | "grooves" | "part_off";
+export type TurningType = "lathe" | "grooves" | "bar_thread" | "part_off";
 
-export const isTurningType = (type: string): type is TurningType => type === "lathe" || type === "grooves" || type === "part_off";
+export const isTurningType = (type: string): type is TurningType => type === "lathe" || type === "grooves" || type === "bar_thread" || type === "part_off";
 
 /** The part a step turns as it cuts, or null for every other step. */
-export const turnedModel = (task: Task): number | null => (task.type === "lathe" || task.type === "part_off" || task.type === "grooves" ? task.model : null);
+export const turnedModel = (task: Task): number | null => (task.type === "lathe" || task.type === "part_off" || task.type === "grooves" || task.type === "bar_thread" ? task.model : null);
 
 /**
  * A step's task `after` a change that `named` these settings. A lathe profile's stretch is the part's own: given another part, it
@@ -21,6 +21,11 @@ export const turnedModel = (task: Task): number | null => (task.type === "lathe"
 export function stretchForPart(before: Task, after: Task, named: object): Task {
   // Picked grooves are the part's own.
   if (after.type === "grooves" && before.type === "grooves" && after.model !== before.model && !("picked" in named)) return { ...after, picked: [] };
+  // A drawn thread and a stretch are the part's own too.
+  if (after.type === "bar_thread" && before.type === "bar_thread" && after.model !== before.model) {
+    const { drawn, from, to, ...rest } = after;
+    return { ...rest, ...("drawn" in named && drawn !== undefined ? { drawn } : {}), ...("from" in named && from !== undefined ? { from } : {}), ...("to" in named && to !== undefined ? { to } : {}) };
+  }
   if (after.type !== "lathe" || before.type !== "lathe" || after.model === before.model) return after;
   const { from, to, ...rest } = after;
   // Picked faces are of the other part: none are picked of this one.
@@ -86,7 +91,7 @@ export function turningPart(project: Pick<Project, "design">, named?: unknown): 
 }
 
 /**
- * A new lathe profile, step of grooves or parting off of the part named, or of the only one, with the core's defaults and no mill chosen; refused
+ * A new lathe profile, step of grooves, thread on the bar or parting off of the part named, or of the only one, with the core's defaults and no mill chosen; refused
  * with the stock on the bed. A parting off is at the end `end` names, else at the one still free (`freeEnd`), and goes at the end of
  * the list, one at the far end above the same part's by the chuck. A profile where no place is named goes at the end too, unless the
  * list ends in a parting off: then just above it (`abovePartOff`).

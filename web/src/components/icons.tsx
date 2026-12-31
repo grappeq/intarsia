@@ -131,6 +131,13 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M4 15 9 5M9 15l5-10M14 15l4-8" />
     </>
   ),
+  // A peg seen from the side, with the teeth of a thread along it.
+  bar_thread: (
+    <>
+      <path d="M1 7h5v6H1z" {...SOLID} />
+      <path d="M6 6.5h12v7H6zM8 6.5l1.5 7M11 6.5l1.5 7M14 6.5l1.5 7" />
+    </>
+  ),
   // The same bar with a slot down to a neck.
   part_off: (
     <>

@@ -92,6 +92,16 @@ const PICTURES: Record<PictureName, (f: Figures) => ReactNode> = {
       <T x={140} y={127}>no floor to stop at</T>
     </>
   ),
+  barThread: (f) => (
+    <>
+      <rect className="P" x={30} y={40} width={220} height={50} />
+      <path className="H" d="M60 40l12 50M84 40l12 50M108 40l12 50M132 40l12 50M156 40l12 50M180 40l12 50" />
+      <T x={140} y={28} look="hot">thread</T>
+      <path className="K" d="M34 100V108H248V100" />
+      {f.from !== undefined && <T x={34} y={125} anchor="start">{`${f.from} mm`}</T>}
+      {f.to !== undefined && <T x={248} y={125} anchor="end">{`${f.to} mm`}</T>}
+    </>
+  ),
   grooves: (f) => (
     <>
       <rect className="P" x={30} y={40} width={220} height={50} />

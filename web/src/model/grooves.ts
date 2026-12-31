@@ -10,7 +10,8 @@ import { partWords, type Named } from "./partName";
 export type P3 = [number, number, number];
 
 /** A part's list, or why the core would not have the part. */
-export type GrooveAnswer = { list: GrooveList } | { refused: string };
+export type PartAnswer<L> = { list: L } | { refused: string };
+export type GrooveAnswer = PartAnswer<GrooveList>;
 
 /** What the pointer says of a groove of another kind than those picked: one step holds one kind. */
 export const ANOTHER_KIND = "Another kind of groove: add a step for it";
@@ -105,6 +106,8 @@ export function choiceFor(choice: GrooveChoice | null, project: Pick<Project, "i
 export interface GrooveLine {
   key: string;
   tone: "plain";
+  /** The card's help of the row; grooves where left out. */
+  help?: "bar-thread";
   text: string;
   /** The words as a part's opened row sets them: what at the left, where along at the right. */
   row?: { label: string; value?: string };
@@ -119,9 +122,11 @@ export function grooveLines(project: Pick<Project, "id" | "design" | "steps">, m
   const steps = project.steps.flatMap((step) => (step.task.type === "grooves" && step.task.model === model ? [{ step, task: step.task }] : []));
   if (steps.length === 0 && choiceFor(choice, project)?.model !== model) return [];
   const cut = new Set(steps.flatMap(({ step, task }) => (step.suppressed ? [] : pickedGrooves(list, task.picked))));
+  // A drawn thread's grooves are told as the thread (`threadLines`), not twice.
+  const threaded = new Set(list.threads.flatMap((thread) => thread.grooves));
   const kinds = new Map<number, GrooveList["grooves"]>();
   list.grooves.forEach((groove, i) => {
-    if (!cut.has(i)) kinds.set(groove.alike, [...(kinds.get(groove.alike) ?? []), groove]);
+    if (!cut.has(i) && !threaded.has(i)) kinds.set(groove.alike, [...(kinds.get(groove.alike) ?? []), groove]);
   });
   return [...kinds].map(([kind, grooves]) => ({
     key: `grooves-${kind}`,
@@ -193,14 +198,14 @@ export const grooveKey = (project: Project, model: PlacedModel): string =>
 const KEPT = 32;
 
 /** The lists of the parts, each worked out once for a part and its placing (0.3 s or more): asked for when wanted, and heard of. */
-export function createGrooveLists(ask: (project: Project, model: PlacedModel) => Promise<GrooveList>) {
-  const known = new Map<string, GrooveAnswer>();
-  const asked = new Map<string, Promise<GrooveAnswer>>();
+export function createGrooveLists<L = GrooveList>(ask: (project: Project, model: PlacedModel) => Promise<L>) {
+  const known = new Map<string, PartAnswer<L>>();
+  const asked = new Map<string, Promise<PartAnswer<L>>>();
   const hearers = new Set<() => void>();
   let looks = 0;
   return {
-    get: (project: Project, model: PlacedModel): GrooveAnswer | undefined => known.get(grooveKey(project, model)),
-    ask(project: Project, model: PlacedModel): Promise<GrooveAnswer> {
+    get: (project: Project, model: PlacedModel): PartAnswer<L> | undefined => known.get(grooveKey(project, model)),
+    ask(project: Project, model: PlacedModel): Promise<PartAnswer<L>> {
       const key = grooveKey(project, model);
       const had = known.get(key);
       if (had) return Promise.resolve(had);
@@ -208,8 +213,8 @@ export function createGrooveLists(ask: (project: Project, model: PlacedModel) =>
       if (!going) {
         going = ask(project, model)
           .then(
-            (list): GrooveAnswer => ({ list }),
-            (error: unknown): GrooveAnswer => ({ refused: error instanceof Error ? error.message : String(error) }),
+            (list): PartAnswer<L> => ({ list }),
+            (error: unknown): PartAnswer<L> => ({ refused: error instanceof Error ? error.message : String(error) }),
           )
           .then((answer) => {
             asked.delete(key);

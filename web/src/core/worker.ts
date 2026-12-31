@@ -119,6 +119,8 @@ const api: CoreApi = {
     const { triangles, faces } = asked(name, range, part).part;
     return JSON.parse(wasm.modelUnreached(triangles, faces ? JSON.stringify(faces) : null, JSON.stringify(project), modelId));
   },
+  modelPegs: (name, range, project, modelId, part) => JSON.parse(wasm.modelPegs(trianglesAsked(name, range, part), JSON.stringify(project), modelId)),
+  barThreadFacts: (name, range, project, stepId, part) => JSON.parse(wasm.barThreadFacts(trianglesAsked(name, range, part), JSON.stringify(project), stepId)),
   modelGrooves: (name, range, project, modelId, part) => JSON.parse(wasm.modelGrooves(trianglesAsked(name, range, part), JSON.stringify(project), modelId)),
   modelTurned: (name, placed, range, angles, about, stands, part) =>
     JSON.parse(wasm.modelTurned(trianglesAsked(name, range, part), JSON.stringify(placed), JSON.stringify(angles), JSON.stringify(about), stands)),

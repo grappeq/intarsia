@@ -43,6 +43,8 @@ export const QUICK = {
   modelFeaturesOfAngle: false,
   modelFeaturesOfFace: false,
   modelFingerprint: true,
+  modelPegs: false,
+  barThreadFacts: false,
   modelGrooves: false,
   modelMapsLacking: false,
   modelMesh: false,

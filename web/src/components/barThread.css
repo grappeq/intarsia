@@ -1,0 +1,49 @@
+/* The panel of a thread on the bar: the rows of pegs and threads, what its pictures add, and an answer that is being worked out. */
+.bar-picks {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.bar-pick {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.bar-pick strong {
+  display: block;
+}
+.bar-pick small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.bar-pick[aria-pressed="true"] {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+.bar-peg {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.bar-peg.on {
+  stroke-width: 2.6;
+}
+.bar-turn {
+  stroke: var(--text);
+  stroke-width: 1;
+  opacity: 0.6;
+  pointer-events: none;
+}
+.turning-mill.bar-vee {
+  fill-opacity: 0.72;
+}
+.bar-stale {
+  opacity: 0.55;
+}
+.bar-fact {
+  display: contents;
+}

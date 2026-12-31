@@ -251,6 +251,9 @@ export function defaultInlay(type: StepType): Task {
       return { type, model: 0, toolId: null, neck: 2 };
     case "grooves":
       return { type, model: 0, picked: [], clearingToolIds: [], ridge: 0.02 };
+    case "bar_thread":
+      // The core's default step (`BarThread::new`): a bought screw of the size a thread in a hole starts with.
+      return { type, model: 0, diameter: coreValues.thread.defaults.diameter, pitch: coreValues.thread.defaults.pitch, hand: "right", starts: 1, fit: "as_bought", thinner: 0, toolId: null, ridge: 0.02 };
   }
 }
 
@@ -278,6 +281,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   turn: "Turn over",
   lathe: "Lathe profile",
   grooves: "Grooves",
+  bar_thread: "Thread on the bar",
   part_off: "Part off",
 };
 
@@ -643,8 +647,8 @@ export function cutOutDepth(step: Step, project: Project): number {
  */
 export function missingFor(step: Step, design: Design | null = null, toolOf?: (id: string | null) => Tool | undefined, thickness?: number, waiting?: { detail: string } | null): string | null {
   const inlay = step.task;
-  // A lathe profile, grooves and a parting off are of a part, not of shapes of it.
-  if (step.regionIds.length === 0 && inlay.type !== "facing" && inlay.type !== "lathe" && inlay.type !== "part_off" && inlay.type !== "grooves" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
+  // A lathe profile, grooves, a thread on the bar and a parting off are of a part, not of shapes of it.
+  if (step.regionIds.length === 0 && inlay.type !== "facing" && inlay.type !== "lathe" && inlay.type !== "part_off" && inlay.type !== "grooves" && inlay.type !== "bar_thread" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
   // Shapes of a face that is not up where the step stands (`stepWaiting`): no file is asked of the core.
   if (waiting) return waiting.detail;
   const shapes = shapesProblem(step, design);
@@ -688,6 +692,10 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
       return inlay.toolId === null ? "Choose a flat end mill first." : null;
     case "grooves":
       return inlay.picked.length === 0 ? "Click grooves on the part in 3D first." : inlay.clearingToolIds.length === 0 ? "Choose a mill first." : null;
+    case "bar_thread":
+      // The core's own line where neither a peg nor a drawn thread is picked (`said::NO_PEG`).
+      if (inlay.drawn === undefined && (inlay.from === undefined || inlay.to === undefined)) return "No peg is picked: pick the peg the thread goes on, or type from where to where it goes.";
+      return inlay.toolId === null ? "Choose a V cutter first." : null;
     case "glue":
     case "saw":
     case "turn":
@@ -1939,6 +1947,9 @@ export function stepSummary(step: Step, design: Design | null = null, side?: Pic
       return STEP_LABELS[inlay.type];
     case "grooves":
       return inlay.picked.length === 0 ? "No grooves picked" : `${inlay.picked.length} groove${inlay.picked.length === 1 ? "" : "s"}`;
+    case "bar_thread":
+      if (inlay.drawn !== undefined) return "The thread on the part";
+      return inlay.from === undefined || inlay.to === undefined ? "No peg picked" : `${threadName(inlay.diameter, inlay.pitch)}, ${fmt(inlay.from)} to ${fmt(inlay.to)} mm`;
   }
 }
 

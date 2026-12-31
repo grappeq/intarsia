@@ -1,7 +1,7 @@
 // The pictures of the two turning steps: the part from the side, the chuck to the left. A lathe profile's has two handles for the
 // stretch that is turned; a parting off's has the slot at one end of the part and the neck left in it.
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { TurnedOutline } from "../core/turnedOutline";
 import type { LeftStanding } from "../core/types";
 import { caught, frameOf, keyed, partPoints, stretchOf, unreached, VIEW, withEnd, type Frame } from "../model/turningPanel";
@@ -43,7 +43,9 @@ function radiusAt(points: TurnedOutline["points"], place: number): number {
   return 0;
 }
 
-export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; left: readonly LeftStanding[] | undefined; onChange: (next: Stretch) => void }) {
+/** `put` is where a dragged or keyed end goes, `over` is drawn over the outline, and `noHandles` leaves the stretch as it is. */
+export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; left: readonly LeftStanding[] | undefined; onChange: (next: Stretch) => void; put?: (task: Stretch, which: "from" | "to", value: number, length: number) => Stretch; over?: (frame: Frame) => ReactNode; noHandles?: boolean }) {
+  const put = props.put ?? withEnd;
   const { outline, task } = props;
   const frame = frameOf(outline);
   const svg = useRef<SVGSVGElement>(null);
@@ -59,7 +61,7 @@ export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; l
   };
   const moved = (which: "from" | "to", base: Stretch, e: PointerEvent): Stretch => {
     const reach = frame.along(CATCH) - frame.along(0);
-    return withEnd(base, which, caught(placeAt(e), outline.corners, reach), outline.length);
+    return put(base, which, caught(placeAt(e), outline.corners, reach), outline.length);
   };
   const down = (e: PointerEvent) => {
     if (!(e.target as Element).closest(".turning-handle")) return;
@@ -78,7 +80,7 @@ export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; l
     const next = keyed(e.key, e.shiftKey, value, outline.corners, outline.length);
     if (next === null) return;
     e.preventDefault();
-    props.onChange(withEnd(task, which, next, outline.length));
+    props.onChange(put(task, which, next, outline.length));
   };
   const handle = (which: "from" | "to", value: number) => (
     <g
@@ -100,7 +102,7 @@ export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; l
   const points = partPoints(outline, frame);
   return (
     <div className="turning-pic">
-      <svg ref={svg} viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="group" aria-label="The part's outline along the bar, with two handles for the stretch that is cut" onPointerDown={down} onPointerMove={(e) => drag && setDrag({ which: drag.which, task: moved(drag.which, drag.task, e) })} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
+      <svg ref={svg} viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="group" aria-label={props.noHandles ? "The part's outline along the bar, with the stretch that is cut" : "The part's outline along the bar, with two handles for the stretch that is cut"} onPointerDown={down} onPointerMove={(e) => drag && setDrag({ which: drag.which, task: moved(drag.which, drag.task, e) })} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}>
         <Bar outline={outline} frame={frame} until={frame.x(frame.to)} />
         <polygon className="turning-part faded" points={points} />
         <clipPath id="turning-stretch">
@@ -119,8 +121,9 @@ export function ProfilePicture(props: { outline: TurnedOutline; task: Stretch; l
           );
         })}
         <Axis />
-        {handle("from", from)}
-        {handle("to", to)}
+        {props.over?.(frame)}
+        {!props.noHandles && handle("from", from)}
+        {!props.noHandles && handle("to", to)}
         <text x={0} y={164}>
           Chuck
         </text>

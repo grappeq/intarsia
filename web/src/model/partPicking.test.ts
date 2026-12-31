@@ -5,7 +5,7 @@ import { facesPicking, groovePicking, type GroovePickingInput } from "./partPick
 
 const groove = (i: number, alike: number): GrooveList["grooves"][number] => ({ at: [0, i, 0], from: 0, to: 1, length: 1, width: 1, depth: 1, alike });
 // Triangles 0 and 1 are of the first groove, 2 of the second, 3 of the third, another kind, and 4 of none.
-const LIST: GrooveList = { grooves: [groove(0, 0), groove(1, 0), groove(2, 1)], of: [1, 1, 2, 3, 0], cannot: [] };
+const LIST: GrooveList = { grooves: [groove(0, 0), groove(1, 0), groove(2, 1)], of: [1, 1, 2, 3, 0], cannot: [], threads: [] };
 const at = (i: number): P3 => LIST.grooves[i].at;
 
 function picking(free: boolean, picked: P3[], more: Partial<GroovePickingInput> = {}) {

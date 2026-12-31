@@ -6,6 +6,7 @@ import type { Built, GroovesStep, PlacedModel } from "../core/types";
 import { along, grooveLines, grooveRow, groovesWords, NO_GROOVE_HERE, withAllGrooves, withoutGone, type GrooveLine } from "../model/grooves";
 import { RANGES } from "../model/turningPanel";
 import { useGrooveLists } from "../model/useGrooveLists";
+import { threadLines } from "../model/barThread";
 import { grooveChoice, useGrooveChoice, useGroovePointed } from "../state/grooveChoice";
 import { fmt } from "../state/model";
 import { useApp } from "../state/store";
@@ -101,12 +102,12 @@ export function GrooveNumbers({ task, built, onChange }: { task: GroovesStep; bu
   );
 }
 
-/** The lines of a part's card for the grooves no step cuts, one to a kind. */
+/** The lines of a part's card for the grooves and drawn threads no step cuts, one to a kind or a thread. */
 export function useGrooveLines(model: PlacedModel): GrooveLine[] {
   const { project } = useApp();
   const choice = useGrooveChoice();
-  const wanted = choice?.model === model.id || project.steps.some((step) => step.task.type === "grooves" && step.task.model === model.id);
+  const wanted = choice?.model === model.id || project.steps.some((step) => (step.task.type === "grooves" || step.task.type === "bar_thread") && step.task.model === model.id);
   const answer = useGrooveLists(project, wanted ? [model] : []);
   const said = wanted ? answer.of(model) : undefined;
-  return said && "list" in said ? grooveLines(project, model.id, said.list, choice) : [];
+  return said && "list" in said ? [...grooveLines(project, model.id, said.list, choice), ...threadLines(project, model.id, said.list, choice)] : [];
 }

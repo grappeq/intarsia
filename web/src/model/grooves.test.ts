@@ -8,14 +8,14 @@ import { newProject, newStep } from "../state/model";
 import { addedGrooves, ANOTHER_KIND, choiceFor, clickGroove, createGrooveLists, grooveLines, grooveOfPick, grooveRow, whereAsked, withAllGrooves, withoutGone, type P3 } from "./grooves";
 
 const groove = (i: number, alike = 0): GrooveList["grooves"][number] => ({ at: [10, i, 0], from: 4 + i, to: 70 - i, length: 66, width: 1, depth: 0.4, alike });
-const LIST: GrooveList = { grooves: [groove(0), groove(1), groove(2), groove(3, 1)], of: [0, 1, 2, 3, 4], cannot: [] };
+const LIST: GrooveList = { grooves: [groove(0), groove(1), groove(2), groove(3, 1)], of: [0, 1, 2, 3, 4], cannot: [], threads: [] };
 const at = (i: number): P3 => LIST.grooves[i].at;
 
 describe("a picked groove", () => {
   it("is found within half its width of where the list has it, and is gone further off", () => {
     expect(grooveOfPick(LIST, [10.3, 1, 0])).toBe(1);
     expect(grooveOfPick(LIST, [10.6, 1, 0])).toBe(-1);
-    expect(grooveOfPick({ grooves: [], of: [], cannot: [] }, at(0))).toBe(-1);
+    expect(grooveOfPick({ grooves: [], of: [], cannot: [], threads: [] }, at(0))).toBe(-1);
   });
 
   it("is of the nearest where two are near", () => {
@@ -94,7 +94,7 @@ describe("the step the Grooves button adds", () => {
     const project = bar();
     const gone = { project: project.id, model: 1, picked: [[50, 0, 0] as P3] };
     expect(task(await addedGrooves(project, setup, [], [], gone, listOf))!.picked).toEqual([]);
-    expect(await addedGrooves(project, setup, [], [], gone, async () => ({ list: { grooves: [], of: [], cannot: [] } }))).toEqual({ refused: 'No groove was found on "peg.stl".' });
+    expect(await addedGrooves(project, setup, [], [], gone, async () => ({ list: { grooves: [], of: [], cannot: [], threads: [] } }))).toEqual({ refused: 'No groove was found on "peg.stl".' });
   });
 
   it("is dropped where another project is open by the time the list has come", async () => {
@@ -106,7 +106,7 @@ describe("the step the Grooves button adds", () => {
   });
 
   it("is not added for a part with no groove, and is for one the core refuses", async () => {
-    const none = await addedGrooves(bar(), setup, [], [], null, async () => ({ list: { grooves: [], of: [], cannot: [] } }));
+    const none = await addedGrooves(bar(), setup, [], [], null, async () => ({ list: { grooves: [], of: [], cannot: [], threads: [] } }));
     expect(none).toEqual({ refused: 'No groove was found on "peg.stl".' });
     expect(task(await addedGrooves(bar(), setup, [], [], null, async () => ({ refused: "gaps" })))).not.toBeNull();
   });

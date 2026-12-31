@@ -707,6 +707,9 @@ export const HELP = {
   turnAllowance: { title: "Left for the finish", text: "What the roughing leaves for the last pass, on radii and on shoulders." },
   turnRidge: { title: "Ridge on slopes", text: "The most the finish leaves standing on a cone or a dome. Lower is smoother and takes longer." },
   grooveRidge: { title: "Ridge between passes", text: "The most that may stand between ways side by side. Lower is smoother and takes longer." },
+  barStarts: { title: "Starts", text: "How many grooves run side by side. With two, the thread goes two pitches along the bar in one turn." },
+  barThinner: { title: "Thinner by", text: "Cuts the thread this much thinner across. Try it first at 0; a nut that binds wants a little more." },
+  barRidge: { title: "Ridge between passes", text: "The most that may stand between passes side by side in the groove. Lower is smoother and takes longer." },
   grooveTwice: { title: "Last pass twice", text: "The last pass of each way is run again, to cut what a mill that bent away left." },
   partNeck: { title: "Neck across", text: "How thick the bar is left at the part's end. 0 cuts right through; by the chuck only where the far end holds the part. At the far end, -1 to 0 cuts that far past the middle." },
 } satisfies Record<string, HelpEntry>;

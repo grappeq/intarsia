@@ -317,7 +317,7 @@ export function replaceWords(project: Pick<Project, "design" | "steps">): string
 /** The part a step turns as it cuts (a lathe profile, grooves, a parting off), or null. Such a step names the part and holds no shapes of it. */
 export function turnedPart(step: Pick<Project["steps"][number], "task">): number | null {
   const task = step.task;
-  return task?.type === "lathe" || task?.type === "part_off" || task?.type === "grooves" ? task.model : null;
+  return task?.type === "lathe" || task?.type === "part_off" || task?.type === "grooves" || task?.type === "bar_thread" ? task.model : null;
 }
 
 /** The steps that turn a part, which go when it does: its id would be given to the next part placed. */

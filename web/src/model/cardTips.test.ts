@@ -46,6 +46,7 @@ const PICTURED: Record<HelpKind, boolean> = {
   "from-side": true,
   "more-sides": false,
   grooves: true,
+  "bar-thread": true,
   "between-sides": true,
   "not-checked": true,
   "left-level": true,
@@ -77,10 +78,10 @@ describe("the tip of a part's row", () => {
   });
 
   it("is not there for a row with no sentence, but for the grooves no step cuts", () => {
-    for (const help of KINDS) expect(cardTip(row(help, { title: undefined }), { axis: false }) !== null, help).toBe(help === "grooves");
+    for (const help of KINDS) expect(cardTip(row(help, { title: undefined }), { axis: false }) !== null, help).toBe(help === "grooves" || help === "bar-thread");
   });
 
-  it.each(KINDS.filter((help) => !["grooves", "uneven-bevel", "curves-simplified", "position", "holes-not-told-apart", "no-plain-edges", "no-slopes", "left-level", "left-sloped", "left-drill", "left-edge", "other-steps", "held", "still-joined"].includes(help)))(
+  it.each(KINDS.filter((help) => !["grooves", "bar-thread", "uneven-bevel", "curves-simplified", "position", "holes-not-told-apart", "no-plain-edges", "no-slopes", "left-level", "left-sloped", "left-drill", "left-edge", "other-steps", "held", "still-joined"].includes(help)))(
     "keeps the whole sentence of %s",
     (help) => {
       const t = tip(help);
@@ -218,7 +219,7 @@ describe("the tips of the facts that are no line of the card", () => {
   it("name the groove's count and where it runs", () => {
     const groove = { alike: 0, at: [0, 0, 0], from: 0.8, to: 100, depth: 1, width: 3 };
     const project = { id: "p", design: { models: [{ id: 1 }] }, steps: [{ id: "g", task: { type: "grooves", model: 1, picked: [] } }] };
-    const [line] = grooveLines(project as never, 1, { grooves: [groove, groove], cannot: [] } as never, null);
+    const [line] = grooveLines(project as never, 1, { grooves: [groove, groove], cannot: [], threads: [] } as never, null);
     const t = cardTip(row("grooves", { title: undefined, figures: line.figures }), { axis: true })!;
     expect(all(t)).toContain("2 grooves");
     expect(t.small).toEqual(["From 0.8 to 100 mm, measured along the bar from your part's end by the chuck."]);

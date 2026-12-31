@@ -1025,6 +1025,81 @@ export interface GrooveList {
   of: number[];
   /** The hollows that are not cut. */
   cannot: { from: number; to: number; why: string }[];
+  /** The threads drawn on the part. */
+  threads: DrawnThread[];
+}
+
+/** A thread drawn on a part, as `modelGrooves` lists it. Lengths mm. */
+export interface DrawnThread {
+  /** What a thread step's `drawn` holds of it; the point of any of its grooves picks it too. */
+  at: [number, number, number];
+  /** Its grooves in the list, from 0: one for each start. */
+  grooves: number[];
+  /** Where its crests begin and end, from the part's low end. */
+  from: number;
+  to: number;
+  lead: number;
+  pitch: number;
+  starts: number;
+  hand: Hand;
+  /** How thick it is at the root and at the crest. */
+  root: number;
+  crest: number;
+  /** The table's thread that it is, as "M6×1", or null. */
+  name: string | null;
+}
+
+/** An outside thread cut while the bar turns: by its numbers on a peg, or as drawn on the part (version 36). Its panel adds it. */
+export interface BarThreadStep {
+  type: "bar_thread";
+  /** The placed part's id among the drawing's models. */
+  model: number;
+  /** The drawn thread that is cut, by a point of one of its grooves; left out where it is cut by its numbers. */
+  drawn?: [number, number, number];
+  /** Where it begins and ends, mm from the part's low end; left out until a peg is picked or the two are typed. */
+  from?: number;
+  to?: number;
+  diameter: number;
+  pitch: number;
+  hand: Hand;
+  /** Grooves side by side, 1 to 8. */
+  starts: number;
+  fit: "as_bought" | "exact";
+  /** How much thinner it is cut besides, mm across. */
+  thinner: number;
+  /** A V cutter. */
+  toolId: string | null;
+  /** The most that may stand between passes side by side, mm. */
+  ridge: number;
+  twice?: boolean;
+}
+
+/** The pegs of a part that a thread by its numbers may go on (`modelPegs`). Lengths mm. */
+export interface PegList {
+  pegs: Peg[];
+  /** For each triangle its peg, counted from 1, or 0 for none. */
+  of: number[];
+}
+
+export interface Peg {
+  /** From the part's low end, what a step's `from` and `to` hold. */
+  from: number;
+  to: number;
+  across: number;
+  /** Of each table that has one, the thread it may be for. */
+  threads: { standard: ThreadStandard; name: string; diameter: number; pitch: number }[];
+}
+
+/** What a thread on the bar's step comes to as it stands (`barThreadFacts`); unknown is null. Places from the part's low end, mm. */
+export interface BarThreadFacts {
+  numbers: { pitch: number; starts: number; lead: number; hand: Hand; root: number; pitchDiameter: number; wideAtRoot: number; wideAtSkin: number | null } | null;
+  peg: { from: number; to: number; across: number } | null;
+  v: { root: number; down: [number, number] | null; whole: [number, number] | null } | null;
+  /** For each groove, the last one run twice counted once. */
+  passes: number | null;
+  depths: number | null;
+  /** Why what is null is null, in the step's words. */
+  why: string[];
 }
 
 /** A part cut off the bar at one of its ends, the bar turning as the mill cuts (version 31). Its panel adds it. */
@@ -1165,7 +1240,7 @@ export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
 export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp | FinishOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
-export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep | LatheStep | PartOffStep | GroovesStep;
+export type Task = TrueInlay | Operation | GlueStep | SawStep | TurnStep | LatheStep | PartOffStep | GroovesStep | BarThreadStep;
 export type StepType = Task["type"];
 
 /** The numbers of a tool's cutting row that one step changes. A number left out is the row's own. Lengths mm, feeds mm/min. */

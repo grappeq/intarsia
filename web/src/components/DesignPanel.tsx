@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { GroovesStep, LatheStep, PartOffStep, TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, FinishOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { GroovesStep, LatheStep, PartOffStep, BarThreadStep, TurnStep, ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, FinishOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, ThreadOp, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, unusedLines } from "../state/arrange";
 import { useFit } from "./useFit";
 import {
@@ -76,6 +76,9 @@ import { FilletIcon, StepIcon } from "./icons";
 import { TurnPanel } from "./TurnPanel";
 import { TurningButtons, TurningFields } from "./TurningFields";
 import { GrooveNumbers } from "./GrooveFields";
+import { BarThreadNumbers } from "./BarThreadFields";
+import { useBarView } from "../model/useBarView";
+import { useTurnedOutline } from "../model/useTurnedOutline";
 import { GROOVE_MILLS } from "../model/grooves";
 import { turnedModel } from "../model/turningNew";
 import { isTurn, sideHeadings, tailHeading } from "../state/turn";
@@ -394,6 +397,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   turn: "Done by hand, with no file: the material is turned to lie another way, by quarter turns. The steps below it are cut from the side that is then up.",
   lathe: "Turns a part's outline with a flat end mill, the bar turning as it cuts.",
   grooves: "Cuts picked grooves of a part, the bar turning as the mill goes along.",
+  bar_thread: "Cuts an outside thread on a peg of a part with a V cutter, the bar turning as it goes along.",
   part_off: "Cuts a part off the bar at its end by the chuck or at its far end, the bar turning as the mill cuts.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
@@ -766,7 +770,7 @@ function OpEditor({ step }: { step: Step }) {
   const setup = stepSetup(step, project);
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
-  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp> | Partial<FinishOp> | Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep>) => update({ task: { ...step.task, ...change } as Task });
+  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp> | Partial<ThreadOp> | Partial<FinishOp> | Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep> | Partial<BarThreadStep>) => update({ task: { ...step.task, ...change } as Task });
   // Where the step is cut: the stock as the material lies there is what a facing's depth, a contour's bit and a thread's length are held to.
   const where = useStepWhere(step);
   // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
@@ -789,6 +793,8 @@ function OpEditor({ step }: { step: Step }) {
   const sized = where.sized !== false;
   const known = useStepCuts(step, tied);
   const thread = useThreadView(step, known);
+  const bar = useBarView(step);
+  const barOutline = useTurnedOutline(project, step.task.type === "bar_thread" ? project.design?.models?.find((m) => step.task.type === "bar_thread" && m.id === step.task.model) : undefined);
   if (isInlay(inlay)) return null;
   const offered = tieOffered(step, project.design);
   // The tool list's reach, where it is the core's rule for a tied step: a contour's one tool against its deepest cut. A pocket's
@@ -848,8 +854,8 @@ function OpEditor({ step }: { step: Step }) {
 
         <section>
           <h3>The cut</h3>
-          {(inlay.type === "lathe" || inlay.type === "part_off" || inlay.type === "grooves") && (
-            <TurningFields stepId={step.id} task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
+          {(inlay.type === "lathe" || inlay.type === "part_off" || inlay.type === "grooves" || inlay.type === "bar_thread") && (
+            <TurningFields bar={bar} stepId={step.id} task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
           )}
           {offered && (
             <p className="callout" title="Its shapes are a part's, and it cuts them to the numbers typed here, as steps did before they took their depths from the part.">
@@ -956,6 +962,12 @@ function OpEditor({ step }: { step: Step }) {
             <>
               <ClearingTools label="Mills, in the order used" addLabel="Add another mill" kind={[...GROOVE_MILLS]} noun="flat end mills, ball end mills or V-bits" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />
               <GrooveNumbers task={inlay} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
+            </>
+          )}
+          {inlay.type === "bar_thread" && (
+            <>
+              <ToolPicker label="V cutter" kind="v_bit" noun="V cutters" value={inlay.toolId} use="clearing" onChange={(id) => setInlay({ toolId: id })} />
+              <BarThreadNumbers task={inlay} outline={barOutline} view={bar} built={output.mine && !output.stale ? Object.values(output.mine.parts)[0]?.built : undefined} onChange={setInlay} />
             </>
           )}
           {inlay.type === "part_off" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="contour" onChange={(id) => setInlay({ toolId: id })} />}

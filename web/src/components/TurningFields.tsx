@@ -2,7 +2,9 @@
 // picture and the numbers of a lathe profile and of a parting off, and what a made file came to.
 
 import { useRef } from "react";
-import type { Built, GroovesStep, LatheStep, PartOffStep, StepType } from "../core/types";
+import type { BarThreadStep, Built, GroovesStep, LatheStep, PartOffStep, StepType } from "../core/types";
+import type { BarView } from "../model/useBarView";
+import { BarThreadFields } from "./BarThreadFields";
 import { NOT_TAKEN } from "./numberEntry";
 import { useTurnedOutline } from "../model/useTurnedOutline";
 import { addedByButton, neckSaid, neckTaken, NOTHING_AT_THE_FAR_END, RANGES, SLOT, slowestWords, typedEnd, unreachedLine } from "../model/turningPanel";
@@ -30,7 +32,7 @@ import "./turningFields.css";
 /** The mill a parting off is drawn with while none is chosen, mm. */
 const PICTURED_MILL = 3.175;
 
-/** The buttons that add a lathe profile, grooves and a parting off: of a bar on the 4th axis alone. */
+/** The buttons that add a lathe profile, grooves, a thread on the bar and a parting off: of a bar on the 4th axis alone. */
 export function TurningButtons({ about }: { about: (type: StepType | null) => void }) {
   const { project, defaults, tools, selection } = useApp();
   const dispatch = useDispatch();
@@ -52,7 +54,7 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
   };
   return (
     <>
-      {(["lathe", "grooves", "part_off"] as const).map((type) => (
+      {(["lathe", "grooves", "bar_thread", "part_off"] as const).map((type) => (
         <button key={type} className="choice" disabled={none} title={none ? "Bring a STEP or STL part in first: this step turns a part." : undefined} onClick={() => void add(type)} onPointerEnter={() => about(type)} onPointerLeave={() => about(null)} onFocus={() => about(type)} onBlur={() => about(null)}>
           <StepIcon type={type} />
           <strong>{STEP_LABELS[type]}</strong>
@@ -63,7 +65,7 @@ export function TurningButtons({ about }: { about: (type: StepType | null) => vo
 }
 
 /** `built` is the step's made file while it matches the project, else undefined. */
-export function TurningFields({ stepId, task, built, onChange }: { stepId: string; task: LatheStep | PartOffStep | GroovesStep; built: Built | undefined; onChange: (change: Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep>) => void }) {
+export function TurningFields({ stepId, task, built, bar, onChange }: { stepId: string; task: LatheStep | PartOffStep | GroovesStep | BarThreadStep; built: Built | undefined; bar: BarView; onChange: (change: Partial<LatheStep> | Partial<PartOffStep> | Partial<GroovesStep> | Partial<BarThreadStep>) => void }) {
   const { project, tools } = useApp();
   const dispatch = useDispatch();
   const models = project.design?.models ?? [];
@@ -83,7 +85,7 @@ export function TurningFields({ stepId, task, built, onChange }: { stepId: strin
       {(models.length > 1 || !model) && <label className="field">
         <span className="field-label">Part</span>
         {/* The stretch is the part's own: another part is turned from end to end. */}
-        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined, ...(task.faces ? { faces: { ...task.faces, picked: [] } } : {}) } : task.type === "grooves" ? { model: Number(e.target.value), picked: [] } : { model: Number(e.target.value) })}>
+        <select value={model ? task.model : ""} onChange={(e) => onChange(task.type === "lathe" ? { model: Number(e.target.value), from: undefined, to: undefined, ...(task.faces ? { faces: { ...task.faces, picked: [] } } : {}) } : task.type === "grooves" ? { model: Number(e.target.value), picked: [] } : task.type === "bar_thread" ? { model: Number(e.target.value), drawn: undefined, from: undefined, to: undefined } : { model: Number(e.target.value) })}>
           {!model && <option value="">No longer in the drawing</option>}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
@@ -93,7 +95,7 @@ export function TurningFields({ stepId, task, built, onChange }: { stepId: strin
         </select>
       </label>}
       {outline?.error && <p className="hint warn">{outline.error}</p>}
-      {task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} holds={holds} onEnd={chooseEnd} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
+      {task.type === "bar_thread" ? <BarThreadFields task={task} outline={drawn} view={bar} onChange={onChange} /> : task.type === "grooves" ? <GrooveFields task={task} onChange={onChange} /> : task.type === "lathe" ? <ProfileFields task={task} noFaces={noFacesWhy(model)} outline={drawn} built={built} onChange={onChange} /> : <PartingFields task={task} outline={drawn} held={held} heldWords={held ? farEndChoice(farEnd).held : "Free"} holds={holds} onEnd={chooseEnd} mill={resolveTool(task.toolId, tools, project)?.diameter} onChange={onChange} />}
     </>
   );
 }

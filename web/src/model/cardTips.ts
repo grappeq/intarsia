@@ -13,6 +13,7 @@ export type PictureName =
   | "hole-other"
   | "hole-bottom"
   | "grooves"
+  | "barThread"
   | "slopes"
   | "slope-faces"
   | "curves"
@@ -153,6 +154,7 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
   const figures = row.figures ?? {};
   const said = row.title;
   if (row.help === "grooves") return groovesTip(figures);
+  if (row.help === "bar-thread") return threadTip(figures);
   if (!said) return null;
   const sentences = said.split("\n");
   const { axis } = context;
@@ -386,6 +388,16 @@ export function cardTip(row: CardRowData, context: TipContext): CardTip | null {
     case "other":
       return kept(row.text, []);
   }
+}
+
+function threadTip(figures: Figures): CardTip {
+  return {
+    title: "Nothing cuts this thread yet",
+    sentences: ["Your part has a thread drawn that no step in your list cuts."],
+    todo: "open a Thread on the bar step, or add one under “4th axis”, and choose it in the list.",
+    small: figures.from !== undefined && figures.to !== undefined ? [`From ${figures.from} to ${figures.to} mm, measured along the bar from your part's end by the chuck.`] : [],
+    picture: { name: "barThread", figures },
+  };
 }
 
 function groovesTip(figures: Figures): CardTip {

@@ -176,6 +176,18 @@ export const grooveLists = createGrooveLists(async (project, model) => {
   return withGiven((withPart) => core.call("modelGrooves", partName(model), bodyRange(part, model.body), { ...project, steps: [] }, model.id, sent(part, withPart)));
 });
 
+/** The pegs of the parts on the 4th axis, kept and asked for as the grooves are. */
+export const pegLists = createGrooveLists(async (project, model) => {
+  const part = await partOf(model);
+  return withGiven((withPart) => core.call("modelPegs", partName(model), bodyRange(part, model.body), { ...project, steps: [] }, model.id, sent(part, withPart)));
+});
+
+/** What a thread on the bar's step comes to, of the part `model`. */
+export const barThreadFacts = async (project: Project, model: PlacedModel, stepId: string) => {
+  const part = await partOf(model);
+  return withGiven((withPart) => core.call("barThreadFacts", partName(model), bodyRange(part, model.body), project, stepId, sent(part, withPart)));
+};
+
 /** The shapes of a part's other faces, the underside's and the edges', through the core, for the keeper of them (`createUndersideKeeper`). */
 export const undersideKeeper = createUndersideKeeper(
   async (model, project, face) => (await faceNoted(await partOf(model), model, project, face)).shapes,
@@ -245,6 +257,7 @@ export function lookAgain(fingerprint: string): void {
   featureNotes.lookAgain(fingerprint);
   unreachedNotes.lookAgain();
   grooveLists.lookAgain();
+  pegLists.lookAgain();
   undersideKeeper.again();
   angleKeeper.again();
 }

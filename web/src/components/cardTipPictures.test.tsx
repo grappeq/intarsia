@@ -16,6 +16,7 @@ const NAMES: Record<PictureName, true> = {
   "hole-other": true,
   "hole-bottom": true,
   grooves: true,
+  barThread: true,
   slopes: true,
   "slope-faces": true,
   curves: true,
