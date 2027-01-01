@@ -6,6 +6,7 @@ mod bar_angles;
 mod cuts;
 pub(super) mod judged;
 mod listed;
+mod past_the_end;
 mod said;
 #[allow(dead_code)]
 #[path = "../../../grooves/tests/shapes.rs"]

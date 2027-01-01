@@ -98,6 +98,19 @@ pub(in super::super) fn depths(into: &Into, run: &[Place], tops: &[[f64; 2]], no
     (0..run.len()).rev().map(at).collect()
 }
 
+/// At which places of a run [`cut`] brings the mill down to where it is to go: those with something to
+/// cut, and what it goes over between and beside them.
+pub(super) fn gone_over(into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> Vec<bool> {
+    let mut over = vec![false; run.len()];
+    if let Some(down) = Down::of(into, run, tops, nothing) {
+        for [from, end] in stretches(&down.run, into.width, |i| down.tops[i] > down.run[i].low + NONE) {
+            over[from..=end].fill(true);
+        }
+    }
+    over.reverse();
+    over
+}
+
 /// The passes over a run of a way, at whose places material stands as high as `tops`, as it is
 /// known and at the most. Whether there was anything to cut, more than `nothing`.
 pub(in super::super) fn cut(path: &mut TurnedPath, into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> bool {

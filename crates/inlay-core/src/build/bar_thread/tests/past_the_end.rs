@@ -3,11 +3,11 @@
 //! stretch in the middle. The V's own edges may cut there. Its shank and its side over them may not,
 //! and that refuses the step.
 
+use super::super::grooves::judged::is_sound;
 use super::super::turning_tasks::lathe;
 use super::drawn_cut::{drawn, task};
 use super::*;
 use crate::drawn_threads::tests::Screw;
-use crate::timeline::{timeline_given, Cache};
 
 const PEG: f64 = 2.97;
 const LONG: f64 = 6.0;
@@ -32,14 +32,6 @@ fn why(scene: &Scene) -> String {
 
 fn is_cut(scene: &Scene) {
     assert_eq!(file_of(scene).map(|_| ()), Ok(()));
-}
-
-/// The list runs its files over the bar as it is and finds nothing: neither a shank nor a side in material.
-fn is_sound(scene: &Scene) {
-    let t = timeline_given(&scene.p, &mut Cache::default(), None, &scene.parts).unwrap();
-    for went in &t.steps {
-        assert!(went.errors.is_empty() && went.problems.is_empty(), "{}: {:?} {:?}", went.step_id, went.errors, went.problems);
-    }
 }
 
 const MEND: &str = "would run into it. Turn the bar down further there by a lathe profile with a wider mill above this step, or take a cutter with more room over its tip.";

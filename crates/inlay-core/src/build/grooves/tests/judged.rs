@@ -11,6 +11,7 @@ use crate::around::{Around, RoundMove};
 use crate::axis::module_of;
 use crate::model::Triangle;
 use crate::sim::ToolProfile;
+use crate::timeline::{timeline_given, Cache};
 use crate::views::Shape;
 
 type Mills = HashMap<u32, ToolProfile>;
@@ -214,4 +215,12 @@ pub(in super::super) fn judged(scene: &Scene, file: &Built, part: &[Triangle], b
     };
     let (cuts, mills) = read(file);
     Judged { into: into(&cuts, &mills, part), takes: takes(&cuts, &mills, scene, before.map(read)) }
+}
+
+/// The list runs its files over the bar as it is and finds nothing: neither a shank nor a side in material.
+pub(in super::super) fn is_sound(scene: &Scene) {
+    let t = timeline_given(&scene.p, &mut Cache::default(), None, &scene.parts).unwrap();
+    for went in &t.steps {
+        assert!(went.errors.is_empty() && went.problems.is_empty(), "{}: {:?} {:?}", went.step_id, went.errors, went.problems);
+    }
 }

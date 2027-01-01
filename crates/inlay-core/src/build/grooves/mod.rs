@@ -5,10 +5,12 @@
 //!   whose middle lies by the points the step has.
 //! - **Each mill** goes along every groove, to its full depth, before the next: its ways and how
 //!   low they go are [`way`]'s, its passes [`passes`]', from what stands of the bar ([`bar`]).
+//! - **What of a mill does not cut** may go into nothing that stands of the bar ([`bare`]).
 //! - **What stays from wall to wall** is said ([`left`]), and where a groove's end is not come to.
 //! - **The page's list** of the grooves there are is [`listed`]'s.
 
 pub(super) mod bar;
+pub(super) mod bare;
 mod left;
 pub mod listed;
 pub(super) mod passes;
@@ -33,8 +35,8 @@ use crate::surface::gaps;
 use crate::toolpath::{ProgramTool, P3};
 use crate::tools::{CuttingSettings, Tool, ToolKind};
 use bar::Bar;
-use passes::Into;
-use way::Course;
+use passes::{Into, Place};
+use way::{Course, Way};
 
 const NO_GROOVE: &str = "No groove is picked: pick the grooves this step is to cut.";
 /// A groove whose cut goes at less than this share of its feed is said, for the axis turns no faster.
@@ -208,6 +210,7 @@ impl Job<'_> {
         // Where the bar stood before any of it was cut.
         let hair = ToolProfile::flat(0.01);
         let stood: Vec<Vec<f64>> = courses.iter().map(|course| course.middle.iter().map(|at| bar.under(&hair, &course.place(*at))[0]).collect()).collect();
+        let along = bare::Along { grooves: self.span(), part: self.part };
         for ((tool, row), cutter) in mills.iter().zip(&cutters) {
             let within = self.within(tool)?;
             let goes = way::narrower(cutter);
@@ -216,12 +219,23 @@ impl Job<'_> {
             let number = project.machine.first_tool + used.len() as u32;
             let (mut fits, mut started, mut apart) = (false, false, false);
             let mut ends: [Option<f64>; 2] = [None; 2];
-            for ((course, done), reached) in courses.iter().zip(&mut done).zip(&mut reached) {
+            // Every way of the mill, with how far beside the middle it goes.
+            let mut all: Vec<Vec<(Vec<f64>, Way)>> = Vec::new();
+            for course in &courses {
                 let (ways, fewer) = course.beside(&goes, row.stepover, task.ridge);
                 apart |= fewer;
-                for beside in &ways {
-                    reached.iter_mut().zip(beside).for_each(|(reached, by)| *reached = [reached[0].min(*by), reached[1].max(*by)]);
-                    let way = course.way(beside, ways.len() == 1, &goes, within);
+                let one = ways.len() == 1;
+                all.push(ways.into_iter().map(|beside| {
+                    let way = course.way(&beside, one, &goes, within);
+                    (beside, way)
+                }).collect());
+            }
+            let runs: Vec<&[Place]> = all.iter().flatten().flat_map(|(_, way)| &way.runs).map(|run| run.as_slice()).collect();
+            let keeps_out = bare::Goes { tool, cutter, into: &into, nothing, later: !used.is_empty() };
+            warnings.extend(keeps_out.checked(&bar, &runs, &along).map_err(|why| vec![why])?);
+            for ((ways, done), reached) in all.into_iter().zip(&mut done).zip(&mut reached) {
+                for (beside, way) in ways {
+                    reached.iter_mut().zip(&beside).for_each(|(reached, by)| *reached = [reached[0].min(*by), reached[1].max(*by)]);
                     ends = [0, 1].map(|k| ends[k].into_iter().chain(way.short[k]).reduce(f64::max));
                     for run in way.runs {
                         fits = true;
@@ -267,9 +281,14 @@ impl Job<'_> {
         Ok(Made { tools: used, moves, slowest, before: Vec::new(), warnings, notes, left_standing: Vec::new(), parted: None, means: Means::default(), as_laid: true, bar_turns: Vec::new() })
     }
 
+    /// From where to where along the bar the grooves go.
+    fn span(&self) -> [f64; 2] {
+        self.grooves.iter().map(|groove| [groove.middle[0][0], groove.middle[groove.middle.len() - 1][0]]).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], [from, to]| [low.min(from), high.max(to)])
+    }
+
     /// Where along the bar the middle of a mill may be.
     fn within(&self, mill: &Tool) -> Result<[f64; 2], Vec<String>> {
-        let span = self.grooves.iter().map(|groove| [groove.middle[0][0], groove.middle[groove.middle.len() - 1][0]]).fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], [from, to]| [low.min(from), high.max(to)]);
+        let span = self.span();
         let radius = mill.diameter / 2.0;
         let there: Vec<String> = others_within(self.project, self.placed, [span[0] - radius, span[1] + radius]).into_iter().map(|other| {
             let [other, own] = told_apart(other, self.placed);
