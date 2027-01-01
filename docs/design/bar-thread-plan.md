@@ -14,7 +14,7 @@ Plan of 2026-12-31 · 8 of 13 done
 - [x] W253 Grooves is refused where a mill's shank, or its side over its cutting edges, would go into what stands of the bar, and warns where a shank of no typed length may · 2027-01-01 · 83acd6f7
 - [ ] W254 A plain rod as thick as its peg, with no profile above, has no stem: a thread over its far end that leaves it under 4 mm warns no step past it, and whether it should · waits for the owner
 - [ ] W255 A square bar's height is asked only at the places of a way: a corner that comes up between two may be cut deeper at once than the row says, in Grooves too · to build
-- [ ] W? Where Grooves is refused for the bar, the words do not say that the profile above needs a narrower mill to come into a waist, or a lower ridge on a slope, where that alone would do · to build
+- [ ] W256 Where Grooves is refused for the bar, the words do not say that the profile above needs a narrower mill to come into a waist, or a lower ridge on a slope, where that alone would do · to build
 
 An outside thread on a bar on the 4th axis: a V cutter over the axis goes along X while the bar turns,
 one lead to a turn. It stands on [the grooves' plan](grooves-plan.md) and
