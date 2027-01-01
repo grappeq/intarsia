@@ -124,9 +124,9 @@ Taken from `screws.rs` on the old branch (see below), with its tests against pub
 |---|---|
 | The peg is not round and of one thickness | By its numbers, over 0.02 mm along the stretch, or round over less than half the turn |
 | The peg is no thicker than the thread's root | Always |
-| The peg is so thick that no crest stays between two turns | The groove is a pitch wide at the peg's skin: M6 × 1 exact from 6.22 mm, as a bought screw from 6.14 |
+| The peg is so thick that no crest stays between two turns | The groove is a pitch wide at the peg's skin: M6 × 1 exact from 6.22 mm, as a bought screw from 6.14. Where "Thinner by" alone takes the crest, it says how little that is to be |
 | The bar still stands thicker than the peg | By over 0.05 mm, the bar as Grooves counts it: as it was put in, and the lathe profiles above that count as cut |
-| The shank, or the V's side over its cutting edges, would go into the bar beside the thread | Past an end that is free in the drawing, or beside a stretch in the middle. The bar as the profiles left it. Its own edges may cut there |
+| The shank, or the V's side over its cutting edges, would go into the bar beside the thread | Past an end that is free in the drawing, or beside a stretch in the middle. The bar as the profiles left it, a square one by its corners. Its own edges may cut there. A wider shank of which no length is typed is taken to begin where the V reaches its full width, and then the refusal says that it is not known and what to type |
 | The cutting edges are shorter than the thread is deep | Always |
 | What holds the bar, or another part, is in the way | As in Grooves, but refused: a thread cut short is no thread |
 | The picked thread is not where it was | The part's file has changed. It says to pick it again |

@@ -119,7 +119,7 @@ fn a_sharp_v_with_short_edges() {
 fn a_v_whose_edges_are_not_said() {
     let v = || Tool { flute_length: None, shoulder_length: None, ..v("bare", 6.0, 0.05, 60.0) };
     is_cut(&turned_in(12.0, v()));
-    assert!(why(&turned_in(20.0, v())).contains(", and the side of \"bare\", which cuts no higher than 5.153 mm over its tip, would run into it. "));
+    assert!(why(&turned_in(20.0, v())).contains(", and the side of \"bare\" may run into it. The flute length of \"bare\" is not typed, and it is taken to cut no higher than its slanted side, 5.153 mm over its tip. Type that length, or turn the bar down further there by a lathe profile with a wider mill above this step."));
 }
 
 /// In a bar of 16, whose skin is 1 mm over the V's slanted side where that stands, 22 mm of edges that go so
@@ -191,7 +191,7 @@ fn a_square_bar() {
     let mut scene = Scene::bar_of(BarShape::Rectangular, Far::Tailstock, [100.0, 12.0]).with(&turned(&[[0.0, PEG], [LONG, PEG]], 120), LOW, [0.0; 2]);
     scene.p.tools.push(on_a_shank());
     let scene = scene.steps(vec![lathe("turned", |_| ()), thread(0.0, LONG, |task| task.tool_id = Some("on six".into()))]);
-    assert!(why(&scene).contains("The bar still stands 16.98 mm thick 3.16 mm past the thread's low end, and the shank of \"on six\""), "{}", why(&scene));
+    assert!(why(&scene).contains("The bar still stands 16.97 mm thick 3.16 mm past the thread's low end, and the shank of \"on six\""), "{}", why(&scene));
 }
 
 /// The same of a thread that is drawn on the part.

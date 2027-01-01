@@ -16,8 +16,7 @@ use super::super::turning_tasks::{part_of, OnTheAxis};
 use super::across::Across;
 use super::along::Along;
 use super::numbers::Numbers;
-use super::{said, Asked, BarThread};
-use crate::lathe::faces::Cutter;
+use super::{bare, said, Asked, BarThread};
 use crate::lathe::Outline;
 use crate::parts::Parts;
 use crate::project::{Project, Task};
@@ -42,7 +41,7 @@ impl GrooveAsked {
     /// Of a step on its part, at hand as `part`. None of one that is refused.
     pub(super) fn of(project: &Project, task: &BarThread, part: &OnTheAxis, parts: &Parts) -> Option<GrooveAsked> {
         let placed = part_of(project, task.model)?;
-        let cutter = Cutter::of(said::checked(project, task).ok()?);
+        let cutter = bare::cutter_of(said::checked(project, task).ok()?);
         let Asked { numbers, stretch, skin } = Asked::of(project, task, placed, part, parts).ok()?;
         let across = Across { numbers: &numbers, skin, mill: &cutter.profile };
         // Of a tip wider than the root, as low as it may come between the flanks.

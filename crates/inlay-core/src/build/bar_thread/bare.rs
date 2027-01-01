@@ -9,16 +9,22 @@
 //!   ([`Bar::under`]). What does not cut may not go in: that refuses the step.
 //! - **What is known to cut** is as long as the tool's cutting edges are said to be, or where that is
 //!   not said its slanted side.
+//! - **A shank wider than the V** begins where the tool's lengths say. With none of them typed it is taken
+//!   to begin as low as it can, where the V reaches its full width, as the jaws' check takes it
+//!   ([`crate::axis`]): for the thread alone ([`cutter_of`]). What is refused for that says so.
+//! - **A square bar's corners** are asked where they come up, between the places of a way too: on a fine
+//!   thread it turns by 50° and more from one to the next ([`Bar::corners_up`]).
 //! - **The bar counts as the lathe profiles left it**, whatever the passes before took of it.
 
 use super::super::grooves::bar::Bar;
 use super::super::grooves::passes::Place;
 use super::super::lathe::hundredth;
 use super::super::num;
-use super::super::turning_tasks::{up, SAME_PLACE};
+use super::super::turning_tasks::SAME_PLACE;
+use super::said::thickness;
 use super::THICKER;
 use crate::lathe::faces::Cutter;
-use crate::sim::ToolProfile;
+use crate::sim::{Shank, ToolProfile};
 use crate::tools::Tool;
 
 /// How far apart the places are at which the bar is asked under what does not cut, besides its corners, mm.
@@ -31,11 +37,37 @@ pub(super) fn edges_of(tool: &Tool, cutter: &Cutter) -> f64 {
     tool.flute_length.unwrap_or_else(|| cutter.profile.height(cutter.profile.radius).unwrap_or(0.0))
 }
 
-/// What of a cutter does not cut: its underside, how far over the tip that is, and its name in words.
+/// Whether a tool has a shank wider than it cuts and no length that says where that begins.
+fn begins_unknown(tool: &Tool) -> bool {
+    tool.shank_diameter > tool.diameter + 1e-9 && tool.shoulder_length.or(tool.flute_length).is_none()
+}
+
+/// The V as all of this step has it, its shank with it wherever that is taken to begin.
+pub(super) fn cutter_of(tool: &Tool) -> Cutter {
+    let cutter = Cutter::of(tool);
+    let shank = cutter.shank.or_else(|| begins_unknown(tool).then(|| Shank { from: edges_of(tool, &cutter), diameter: tool.shank_diameter }));
+    Cutter { shank, ..cutter }
+}
+
+/// Where the shank is taken to begin, and what settles it, with no full stop. None where that is known.
+pub(super) fn shank_taken(tool: &Tool, cutter: &Cutter) -> Option<String> {
+    let shank = cutter.shank.filter(|_| begins_unknown(tool))?;
+    Some(format!("Where the shank of \"{}\" begins is not known: it is {} mm wide, and taken to begin {} mm over the tip, where the V reaches its full width. Type the cutter's flute length or its shoulder length", tool.name, num(shank.diameter), num(shank.from)))
+}
+
+/// The same of how high the V cuts.
+pub(super) fn edges_taken(tool: &Tool, cutter: &Cutter) -> Option<String> {
+    tool.flute_length.is_none().then(|| format!("The flute length of \"{}\" is not typed, and it is taken to cut no higher than its slanted side, {} mm over its tip. Type that length", tool.name, num(edges_of(tool, cutter))))
+}
+
+/// What of a cutter does not cut: its underside and how far over the tip that is, its name, and in words
+/// where it is known to be or what it is taken for.
 struct Bare {
     body: ToolProfile,
     from: f64,
-    what: String,
+    name: String,
+    known: String,
+    taken: Option<String>,
 }
 
 /// The shank before the side: where both would go in, it is the one that is told of.
@@ -44,12 +76,16 @@ fn bare(tool: &Tool, cutter: &Cutter) -> Vec<Bare> {
     let side = Bare {
         body: ToolProfile { tip_radius: cutter.profile.radius_at(edges), ..cutter.profile.clone() },
         from: edges,
-        what: format!("the side of \"{}\", which cuts no higher than {} mm over its tip,", tool.name, num(edges)),
+        name: format!("the side of \"{}\"", tool.name),
+        known: format!("which cuts no higher than {} mm over its tip", num(edges)),
+        taken: edges_taken(tool, cutter),
     };
     let shank = cutter.shank.map(|shank| Bare {
         body: ToolProfile::flat(shank.diameter),
         from: shank.from,
-        what: format!("the shank of \"{}\", {} mm wide from {} mm over its tip on,", tool.name, num(shank.diameter), num(shank.from)),
+        name: format!("the shank of \"{}\"", tool.name),
+        known: format!("{} mm wide from {} mm over its tip on", num(shank.diameter), num(shank.from)),
+        taken: shank_taken(tool, cutter),
     });
     shank.into_iter().chain([side]).collect()
 }
@@ -61,7 +97,8 @@ impl Bare {
         let r = self.body.radius;
         let past = |x: f64| (from - x).max(x - to).max(0.0);
         let mut nearest: Option<(f64, f64, f64)> = None;
-        for place in ways.iter().flatten() {
+        let corners = ways.iter().flat_map(|way| way.windows(2)).flat_map(|w| bar.corners_up(&w[0], &w[1]));
+        for place in &ways.iter().flatten().copied().chain(corners).collect::<Vec<Place>>() {
             let (over, sides) = (place.low + self.from + NONE, [place.x - r, place.x + r]);
             if bar.stands(place, sides, r) <= over {
                 continue;
@@ -83,9 +120,13 @@ impl Bare {
 /// What refuses the step where the shank or the side of its V would go into the bar on its `ways`. The
 /// thread goes over a `stretch` of the bar and the part from one of its `ends` to the other.
 pub(super) fn refused(tool: &Tool, cutter: &Cutter, bar: &Bar, ways: &[Vec<Place>], stretch: [f64; 2], ends: [f64; 2]) -> Option<String> {
-    let (what, (past, x, out)) = bare(tool, cutter).into_iter().find_map(|bare| Some((bare.goes_in(bar, ways, stretch)?, bare.what))).map(|(at, what)| (what, at))?;
+    let (Bare { name, known, taken, .. }, (past, x, out)) = bare(tool, cutter).into_iter().find_map(|bare| bare.goes_in(bar, ways, stretch).map(|at| (bare, at)))?;
     let end = if x < stretch[0] { "low" } else { "far" };
     // Past the part a profile goes as far as its mills are wide.
     let wider = if x < ends[0] + SAME_PLACE || x > ends[1] - SAME_PLACE { " with a wider mill" } else { "" };
-    Some(format!("The bar still stands {} mm thick {} mm past the thread's {end} end, and {what} would run into it. Turn the bar down further there by a lathe profile{wider} above this step, or take a cutter with more room over its tip.", up(2.0 * out), hundredth(past)))
+    let stands = format!("The bar still stands {} mm thick {} mm past the thread's {end} end, and {name}", thickness(2.0 * out), hundredth(past));
+    Some(match taken {
+        Some(taken) => format!("{stands} may run into it. {taken}, or turn the bar down further there by a lathe profile{wider} above this step."),
+        None => format!("{stands}, {known}, would run into it. Turn the bar down further there by a lathe profile{wider} above this step, or take a cutter with more room over its tip."),
+    })
 }

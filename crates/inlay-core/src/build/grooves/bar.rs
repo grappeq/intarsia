@@ -69,6 +69,15 @@ impl Bar {
         self.turned.iter().flat_map(|left| left.points()).map(|p| p[0]).filter(move |x| (from..=to).contains(x))
     }
 
+    /// The places between two of a way at which a corner of a square bar is up: there alone it stands higher
+    /// than at both of them. The tip as low as at the lower one.
+    pub(in super::super) fn corners_up(&self, a: &Place, b: &Place) -> Vec<Place> {
+        let [low, high] = [a.angle.min(b.angle), a.angle.max(b.angle)];
+        let up = |corner: f64| (((low - corner) / 360.0).ceil() as i64..).map(move |turn| corner + 360.0 * turn as f64).take_while(|angle| *angle < high);
+        let at = |angle: f64| Place { x: a.x + (b.x - a.x) * (angle - a.angle) / (b.angle - a.angle), angle, low: a.low.min(b.low) };
+        self.shape.corners().into_iter().flat_map(up).filter(|angle| *angle > low).map(at).collect()
+    }
+
     /// Takes what a mill cuts from place to place.
     pub(in super::super) fn cut(&mut self, profile: &ToolProfile, run: &[Place]) {
         let Some(bar) = &mut self.cut else { return };

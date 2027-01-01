@@ -18,6 +18,25 @@ pub(super) fn down(value: f64) -> String {
     num((value * 100.0 + 1e-6).floor() / 100.0)
 }
 
+/// What a thickness of a part or of the bar comes out off by counts for nothing under this, mm: a part's
+/// places are held no finer than a few millionths, and 6 mm may come out a hair over or under.
+const HAIR: f64 = 0.001;
+
+/// How thick something stands, to a hundredth: up, and never under what it is by more than a [`HAIR`].
+pub(super) fn thickness(value: f64) -> String {
+    up(value - HAIR)
+}
+
+/// The same, down, and never over it by more.
+pub(super) fn thickness_down(value: f64) -> String {
+    down(value + HAIR)
+}
+
+/// The greatest hundredth that is under a value, and 0 where that would be less.
+fn under(value: f64) -> f64 {
+    (((value * 100.0 - 1e-6).ceil() - 1.0) / 100.0).max(0.0)
+}
+
 /// "an M6 thread".
 pub(super) fn named(screw: &Screw, what: &str) -> String {
     let name = screw.thread.short_name();
@@ -88,9 +107,22 @@ pub(super) fn peg_refused(numbers: &Numbers, peg: f64) -> Option<String> {
     let Some(screw) = &numbers.screw else { return drawn_refused(numbers, peg) };
     let thread = named(screw, "thread");
     if peg <= screw.root() {
-        return Some(format!("The peg is {} mm thick, and the root of {thread} is {}: there is nothing to cut.", down(peg), up(screw.root())));
+        return Some(format!("The peg is {} mm thick, and the root of {thread} is {}: there is nothing to cut.", thickness_down(peg), up(screw.root())));
     }
-    (peg >= screw.no_crest_from()).then(|| format!("The peg is {} mm thick: {thread} leaves no crest between two turns from {} mm on. It takes a peg of {} mm at the most.", up(peg), down(screw.no_crest_from()), down(screw.largest())))
+    let none_from = screw.no_crest_from();
+    if peg < none_from {
+        return None;
+    }
+    let (is, thinner) = (thickness(peg), screw.thinner);
+    // How much thinner it may be cut on this peg: less than brings the two together.
+    let may = none_from + thinner - peg;
+    if thinner > 0.0 && may > 0.0 {
+        return Some(format!("The peg is {is} mm thick, and {thread} cut {} mm thinner leaves no crest between two turns on it. \"Thinner by\" may be {} mm at the most for this peg.", num(thinner), num(under(may))));
+    }
+    let cut = if thinner > 0.0 { format!(" cut {} mm thinner", num(thinner)) } else { String::new() };
+    // No thicker than a bought screw is, nor than leaves a crest: under the place that is said.
+    let most = screw.largest().min(under(none_from - HAIR));
+    Some(format!("The peg is {is} mm thick: {thread}{cut} leaves no crest between two turns from {} mm on. It takes a peg of {} mm at the most.", thickness(none_from), down(most)))
 }
 
 /// What refuses a drawn thread so thick across at its crest for how much thinner it is to be cut.
@@ -100,11 +132,11 @@ fn drawn_refused(numbers: &Numbers, crest: f64) -> Option<String> {
         return Some(format!("Cut that thin, the drawn thread leaves nothing of the part: its root would be {} mm thick.", down(root)));
     }
     if crest <= root {
-        return Some(format!("The drawn thread is {} mm thick, and its root would be {}: there is nothing to cut.", down(crest), up(root)));
+        return Some(format!("The drawn thread is {} mm thick, and its root would be {}: there is nothing to cut.", thickness_down(crest), thickness(root)));
     }
     // One drawn with a sharp crest has none to lose, and is cut as it is drawn.
     let most = numbers.across_where(numbers.pitch) + thinner - crest;
-    (thinner > 0.0 && thinner >= most).then(|| format!("Cut that thin, the drawn thread leaves no crest between two turns. It may be cut {} mm thinner at the most.", down(most.max(0.0))))
+    (thinner > 0.0 && thinner >= most).then(|| format!("Cut that thin, the drawn thread leaves no crest between two turns. It may be cut {} mm thinner at the most.", num(under(most))))
 }
 
 /// What refuses a tip that is too wide for the groove as shallow as it is in a peg so thick across.
@@ -112,22 +144,22 @@ pub(super) fn tip_refused(numbers: &Numbers, tool: &Tool, peg: f64) -> String {
     let Some(screw) = &numbers.screw else {
         return format!("The groove of the drawn thread is {} mm wide at its crest: the tip of \"{}\", {} mm wide, does not go into it. Take a V with a narrower tip.", up(numbers.wide_at(peg)), tool.name, num(tip_of(tool)));
     };
-    format!("The peg is {} mm thick, and the groove of {} is {} mm wide at its skin: the tip of \"{}\", {} mm wide, does not go into it. Take a V with a narrower tip.", down(peg), named(screw, "thread"), up(screw.wide_at(peg)), tool.name, num(tip_of(tool)))
+    format!("The peg is {} mm thick, and the groove of {} is {} mm wide at its skin: the tip of \"{}\", {} mm wide, does not go into it. Take a V with a narrower tip.", thickness_down(peg), named(screw, "thread"), up(screw.wide_at(peg)), tool.name, num(tip_of(tool)))
 }
 
 /// What is said of a peg so thick across that is cut, whatever the fit.
 pub(super) fn of_the_peg(screw: &Screw, peg: f64) -> Option<String> {
     let a_screw = named(screw, "screw");
     if screw.over(peg).is_some() {
-        return Some(format!("The peg is {} mm thick, and {a_screw} is {} at the most: a nut may not go on. Draw it thinner.", up(peg), down(screw.largest())));
+        return Some(format!("The peg is {} mm thick, and {a_screw} is {} at the most: a nut may not go on. Draw it thinner.", thickness(peg), down(screw.largest())));
     }
     let Thin { held, least_held } = screw.under(peg)?;
     let least = up(screw.least());
     if held <= 0.0 {
-        return Some(format!("The peg is {} mm thick, and {a_screw} is {least} at the least: a nut may hold nothing on it. Draw it thicker.", down(peg)));
+        return Some(format!("The peg is {} mm thick, and {a_screw} is {least} at the least: a nut may hold nothing on it. Draw it thicker.", thickness_down(peg)));
     }
     let share = |held: f64| num((held * 100.0).floor());
-    Some(format!("The peg is {} mm thick, and {a_screw} is {least} at the least: a nut may hold on {} % of the thread's height, and holds on {} % of that screw's. Draw it thicker.", down(peg), share(held), share(least_held)))
+    Some(format!("The peg is {} mm thick, and {a_screw} is {least} at the least: a nut may hold on {} % of the thread's height, and holds on {} % of that screw's. Draw it thicker.", thickness_down(peg), share(held), share(least_held)))
 }
 
 /// What is said of a root that stays higher than the thread's own: so far from the axis.
@@ -135,4 +167,26 @@ pub(super) fn of_the_root(numbers: &Numbers, tool: &Tool, root: f64) -> Option<S
     let by = root - numbers.root / 2.0;
     // Under a hundredth it is what a cut along a steep thread is wider than the V.
     (by >= 0.01).then(|| format!("The root stays {} mm high: the tip of \"{}\" is {} mm wide, and the root of {} is {}.", up(by), tool.name, num(tip_of(tool)), the_thread(numbers), down(numbers.wide_at_root)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{thickness, thickness_down};
+
+    #[test]
+    fn a_hair_counts_for_nothing() {
+        for (value, up, down) in [(6.0, "6", "6"), (6.0000004, "6", "6"), (5.9999996, "6", "6"), (6.0009, "6", "6"), (6.0012, "6.01", "6"), (5.9988, "6", "5.99"), (10.00001, "10", "10")] {
+            assert_eq!((thickness(value).as_str(), thickness_down(value).as_str()), (up, down), "{value}");
+        }
+    }
+
+    /// Never under what it is by more than that hair.
+    #[test]
+    fn what_still_stands_is_not_said_thinner() {
+        for k in 0..5000 {
+            let value = 5.9 + f64::from(k) * 0.000_037;
+            let said: f64 = thickness(value).parse().unwrap();
+            assert!(said > value - 0.001_001 && said < value + 0.0091, "{value} {said}");
+        }
+    }
 }

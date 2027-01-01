@@ -44,7 +44,7 @@ fn no_stretch_or_a_wrong_one() {
 /// The root is 4.691 thick, and as a bought screw the groove is a pitch wide 0.722 further out.
 #[test]
 fn a_peg_that_is_no_peg_for_the_thread() {
-    assert_eq!(refused(10.0, |_| ()), "The peg is 10 mm thick: an M6 thread leaves no crest between two turns from 6.13 mm on. It takes a peg of 5.97 mm at the most.");
+    assert_eq!(refused(10.0, |_| ()), "The peg is 10 mm thick: an M6 thread leaves no crest between two turns from 6.14 mm on. It takes a peg of 5.97 mm at the most.");
     assert!(refused(6.2, |_| ()).starts_with("The peg is 6.2 mm thick: an M6 thread leaves no crest "));
     assert_eq!(refused(4.6, |_| ()), "The peg is 4.6 mm thick, and the root of an M6 thread is 4.7: there is nothing to cut.");
     // Over the root, but not over what a blunt tip leaves of it.

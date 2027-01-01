@@ -2379,6 +2379,8 @@ that still stands thicker than the peg is refused.
 - A shank, or a V's side above its cutting edges, that would run into the peg or into a bar that stands
   thicker beside the thread. The V goes a little past an open end. Turn the bar down further there with a
   wider mill, or take a V with longer edges and a narrower shank.
+  Of a V narrower than its shank, type the **flute length** or the **shoulder length**: with neither, the
+  shank is taken to begin where the V is at its widest, and may refuse a thread or cut it short.
 - Something holding the bar, or another part, in the way: a thread is not cut short.
 - A picked thread that is no longer where it was, or a drawn groove that is no thread (cut it with
   **Grooves**).

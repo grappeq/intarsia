@@ -13,8 +13,8 @@ use super::super::turning_file::Turned;
 use super::super::turning_tasks::{part_of, OnTheAxis, NEEDS_THE_AXIS, NO_PART};
 use super::along::Turns;
 use super::numbers::Numbers;
-use super::{said, Asked, BarThread, Job, Laid};
-use crate::lathe::faces::{Cutter, Tip};
+use super::{bare, said, Asked, BarThread, Job, Laid};
+use crate::lathe::faces::Tip;
 use crate::model::Triangle;
 use crate::parts::Parts;
 use crate::project::{Hand, Project, Task};
@@ -129,13 +129,13 @@ fn found(project: &Project, index: usize, task: &BarThread, triangles: &[Triangl
 
     let tool = said::checked(project, task)?;
     let tip = task.drawn.map(|_| Tip::new(&OnTheAxis::about(project, &model.as_given())));
-    let job = Job { project, index, task, placed, part: &part, tool, cutter: &Cutter::of(tool), tip: tip.as_ref(), asked: &asked };
+    let job = Job { project, index, task, placed, part: &part, tool, cutter: &bare::cutter_of(tool), tip: tip.as_ref(), asked: &asked };
     let laid = job.laid()?;
     let Laid { low, along, middles, .. } = &laid;
     out.warnings.extend(said::of_the_root(&asked.numbers, tool, *low));
     let whole = laid.whole();
     out.v = Some(V { root: 2.0 * low, down: laid.down().map(from_low), whole: whole.map(from_low) });
-    let whole = whole.ok_or_else(|| vec![job.whole_nowhere()])?;
+    let whole = whole.ok_or_else(|| vec![job.whole_nowhere(&laid)])?;
     let passes = laid.passes(task.ridge);
     out.passes = Some(passes.len());
 

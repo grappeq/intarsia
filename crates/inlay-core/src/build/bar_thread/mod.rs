@@ -49,7 +49,7 @@ use crate::tools::{CuttingSettings, Tool, ToolKind};
 use across::{Across, Pass};
 use along::{Along, Turns, DOWN, OVER};
 use numbers::Numbers;
-use said::{down, WHAT};
+use said::{thickness, thickness_down, WHAT};
 
 /// A peg is of one thickness where that differs by no more, mm across.
 const ONE_THICKNESS: f64 = 0.02;
@@ -132,7 +132,7 @@ pub(super) fn built(project: &Project, index: usize, task: &BarThread, placed: &
         return Err(vec![out]);
     }
     let bar = Bar::before(project, index, placed.id, part, parts, true).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
-    let mut made = Job { project, index, task, placed, part, tool, cutter: &Cutter::of(tool), tip: task.drawn.map(|_| Tip::new(&whole)).as_ref(), asked: &asked }.made(&turned, bar)?;
+    let mut made = Job { project, index, task, placed, part, tool, cutter: &bare::cutter_of(tool), tip: task.drawn.map(|_| Tip::new(&whole)).as_ref(), asked: &asked }.made(&turned, bar)?;
     let others = AtHand::above(project, index, parts, Some(placed.id));
     let at_hand = |id: u32| if id == placed.id { Some(part) } else { others.get(id) };
     let left = GrooveAsked::of(project, task, part, parts).map(|groove| groove.leaves());
@@ -209,11 +209,22 @@ impl<'a> Job<'a> {
         Ok(Laid { across, low, along, middles })
     }
 
-    /// What refuses a thread that is whole nowhere.
-    fn whole_nowhere(&self) -> String {
+    /// Where the V's shank is taken to begin, if the thread would go further with none: it is not known then
+    /// whether that holds the V up.
+    fn held_by_a_taken_shank(&self, laid: &Laid) -> Option<String> {
+        let taken = bare::shank_taken(self.tool, self.cutter)?;
+        let without = Cutter { shank: None, ..self.cutter.clone() };
+        let free = Job { cutter: &without, ..*self }.laid().ok()?;
+        let deep = |laid: &Laid| laid.middles.iter().flatten().map(|place| (self.asked.skin + OVER - place.low).max(0.0)).sum::<f64>();
+        (deep(&free) > deep(laid) + DOWN).then(|| format!("{taken}."))
+    }
+
+    /// What refuses a thread that is whole nowhere, as it is laid.
+    fn whole_nowhere(&self, laid: &Laid) -> String {
         let [from, to] = self.asked.stretch.map(|x| hundredth(x - self.part.ends[0]));
         let (keeps, mend) = if self.task.drawn.is_some() { ("the part", "Draw it longer") } else { ("what stands beside it", "Take a longer stretch") };
-        format!("The thread would be whole nowhere from {from} to {to} mm: {keeps} keeps \"{}\" up. {mend}, or draw a groove beside it.", self.tool.name)
+        let why = format!("The thread would be whole nowhere from {from} to {to} mm: {keeps} keeps \"{}\" up. {mend}, or draw a groove beside it.", self.tool.name);
+        std::iter::once(why).chain(self.held_by_a_taken_shank(laid)).collect::<Vec<_>>().join(" ")
     }
 
     /// How the cutter goes into the bar by its row, with that and what is said of it.
@@ -238,7 +249,7 @@ impl<'a> Job<'a> {
         self.turned_down(&bar, along)?;
 
         let low_end = part.ends[0];
-        let whole = laid.whole().ok_or_else(|| vec![self.whole_nowhere()])?;
+        let whole = laid.whole().ok_or_else(|| vec![self.whole_nowhere(&laid)])?;
         let passes = laid.passes(task.ridge);
         let ways: Vec<Vec<Place>> = (0..numbers.starts).flat_map(|start| passes.iter().map(move |pass| (start, *pass))).map(|(start, pass)| along.way(pass, &Turns::of(numbers, start))).filter(|way| way.len() > 1).collect();
         self.room(&ways)?;
@@ -270,6 +281,7 @@ impl<'a> Job<'a> {
         warnings.extend(numbers.screw.as_ref().and_then(|screw| said::of_the_peg(screw, thick)));
         warnings.extend(said::of_the_root(numbers, tool, low));
         let ends = [[stretch[0], whole[0]], [whole[1], stretch[1]]];
+        let said = warnings.len();
         if task.drawn.is_some() {
             for ([from, to], by) in shallower(middles, ends, low, [numbers.lead(), along.half]) {
                 warnings.push(format!("The thread is not whole from {} to {} mm: the part keeps \"{}\" up there, by up to {} mm.", hundredth(from - low_end), hundredth(to - low_end), tool.name, hundredth(by)));
@@ -277,6 +289,9 @@ impl<'a> Job<'a> {
         }
         for [from, to] in ends.into_iter().filter(|[from, to]| task.drawn.is_none() && to - from > SHORT) {
             warnings.push(format!("The thread is not whole from {} to {} mm: what stands beside it keeps \"{}\" up there.", hundredth(from - low_end), hundredth(to - low_end), tool.name));
+        }
+        if warnings.len() > said {
+            warnings.extend(self.held_by_a_taken_shank(&laid));
         }
         let (moves, slowest) = path.finish();
         notes.extend(slowest.as_ref().filter(|slowest| slowest.share < SLOW).map(slowest_said));
@@ -294,11 +309,19 @@ impl<'a> Job<'a> {
             errors.push(format!("\"{}\" is {} mm wide, and the thread's groove is {} at {at}: take a V as wide as that or wider.", tool.name, num(tool.diameter), up(wide)));
         }
         if let Some(shank) = self.cutter.shank.filter(|shank| shank.from < across.skin - low) {
-            errors.push(format!("The shank of \"{}\" is {} mm wide from {} mm over its tip on, and the thread is {} mm deep: it would run into the {}.", tool.name, num(shank.diameter), num(shank.from), up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" }));
+            let (deep, into) = (up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" });
+            errors.push(match bare::shank_taken(tool, self.cutter) {
+                Some(taken) => format!("The thread is {deep} mm deep, and the shank of \"{}\" may run into the {into}. {taken}.", tool.name),
+                None => format!("The shank of \"{}\" is {} mm wide from {} mm over its tip on, and the thread is {deep} mm deep: it would run into the {into}.", tool.name, num(shank.diameter), num(shank.from)),
+            });
         }
         let edges = bare::edges_of(tool, self.cutter);
         if errors.is_empty() && edges < across.skin - low {
-            errors.push(format!("\"{}\" cuts no higher than {} mm over its tip, and the thread is {} mm deep: its side would run into the {}.", tool.name, num(edges), up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" }));
+            let (deep, into) = (up(across.skin - low), if self.tip.is_some() { "part" } else { "peg" });
+            errors.push(match bare::edges_taken(tool, self.cutter) {
+                Some(taken) => format!("The thread is {deep} mm deep, and the side of \"{}\" may run into the {into}. {taken}.", tool.name),
+                None => format!("\"{}\" cuts no higher than {} mm over its tip, and the thread is {deep} mm deep: its side would run into the {into}.", tool.name, num(edges)),
+            });
         }
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
@@ -319,7 +342,7 @@ impl<'a> Job<'a> {
             return Ok(());
         }
         let (is, to) = if self.tip.is_some() { ("the drawn thread", "that") } else { ("the peg", "the peg") };
-        Err(vec![format!("The bar still stands {} mm thick where the thread is to be, and {is} is {}: turn it down to {to} by a lathe profile above this step.", up(stands), down(thick))])
+        Err(vec![format!("The bar still stands {} mm thick where the thread is to be, and {is} is {}: turn it down to {to} by a lathe profile above this step.", thickness(stands), thickness_down(thick))])
     }
 
     /// Whether the cutter may go everywhere it is to: a thread cut short is no thread.

@@ -4,6 +4,8 @@
 //! Its cut held against the part, which has no thread: a sound one ([`checked`]) and one that went
 //! wrong ([`faults`]). And what it leaves of the bar for the steps after it ([`stands`]),
 //! above all of the stems and the necks that it runs on over ([`stems`]).
+//! What a shank is taken for whose beginning nobody typed ([`unknown_shank`]), a square bar's corners
+//! under what of the V does not cut ([`corners`]), and how a peg's thickness is said ([`thickness`]).
 //!
 //! One that is drawn on the part: where it lies as it is read ([`drawn`]), what its file cuts
 //! ([`drawn_cut`]), its cut held against the part ([`drawn_checked`]), and what refuses it
@@ -11,6 +13,7 @@
 
 mod checked;
 mod faults;
+mod corners;
 mod cuts;
 mod drawn;
 mod drawn_checked;
@@ -25,6 +28,8 @@ mod pegs;
 mod said;
 mod stands;
 mod stems;
+mod thickness;
+mod unknown_shank;
 
 use super::grooves::judged::{goes_into, judged};
 use super::turning_tasks::{Far, Scene};
