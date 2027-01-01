@@ -21,7 +21,7 @@ pub use task::Grooves;
 
 use super::lathe::{gaps_said, hundredth, others_within, out_of_the_bar, slowest_said, told_apart, within};
 use super::turning_file::{Made, Turned};
-use super::turning_tasks::OnTheAxis;
+use super::turning_tasks::{Lathe, OnTheAxis};
 use super::{checked_tool, Built, Means, Setup};
 use crate::grooves::{grooves_of, CannotCut, Found, Groove};
 use crate::holes::norm;
@@ -34,6 +34,7 @@ use crate::sim::ToolProfile;
 use crate::surface::gaps;
 use crate::toolpath::{ProgramTool, P3};
 use crate::tools::{CuttingSettings, Tool, ToolKind};
+use crate::views::Shape;
 use bar::Bar;
 use passes::{Into, Place};
 use way::{Course, Way};
@@ -210,7 +211,10 @@ impl Job<'_> {
         // Where the bar stood before any of it was cut.
         let hair = ToolProfile::flat(0.01);
         let stood: Vec<Vec<f64>> = courses.iter().map(|course| course.middle.iter().map(|at| bar.under(&hair, &course.place(*at))[0]).collect()).collect();
-        let along = bare::Along { grooves: self.span(), part: self.part };
+        let ridge = project.steps[..self.index].iter().filter_map(|step| if let Task::Lathe(task) = &step.task { Some(task.ridge) } else { None }).reduce(f64::max);
+        let ridge = [ridge.unwrap_or(0.0), ridge.unwrap_or_else(|| Lathe::new(self.placed.id).ridge)];
+        let shape = Shape::of(project).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
+        let along = bare::Along { grooves: self.span(), part: self.part, shape, ridge };
         for ((tool, row), cutter) in mills.iter().zip(&cutters) {
             let within = self.within(tool)?;
             let goes = way::narrower(cutter);

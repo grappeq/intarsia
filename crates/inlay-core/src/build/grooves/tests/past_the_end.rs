@@ -10,7 +10,7 @@ use super::*;
 use ToolKind::{BallEnd, FlatEnd, VBit};
 
 /// A mill whose cutting edges are so long and that has a shank so wide, from where those end on.
-fn of(id: &str, kind: ToolKind, diameter: f64, edges: impl Into<Option<f64>>, shank: f64) -> Tool {
+pub(super) fn of(id: &str, kind: ToolKind, diameter: f64, edges: impl Into<Option<f64>>, shank: f64) -> Tool {
     Tool { flute_length: edges.into(), shank_diameter: shank, ..mill(id, kind, diameter) }
 }
 
@@ -30,14 +30,14 @@ fn short() -> Vec<Triangle> {
 }
 
 /// The grooves of a part in a bar that is not turned.
-fn as_put_in(shape: BarShape, part: &[Triangle], thick: f64, tools: &[Tool]) -> Scene {
+pub(super) fn as_put_in(shape: BarShape, part: &[Triangle], thick: f64, tools: &[Tool]) -> Scene {
     let mut scene = in_a(shape, Far::Tailstock, thick, part, LOW, &tools.iter().map(|tool| tool.id.as_str()).collect::<Vec<_>>());
     scene.p.tools.extend(tools.iter().cloned());
     scene
 }
 
 /// The same in a round bar that is turned down to the part first, with a mill so wide: so far past its ends.
-fn turned_with(wide: f64, part: &[Triangle], thick: f64, tools: &[Tool]) -> Scene {
+pub(super) fn turned_with(wide: f64, part: &[Triangle], thick: f64, tools: &[Tool]) -> Scene {
     let mut scene = as_put_in(BarShape::Round, part, thick, tools);
     scene.p.tools.push(mill_of("turns", wide));
     scene.p.steps.insert(0, lathe("turned", |task| task.clearing_tool_ids = vec!["turns".into()]));
@@ -48,12 +48,12 @@ fn turned_in(part: &[Triangle], thick: f64, tools: &[Tool]) -> Scene {
     turned_with(3.175, part, thick, tools)
 }
 
-fn why(scene: &Scene) -> String {
+pub(super) fn why(scene: &Scene) -> String {
     file_of(scene).map(|_| ()).expect_err("it is cut").join("\n")
 }
 
 /// Whether it is cut. One that is, is sound by the list.
-fn cut_soundly(scene: &Scene) -> bool {
+pub(super) fn cut_soundly(scene: &Scene) -> bool {
     let cut = file_of(scene).is_ok();
     if cut {
         is_sound(scene);

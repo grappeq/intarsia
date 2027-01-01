@@ -98,17 +98,34 @@ pub(in super::super) fn depths(into: &Into, run: &[Place], tops: &[[f64; 2]], no
     (0..run.len()).rev().map(at).collect()
 }
 
-/// At which places of a run [`cut`] brings the mill down to where it is to go: those with something to
-/// cut, and what it goes over between and beside them.
-pub(super) fn gone_over(into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> Vec<bool> {
-    let mut over = vec![false; run.len()];
-    if let Some(down) = Down::of(into, run, tops, nothing) {
-        for [from, end] in stretches(&down.run, into.width, |i| down.tops[i] > down.run[i].low + NONE) {
-            over[from..=end].fill(true);
-        }
+/// How low [`cut`] goes over the places of a run, depth after depth.
+pub(super) struct Depths {
+    /// How low everything under the mill is at each place once so many depths are cut, and first how high
+    /// it stands before.
+    pub(super) to: Vec<Vec<f64>>,
+    /// At which places the mill goes over the bar in each depth: those with something to cut, and what it
+    /// goes over between and beside them.
+    pub(super) over: Vec<Vec<bool>>,
+}
+
+impl Depths {
+    /// None where there is nothing to cut.
+    pub(super) fn of(into: &Into, run: &[Place], tops: &[[f64; 2]], nothing: f64) -> Option<Depths> {
+        let down = Down::of(into, run, tops, nothing)?;
+        let places = 0..run.len();
+        let stands = places.clone().map(|i| down.tops[i].max(down.run[i].low)).collect();
+        let mut to: Vec<Vec<f64>> = std::iter::once(stands).chain((1..=down.count).map(|k| places.clone().map(|i| down.to(k, i)).collect())).collect();
+        let mut over: Vec<Vec<bool>> = to.windows(2).map(|depth| {
+            let mut over = vec![false; run.len()];
+            for [from, end] in stretches(&down.run, into.width, |i| depth[0][i] > depth[1][i] + NONE) {
+                over[from..=end].fill(true);
+            }
+            over
+        }).collect();
+        to.iter_mut().for_each(|to| to.reverse());
+        over.iter_mut().for_each(|over| over.reverse());
+        Some(Depths { to, over })
     }
-    over.reverse();
-    over
 }
 
 /// The passes over a run of a way, at whose places material stands as high as `tops`, as it is

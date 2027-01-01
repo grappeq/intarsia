@@ -2333,7 +2333,8 @@ A **Grooves** step cuts picked grooves of a part, the bar turning as the mill go
   room over its tip or longer edges.
 - **No lengths typed.** With a shank wider than the mill and neither its flute length nor its
   shoulder length typed, the grooves are cut, and the step warns where the shank may run into the
-  bar.
+  bar. A V-bit with no flute length counts as cutting no higher than its slanted side: where its
+  side above that may run into the bar, the step is refused.
 - **What stays.** Where more than 0.05 mm is left, the step says how much, where and why: a mill
   too wide, or walls it cannot come to.
 - The part's card says which grooves no step cuts.
