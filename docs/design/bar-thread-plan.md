@@ -1,6 +1,6 @@
 # A thread on the bar: the plan
 
-Plan of 2026-12-31 · 7 of 12 done
+Plan of 2026-12-31 · 8 of 13 done
 
 - [x] W244 A screw's numbers: root, flanks, how thin a bought screw is, what a V's tip leaves · 2026-12-31 · 487aec3b
 - [x] W245 A thread by its numbers cut on a plain peg: the step, its file and its checks · 2026-12-31 · 75f7f95d
@@ -11,9 +11,10 @@ Plan of 2026-12-31 · 7 of 12 done
 - [x] W250 A step below a thread is told how thin the thread made a stem or a neck, not how thick it was left · 2026-12-31 · e4888d25
 - [x] W251 The shank and what of the V's side does not cut go into nothing of a bar that stands thicker past an open end, and each stem is told of truly · 2027-01-01 · 649d97f5
 - [ ] W252 By a shoulder the first pass goes down in more depths than it needs, over air: the bar counts as thick as the shoulder within the V's radius · to build
-- [ ] W253 Grooves gives a file whose shank goes into the bar past an open end: the list finds it once the file is made, and the step does not refuse it · to build
+- [x] W253 Grooves is refused where a mill's shank, or its side over its cutting edges, would go into what stands of the bar, and warns where a shank of no typed length may · 2027-01-01 · 83acd6f7
 - [ ] W254 A plain rod as thick as its peg, with no profile above, has no stem: a thread over its far end that leaves it under 4 mm warns no step past it, and whether it should · waits for the owner
 - [ ] W255 A square bar's height is asked only at the places of a way: a corner that comes up between two may be cut deeper at once than the row says, in Grooves too · to build
+- [ ] W? Where Grooves is refused for the bar, the words do not say that the profile above needs a narrower mill to come into a waist, or a lower ridge on a slope, where that alone would do · to build
 
 An outside thread on a bar on the 4th axis: a V cutter over the axis goes along X while the bar turns,
 one lead to a turn. It stands on [the grooves' plan](grooves-plan.md) and
