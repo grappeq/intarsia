@@ -23,9 +23,10 @@ use super::bar::Bar;
 use super::passes::{Depths, Into, Place};
 use super::super::lathe::hundredth;
 use super::super::num;
-use super::super::turning_tasks::{up, OnTheAxis, SAME_PLACE};
+use super::super::turning_tasks::{part_of, up, OnTheAxis, SAME_PLACE};
 use crate::geom::length;
 use crate::lathe::faces::Cutter;
+use crate::project::Project;
 use crate::sim::{Shank, ToolProfile, RAPID_SLACK, SHANK_SLACK};
 use crate::tools::{Tool, ToolKind};
 use crate::views::Shape;
@@ -174,6 +175,13 @@ pub(super) struct Along<'a> {
     /// The most the ridges of the lathe profiles above stand on a slope, mm, and of those there would be were
     /// the bar turned down to the part.
     pub(super) ridge: [f64; 2],
+}
+
+/// The most the ridges of the lathe profiles above step `index` stand on a slope of the part `id`, mm: of those
+/// that turn it all round and are not suppressed. None without one.
+pub(super) fn ridge_above(project: &Project, index: usize, id: u32) -> Option<f64> {
+    let above = project.steps[..index].iter().filter(|step| !project.is_suppressed(step)).filter_map(|step| step.task.all_round());
+    above.filter(|task| part_of(project, task.model).is_some_and(|part| part.id == id)).map(|task| task.ridge).reduce(f64::max)
 }
 
 /// A mill on one run, depth by depth, in the bar as it stands or as though that were `turned` to the part.

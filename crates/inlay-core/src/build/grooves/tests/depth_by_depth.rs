@@ -49,6 +49,14 @@ fn a_profile_that_leaves_high_ridges_on_a_cone() {
         scene
     };
     assert_eq!([0.02, 0.3].map(|ridge| cut_soundly(&with(ridge))), [true, false]);
+    // One that is suppressed leaves none.
+    let mut beside = with(0.02);
+    let mut rough = with(0.3).p.steps[0].clone();
+    rough.id = "rough".into();
+    beside.p.steps.insert(0, rough);
+    assert!(!cut_soundly(&beside));
+    beside.p.steps[0].suppressed = true;
+    assert!(cut_soundly(&beside));
 }
 
 /// Edges as long as the groove is deep are enough in a bar that is turned to size, in one pass and in more.

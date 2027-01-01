@@ -211,7 +211,7 @@ impl Job<'_> {
         // Where the bar stood before any of it was cut.
         let hair = ToolProfile::flat(0.01);
         let stood: Vec<Vec<f64>> = courses.iter().map(|course| course.middle.iter().map(|at| bar.under(&hair, &course.place(*at))[0]).collect()).collect();
-        let ridge = project.steps[..self.index].iter().filter_map(|step| if let Task::Lathe(task) = &step.task { Some(task.ridge) } else { None }).reduce(f64::max);
+        let ridge = bare::ridge_above(project, self.index, self.placed.id);
         let ridge = [ridge.unwrap_or(0.0), ridge.unwrap_or_else(|| Lathe::new(self.placed.id).ridge)];
         let shape = Shape::of(project).ok_or_else(|| vec![super::NEEDS_THE_AXIS.to_string()])?;
         let along = bare::Along { grooves: self.span(), part: self.part, shape, ridge };
