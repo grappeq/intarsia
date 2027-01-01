@@ -99,9 +99,9 @@ right.
   after a tool's name counts them, in red when a row failed.
 - A group's heading folds it away. "in use" marks the tools the open project cuts with.
 
-**Add a tool** offers an end mill, a V-bit, a corner-rounding bit, a drill and a ball end
-mill, which the app cuts with (a ball end mill for a contour's groove and to finish a part's slopes and curves only), and a thread
-mill, which it keeps and writes for other programs and cuts nothing with.
+**Add a tool** offers an end mill, a V-bit, a corner-rounding bit, a drill, a ball end mill
+and a thread mill. What each can cut is in
+[Which cutter each operation takes](#which-cutter-each-operation-takes).
 
 **Add the starter set**, on an empty list and under "Import and export", or **Use the
 starter tools** on the start page while the list is empty, adds 50 bits for a
@@ -951,8 +951,9 @@ is for the drawing: in the 3D view, switch **3D** off first.
   cuts no wider than its diameter: a wider line typed there is held to the diameter, at the
   ball's radius deep, and the panel says so.
   Deeper than its ball it cuts as wide as it is, with its straight flutes. It is held to
-  its cutting edges as an end mill is, from the material that stands beside the groove. No
-  other operation takes one: a step that has one chosen says why when it is built.
+  its cutting edges as an end mill is, from the material that stands beside the groove.
+  *Finish to the model* and *Grooves* take one too. Any other step that has one chosen is
+  not built, and says so.
 - **Chamfer**: shapes the top edge along the outlines. With a V-bit the edge is bevelled
   to the width given. With a corner-rounding (fillet) bit it is rounded over to the bit's
   own radius, and there is no width to give. Choose the side where the material has been cut
@@ -1083,6 +1084,30 @@ is for the drawing: in the 3D view, switch **3D** off first.
   the part "Block": up to 1 mm deep, the deepest at X .. Y .. mm, over about .. mm². A depth of
   6 mm stays clear of it.", and the file is still given. The last sentence is left out at a slant,
   and where no depth that stays clear can be typed. There is no way to mark such a cut as meant.
+
+### Which cutter each operation takes
+
+| Operation | Flat end mill | Ball end mill | V-bit | Corner-rounding bit | Drill | Thread mill |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| V-carve inlay | ✓ ¹ | – | ✓ | – | – | – |
+| Flat inlay | ✓ | – | – | – | – | – |
+| Pocket | ✓ | – | – | – | – | – |
+| Facing | ✓ | – | – | – | – | – |
+| Contour | ✓ | ✓ ² | ✓ ² | – | – | – |
+| Chamfer | – | – | ✓ | ✓ | – | – |
+| Drilling | ✓ | – | – | – | ✓ | – |
+| Thread, in a hole | – | – | – | – | – | ✓ |
+| Finish to the model | – | ✓ | – | – | – | – |
+| Lathe profile, on the 4th axis | ✓ | – | – | – | – | – |
+| Grooves, on the 4th axis | ✓ | ✓ | ✓ | – | – | – |
+| Thread on the bar, on the 4th axis | – | – | ✓ ³ | – | – | – |
+| Part off, on the 4th axis | ✓ | – | – | – | – | – |
+
+1. The V-bit is always needed. Flat end mills clear the flat floor and cut the plug out.
+2. As a groove to a depth, not through the stock, and without tabs.
+3. 60 degrees or sharper, with a tip flat of a quarter of the pitch at most.
+
+A glue-up, a sawing off and a turn of the material take no cutter.
 
 ### Cutting a part from its 3D model
 

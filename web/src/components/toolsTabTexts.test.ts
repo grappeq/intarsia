@@ -78,8 +78,8 @@ describe("the texts of the Tools tab", () => {
     expect(HELP.materialMakera.text).toContain("left out of the libraries");
   });
 
-  it("say in the Add a tool menu that a ball end mill is for a contour's groove, and that only a thread mill is kept", () => {
-    expect(addHint("ball_end")).toBe("For a contour's groove.");
+  it("say in the Add a tool menu what a ball end mill and a thread mill are for", () => {
+    expect(addHint("ball_end")).toBe("For grooves, slopes and curves.");
     expect(addHint("thread_mill")).toBe("For a screw thread.");
     for (const kind of ["flat_end", "v_bit", "corner_round", "drill"] as const) expect(addHint(kind), kind).toBeUndefined();
     expect(list).toContain('hint: addHint("ball_end")');
