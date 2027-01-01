@@ -133,9 +133,11 @@ export function factLines(facts: BarThreadFacts, radiusAt: ((place: number) => n
       { gap: v.whole[0] - peg.from, past: peg.from - 0.05, end: "From" },
       { gap: peg.to - v.whole[1], past: peg.to + 0.05, end: "To" },
     ].filter((one) => one.gap > SHORT);
+    const shoulder = (one: { past: number }) => !!radiusAt && radiusAt(one.past) > peg.across / 2 + 0.02;
+    // Each line by a name of its own: with a shoulder at both ends, by the end.
+    const alone = short.filter(shoulder).length === 1;
     for (const one of short) {
-      const shoulder = !!radiusAt && radiusAt(one.past) > peg.across / 2 + 0.02;
-      lines.push({ label: shoulder ? "Without thread at the shoulder" : `Without thread at ${one.end}`, value: `up to ${mm(one.gap)} mm` });
+      lines.push({ label: alone && shoulder(one) ? "Without thread at the shoulder" : `Without thread at ${one.end}`, value: `up to ${mm(one.gap)} mm` });
     }
   }
   return lines;

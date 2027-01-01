@@ -16,6 +16,15 @@ const FINE = { standard: "metricFine", name: "M6×0.75", diameter: 6, pitch: 0.7
 const PEG: Peg = { from: 76, to: 88, across: 6, threads: [M6, FINE] };
 const task = (more: Partial<BarThreadStep> = {}): BarThreadStep => ({ ...(defaultInlay("bar_thread") as BarThreadStep), model: 1, ...more });
 
+describe("the lines of a thread between two shoulders", () => {
+  it("names each end, so that no two lines are one", () => {
+    const facts: BarThreadFacts = { numbers: null, peg: { from: 8, to: 20, across: 5.96 }, v: { root: 4.7, down: [9, 19], whole: [10, 18] }, passes: 2, depths: 3, why: [], warnings: [] };
+    const labels = (radiusAt: (x: number) => number) => factLines(facts, radiusAt).map((line) => line.label).slice(1);
+    expect(labels((x) => (x < 8 || x > 20 ? 5 : 2.98))).toEqual(["Without thread at From", "Without thread at To"]);
+    expect(labels((x) => (x > 20 ? 5 : 2.98))).toEqual(["Without thread at From", "Without thread at the shoulder"]);
+  });
+});
+
 describe("the threads and pegs to choose from", () => {
   it("finds the drawn thread by a point of any of its grooves, and none that is gone", () => {
     expect(drawnThreadOf(LIST, [81, 0, 0])).toBe(0);
