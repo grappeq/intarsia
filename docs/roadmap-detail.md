@@ -167,9 +167,9 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
 
 <a id="w174"></a>
 
-### W174 Slice 8 in four parts: the thread on the bar is next
+### W174 Slice 8 in four parts: what 8a to 8c left
 
-- **Slice 8 in four parts: the thread on the bar is next** (the owner, 2026-12-25). Slice 8 is cut into
+- **Slice 8 in four parts: what 8a to 8c left** (the owner, 2026-12-25). Slice 8 is cut into
   four parts, and 8a to 8c are built before slice 7, one after another: 8b and 8c stand
   on 8a, which is built. 8d is under [Further out](design/setups-plan.md#left-open-as-the-roadmap-had-it-on-2026-12-27). The split came of a
   small round job of the owner's in brass held against this list: of what its parts hold,
@@ -197,8 +197,9 @@ The whole words of an item whose line in [roadmap.md](roadmap.md) ends in "More"
     in 3D and cut with ball, V and flat mills, with their plan in
     [design/grooves-plan.md](design/grooves-plan.md). What they leave is W228 to W230 and,
     in the limits, W231. Nothing was tried on the machine.
-  - **The thread on the bar** has [a plan of its own](design/bar-thread-plan.md): an outside
-    thread as the same move, X and A together, with a 60° cutter.
+  - **The thread on the bar is built** (2027-01-01): an outside thread as the same move, X and
+    A together, with a 60° cutter, by its numbers or as drawn. What it leaves is in the list of
+    [its plan](design/bar-thread-plan.md). Nothing was tried on the machine.
 
 <a id="w187"></a>
 

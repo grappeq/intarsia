@@ -2,14 +2,14 @@
 
 What is open, and where each plan stands. An item that belongs to a plan is a line of that
 plan's list. Limits are in [limits.md](limits.md), and what landed with no plan is in
-[done.md](done.md). Next id: W244.
+[done.md](done.md). Next id: W256.
 
 ## The plans
 
 <!-- plans:begin -->
 | Plan | Done | Next |
 |---|---|---|
-| [A thread on the bar: the plan](design/bar-thread-plan.md) | 7 of 10 | W? Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut, waits for the owner |
+| [A thread on the bar: the plan](design/bar-thread-plan.md) | 7 of 12 | W249 Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut, waits for the owner |
 | [The drawing's 3D view at any angle of the 4th axis](design/slant-3d-plan.md) | 4 of 5 | later: 1 line |
 | [A bar's length, and its clearances in 3D](design/bar-length-plan.md) | 7 of 14 | W036 Tests of cuts at the jaws have the bar at 0° only, to build |
 | [A bar on the 4th axis with no height measured: the plan](design/axis-height-plan.md) | 4 of 6 | W027 The wording of the 4th axis's settings card and of the Soft Limits line, from their mockup, waits for the owner |
@@ -107,6 +107,8 @@ plan's list. Limits are in [limits.md](limits.md), and what landed with no plan 
 - W075 Points of slice 6 as the roadmap's "To decide" had them, 5 groups under "Left open" · see the [setups plan](design/setups-plan.md)
 - W097 Whether an agent keeps the hole and picks the mill as the panel does · see the [thread milling plan](design/thread-milling-plan.md)
 - W101 Tries at the machine: the teeth's flat, small arcs, runout, brass and aluminium against the rows, passes, the drill, chips, wood · see the [thread milling plan](design/thread-milling-plan.md)
+- W249 Tries at the machine: passes that fall into one another, the hand, an M6 with a bought nut · see the [plan of the thread on the bar](design/bar-thread-plan.md)
+- W254 A thread over the far end of a plain rod, left under 4 mm: whether the steps past it warn · see the [plan of the thread on the bar](design/bar-thread-plan.md)
 
 ## To build
 
@@ -206,9 +208,9 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ## Cutting while the bar turns
 
-Its plan ([design/turning-plan.md](design/turning-plan.md)) gets its list when the thread on the bar, the last of the cut along a helix, is on main, and until then its open items stand here. This part stands in for that list: a session at work on a cut while the bar turns writes what it finds and leaves here, as `- W? ` lines.
+Its plan ([design/turning-plan.md](design/turning-plan.md)) is still to get its list, now that the thread on the bar, the last of the cut along a helix, is built. Until then its open items stand here. This part stands in for that list: a session at work on a cut while the bar turns writes what it finds and leaves here, as `- W? ` lines.
 
-- W174 **Slice 8 in four parts: the thread on the bar is next** [More](roadmap-detail.md#w174)
+- W174 **Slice 8 in four parts: what 8a to 8c left** [More](roadmap-detail.md#w174)
 - W175 A flat over the stem of a turned profile warns only below half the part's reach.
 - W176 A neck over the part is said twice.
 - W177 A neck covering under 1 mm of a domed tip is silent.
