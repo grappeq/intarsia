@@ -1,5 +1,5 @@
-// The dashed shape in the 3D view where a cuboid or a cylinder would be added: see-through, on the stock's bottom. It takes no
-// clicks, and the view's clicks pass through it.
+// The dashed shape in the 3D view where a cuboid or a cylinder would be added: see-through, as high as it would
+// lie. It takes no clicks, and the view's clicks pass through it.
 
 import * as THREE from "three";
 import type { Ghost } from "../../model/madeGhost";
@@ -13,7 +13,7 @@ export function ghostGeometry({ placed, round, lying }: Ghost): THREE.BufferGeom
   // A cylinder of three.js has its axis along Y.
   else if (lying) geometry = new THREE.CylinderGeometry(h / 2, h / 2, w, 48).rotateZ(-Math.PI / 2);
   else geometry = new THREE.CylinderGeometry(w / 2, w / 2, t, 48).rotateX(Math.PI / 2);
-  return geometry.translate(placed.at[0] + w / 2, placed.at[1] + h / 2, t / 2);
+  return geometry.translate(placed.at[0] + w / 2, placed.at[1] + h / 2, (placed.lift ?? 0) + t / 2);
 }
 
 export function madeScene({ el, canvas, camera, world, render }: SceneParts, made: () => { ghost: Ghost | null }): ModeScene {

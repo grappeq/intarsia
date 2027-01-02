@@ -37,4 +37,4 @@ export function ghostSays(ghost: Ghost | null, thickness: number): string[] {
 }
 
 /** All a picture of the ghost depends on, in one line. */
-export const ghostLooks = (ghost: Ghost | null): string => (ghost ? `${ghost.round}|${ghost.lying}|${ghost.placed.at}|${ghost.placed.size}` : "none");
+export const ghostLooks = (ghost: Ghost | null): string => (ghost ? `${ghost.round}|${ghost.lying}|${ghost.placed.at}|${ghost.placed.lift ?? 0}|${ghost.placed.size}` : "none");

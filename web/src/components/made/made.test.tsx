@@ -67,6 +67,8 @@ describe("the dashed shape", () => {
     expect(box(ghost({ placed, round: true }))).toEqual([10, 20, 0, 40, 50, 50]);
     const lying = { ...ghost().placed, size: [50, 30, 30] as [number, number, number] };
     expect(box(ghost({ placed: lying, round: true, lying: true }))).toEqual([10, 20, 0, 60, 50, 30]);
+    // On a bar's axis it is off the bottom.
+    expect(box(ghost({ placed: { ...lying, lift: 15 }, round: true, lying: true }))).toEqual([10, 20, 15, 60, 50, 45]);
   });
 
   it("draws the 3D view anew as the sizes are typed, and when the mode comes and goes", () => {

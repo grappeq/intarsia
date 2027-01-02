@@ -8,6 +8,7 @@ import { normaliseDesign } from "../state/model";
 import { bringModel, type BringAs, type Brought, type Bringing, type BringWatch } from "./bring";
 import { MADE_NAMES, madeBox, madeFault, madeShape, madeValues, madeWords, type MadeKind, type MadeShape } from "./madeShape";
 import { stepOfMade } from "./madeStep";
+import { putOnAxis } from "./onAxis";
 import { PAGE_MARGIN, stoodSize, type NewModel } from "./place";
 
 /** The least left between a new part and another part or a drawn shape, and between it and the stock's edge, mm. */
@@ -52,16 +53,18 @@ function taken(design: Design): Box[] {
  * Where a box `w` by `h` goes on a page with `boxes` on it: the first place at least 5 mm inside the page and 6 mm from every box,
  * across from the left, in the row through the middle first and then in the rows nearest it. Null where there is none. The rows
  * tried are the middle one, the lowest and highest inside the page and those just over and under every box: a row with room for the
- * box has room in one of them too.
+ * box has room in one of them too. `onAxis`: a place on a bar's axis, which is in the middle row alone, however thin the bar.
  */
-function freePlace(w: number, h: number, page: [number, number], boxes: Box[]): [number, number] | null {
+function freePlace(w: number, h: number, page: [number, number], boxes: Box[], onAxis: boolean): [number, number] | null {
   const [most, top] = [page[0] - MARGIN - w, page[1] - MARGIN - h];
-  if (most < MARGIN - HAIR || top < MARGIN - HAIR) return null;
+  if (most < MARGIN - HAIR || (!onAxis && top < MARGIN - HAIR)) return null;
   const middle = (page[1] - h) / 2;
   const across = [...boxes].sort((a, b) => a[0] - b[0]);
-  const rows = [middle, MARGIN, top, ...boxes.flatMap((box) => [box[3] + CLEAR, box[1] - CLEAR - h])]
-    .filter((y) => y >= MARGIN - HAIR && y <= top + HAIR)
-    .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b);
+  const rows = onAxis
+    ? [middle]
+    : [middle, MARGIN, top, ...boxes.flatMap((box) => [box[3] + CLEAR, box[1] - CLEAR - h])]
+        .filter((y) => y >= MARGIN - HAIR && y <= top + HAIR)
+        .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b);
   let before = NaN;
   for (const y of rows) {
     if (y === before) continue;
@@ -85,21 +88,22 @@ export interface At {
 
 /**
  * The part of `model`, standing with `up` up, placed in the drawing of `project`, which is normalised or not at all: on the stock's
- * bottom, where there is room, else in the middle of the page (`room` false where others are on it). A project without a drawing
- * gets its page from the part.
+ * bottom, where there is room, else in the middle of the page (`room` false where others are on it). One lying along a bar (`up`
+ * +x) has its middle on the bar's axis, so that a lathe step can cut it as it comes. A project without a drawing gets its page from
+ * the part.
  */
-function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design">, up: Up, at: At = {}): { design: Design; placed: PlacedModel; room: boolean } {
+function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design" | "base">, up: Up, at: At = {}): { design: Design; placed: PlacedModel; room: boolean } {
   const size = stoodSize(model.size, up);
+  const lying = up === "+x";
   const name = madeName(kind, project.design?.models ?? []);
   const design: Design = project.design ?? { sourceName: name, width: size[0] + 2 * PAGE_MARGIN, height: size[1] + 2 * PAGE_MARGIN, scale: 1, mirror: false, regions: [] };
   const page: [number, number] = [design.width * design.scale, design.height * design.scale];
   const middle: [number, number] = [(page[0] - size[0]) / 2, (page[1] - size[1]) / 2];
   const boxes = taken(design);
-  const inside = middle[0] >= MARGIN - HAIR && middle[1] >= MARGIN - HAIR;
-  const found = boxes.length === 0 ? (inside ? middle : null) : freePlace(size[0], size[1], page, boxes);
+  const found = boxes.length === 0 ? middle : freePlace(size[0], size[1], page, boxes, lying);
   const spot = found ?? middle;
   const models = design.models ?? [];
-  const placed: PlacedModel = {
+  const laid: PlacedModel = {
     id: models.reduce((most, other) => Math.max(most, other.id), 0) + 1,
     fingerprint: model.fingerprint,
     name,
@@ -107,7 +111,10 @@ function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design
     at: [tidy(at.x ?? spot[0]), tidy(at.y ?? spot[1])],
     size,
   };
-  return { design: { ...design, models: [...models, placed] }, placed, room: found !== null || boxes.length === 0 };
+  const centred = lying ? putOnAxis(laid, page[1], project.base.thickness) : laid;
+  // A place across the bar that was asked for is kept.
+  const placed = at.y === undefined ? centred : { ...centred, at: laid.at };
+  return { design: { ...design, models: [...models, placed] }, placed, room: found !== null };
 }
 
 /**
@@ -131,9 +138,11 @@ export function madeAs(given: MadeShape, project: Pick<Project, "design" | "base
   return {
     file: { name, bytes: stepOfMade(shape) },
     as: {
-      place: (model, now) => placeAt(model, shape.kind, { design: now.design && normaliseDesign(now.design) }, up, at),
+      place: (model, now) => placeAt(model, shape.kind, { base: now.base, design: now.design && normaliseDesign(now.design) }, up, at),
       elsewhere: `${name} was not added: another project was opened meanwhile.`,
       said: (placed) => `${placed.name}: ${madeWords(shape)}.`,
+      // It lies on the bar's axis by its making: that it is off the bottom is no news.
+      quiet: up === "+x" ? ["lifted"] : [],
       again: true,
     },
   };

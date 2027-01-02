@@ -577,12 +577,12 @@ same operations cut it (see *Cutting a part from its 3D model*).
   in free room beside the parts and drawn shapes. With no room it comes in the middle, over what
   is there, and the row says so, as it does of one taller than the stock. **Move** puts it
   elsewhere.
-- **On the 4th axis** a cylinder lies along the bar: at first 40 mm long, and no thicker than
-  the bar or 30 mm. **Rotate** turns a cuboid or a cylinder.
-- **On the bar's axis.** A new part lies on the stock's bottom; for a lathe step it has to be on
-  the bar's axis. Select it, and in **Move** press **Centre Y across the material** and
-  **Centre Z across the material**. To change the diameter of one on the axis, choose the middle
-  of its height for the reference point in **Scale** first, so that it stays there.
+- **On the 4th axis** a cylinder lies along the bar, its middle on the bar's axis, so that a
+  lathe step can cut it as it comes: at first 40 mm long, and no thicker than the bar or 30 mm.
+  A cuboid stands on the stock's bottom there too; **Centre Y across the material** and **Centre
+  Z across the material** in **Move** put it on the axis. **Rotate** turns either. One on the
+  axis stays on it when a size is typed in **Scale**: the reference point then counts along the
+  bar alone.
 - **Names.** They are Cuboid 1, Cylinder 1 and so on in **Layers**, saved with the project;
   Undo takes the last added out.
 - **Changing its size.** Select it and use **Scale**: its own sizes are typed one by one, and

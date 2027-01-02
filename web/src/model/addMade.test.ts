@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Design, PlacedModel, Project } from "../core/types";
 import { modelBox } from "../state/arrange";
 import { newProject } from "../state/model";
-import { madeName, placeMade } from "./addMade";
+import { madeAs, madeName, placeMade } from "./addMade";
 import type { MadeShape } from "./madeShape";
 
 const cuboid = (width: number, height: number, tall = 10): MadeShape => ({ kind: "cuboid", width, height, tall });
@@ -76,6 +76,21 @@ describe("a made part's place", () => {
     expect([lying.up, lying.size]).toEqual(["+x", [90, 20, 20]]);
     expect(placeMade(cuboid(40, 20), bar).placed.up).toBe("+z");
     expect(placeMade({ kind: "cylinder", diameter: 20, tall: 90 }, project()).placed).toMatchObject({ up: "+z", size: [20, 20, 90] });
+  });
+
+  it("has a lying cylinder's middle on the bar's axis, beside what is there, however thin the bar, and elsewhere across it only where asked", () => {
+    const rod = (diameter: number): MadeShape => ({ kind: "cylinder", diameter, tall: 20 });
+    const bar = project({ width: 100, height: 30 }, { held: "axis", thickness: 30 });
+    expect(placeMade(rod(20), bar).placed).toMatchObject({ at: [40, 5], lift: 5 });
+    const regions = [{ id: 0, outer: [[5, 0], [30, 0], [30, 30], [5, 30]] as [number, number][], holes: [] }];
+    // 28 of 30: less than the margin is left on either side.
+    const beside = placeMade(rod(28), project({ width: 100, height: 30, regions }, { held: "axis", thickness: 30 }));
+    expect(beside).toMatchObject({ room: true, placed: { at: [36, 1], lift: 1 } });
+    const thick = placeMade(rod(40), bar).placed;
+    expect([thick.at[1], thick.lift ?? 0]).toEqual([-5, 0]);
+    expect(placeMade(rod(20), project({ width: 100, height: 30 }, { thickness: 30 })).placed.lift).toBeUndefined();
+    const asked = madeAs(rod(20), bar, { y: 2 }).as.place({ fingerprint: "f", name: "", size: [20, 20, 20] }, bar as Project);
+    expect(asked.placed).toMatchObject({ at: [40, 2], lift: 5 });
   });
 
   it("is named by the next free number of its kind", () => {

@@ -10,6 +10,7 @@ import { PAGE_LIE, pointFirst, pointLying } from "./lie";
 import { sizeOfStock } from "./lyingAt";
 import { MADE_SIZES, madeBox, madeFault, madeShape, madeShown, madeValues, type MadeShape, type MadeSize } from "./madeShape";
 import { stepOfMade } from "./madeStep";
+import { isOnAxis, putOnAxis } from "./onAxis";
 import { replaceModel, type Replaced, type ReplaceAs, type Replacing } from "./replace";
 import { SLACK } from "./roomBelow";
 import { scaleOf } from "./scaledPart";
@@ -135,7 +136,7 @@ export function shapesGrown(
  * Makes the part `modelId`, a cuboid or a cylinder the app made, the size given, in mm of the shape itself, also where it is turned
  * or lies on another side: a size not named is as the part has it. The file is written anew, and `scale` is 1 again. The point of the
  * part's box that `about` names stays where it is in the stock; a part on the stock's bottom stays on it, and one off it is refused
- * a size that would reach it. Name, side up, tilt and turn are kept, and the steps keep the part's shapes. One step to undo, none
+ * a size that would reach it; one on the axis of a bar on the 4th axis stays on that axis. Name, side up, tilt and turn are kept, and the steps keep the part's shapes. One step to undo, none
  * where nothing changes. Fails, with nothing changed, for a part that is none of these, a size that is none, and as `replaceModel`.
  */
 export async function resizeMade(to: Replacing, modelId: number, sizes: Partial<Record<MadeSize, number>>, about: Fractions): Promise<Replaced> {
@@ -158,9 +159,17 @@ export async function resizeMade(to: Replacing, modelId: number, sizes: Partial<
   const times = madeBox(shape).map((mm, i) => mm / (was[i] * scaleOf(before))) as [number, number, number];
   const as: ReplaceAs = {
     scale: 1,
-    place: (wanted, was) => {
+    place: (wanted, was, project) => {
       const [x0, y0, x1, y1] = modelBox(was);
       const lift = was.lift ?? 0;
+      // One on a bar's axis stays on it, whatever point is held: only along the bar does the point count. Of a part as high as the
+      // bar, which is on its bottom as well, that is so of a cylinder lying along it alone.
+      const along = made.kind === "cylinder" && (was.up === "+x" || was.up === "-x") && !was.tilt && (was.turn ?? 0) % 180 === 0;
+      if ((along || lift > SLACK) && isOnAxis(was, project)) {
+        const [a0, , a1] = modelBox({ ...wanted, at: [0, 0] });
+        const x = tidy(x0 + about[0] * (x1 - x0) - about[0] * (a1 - a0) - a0);
+        return putOnAxis({ ...wanted, at: [x, wanted.at[1]] }, project.design!.height * project.design!.scale, project.base.thickness);
+      }
       const held = [x0 + about[0] * (x1 - x0), y0 + about[1] * (y1 - y0), lift + about[2] * was.size[2]];
       // A part on the stock's bottom stays on it.
       const up = lift <= SLACK ? 0 : held[2] - about[2] * wanted.size[2];

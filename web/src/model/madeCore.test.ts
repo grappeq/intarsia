@@ -138,7 +138,7 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
         }
       });
     };
-    return { state: () => state, send, bringing, replacing, model, regions, add, built };
+    return { state: () => state, send, host, bringing, replacing, model, regions, add, built };
   }
 
   /** The part added, made to stand as `stance` says, with a pocket and a contour on its outline and a chamfer on its top rim where it has one. */
@@ -464,6 +464,69 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
       near(got.middle[1], 130);
       near(region.feature!.top ?? got.floor + (height * s + tall * c), 75 + (height * s + tall * c) / 2);
     }
+  });
+
+  /** Every way off the axis of the bar the part's middle is, mm. */
+  const offAxis = (a: ReturnType<typeof app>) => {
+    const { design, base } = a.state().project;
+    const [, y0, , y1] = modelBox(a.model());
+    return [(y0 + y1) / 2 - design!.height / 2, (a.model().lift ?? 0) + a.model().size[2] / 2 - base.thickness / 2];
+  };
+
+  it("adds a cylinder on the bar's axis, its shapes there too, and says nothing of its being off the bottom", async () => {
+    const a = app(axis(60, "round", 60));
+    a.bringing.checks = async () => [
+      { model: 1, kind: "lifted", refused: false, text: "It is lifted." },
+      { model: 1, kind: "pastEdge", refused: false, text: "It is past the edge." },
+    ];
+    const got = await addMade({ kind: "cylinder", diameter: 30, tall: 90 }, a.bringing);
+    offAxis(a).forEach((off) => near(off, 0, 0.001));
+    const outline = a.regions().find((r) => r.feature!.kind === "outline")!;
+    near(lies(outline).middle[1], 30);
+    near(lies(outline).floor, 15);
+    expect(got.text).toBe("Cylinder 1: ⌀30 × 90 mm. It is past the edge.");
+  });
+
+  it("has a lathe step cut a cylinder as it was added, and again once it is another size", async () => {
+    const bar = axis(15, "round", 15);
+    const a = app({ ...bar, design: { ...bar.design!, width: 50 } });
+    const run = (name: string, input: object) => runCommand(name, input as Record<string, unknown>, a.host);
+    a.send({ type: "setMachine", machine: { ...DEFAULT_MACHINE, holderDiameter: 30, holderHeight: 20, spindleDiameter: 50, axis: { backY: -20, jaws: "none", chuckDiameter: 50, tailstockDiameter: 70, jawsFace: 44 } } as AppState["machine"] });
+    await run("stock_set", { held: "axis", bar: "round", diameter: 15, width: 50, tailstock: false });
+    await addMade({ kind: "cylinder", diameter: 14, tall: 30 }, a.bringing);
+    const x = a.model().at[0];
+    await run("step_add", { type: "lathe", task: { from: x + 1, to: x + 3, ridge: 0.5, allowance: 0, clearingToolIds: ["m"] } });
+    expect(await a.built()).toEqual([true]);
+    // Held by the bottom: one on the axis stays on it all the same.
+    expect((await resizeMade(a.replacing, 1, { diameter: 13 }, [0, 0, 0])).how).toBe("replaced");
+    offAxis(a).forEach((off) => near(off, 0, 0.001));
+    expect(a.model().at[0]).toBeCloseTo(x, 6);
+    expect(await a.built()).toEqual([true]);
+  });
+
+  it("keeps a part on the bar's axis made another size, whatever point is held, and one that is not where it was held", async () => {
+    const a = app(axis(60, "round", 60));
+    await addMade({ kind: "cylinder", diameter: 30, tall: 90 }, a.bringing);
+    const right = () => modelBox(a.model())[2];
+    const was = right();
+    // As thick as the bar, then thin again: it is on the bottom and on the axis between.
+    for (const sizes of [{ diameter: 60 }, { diameter: 20 }, { tall: 40 }]) {
+      expect((await resizeMade(a.replacing, 1, sizes, [1, 1, 1])).how).toBe("replaced");
+      offAxis(a).forEach((off) => near(off, 0, 0.001));
+      near(right(), was, 0.001);
+    }
+    a.send({ type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, models: [{ ...a.model(), at: [a.model().at[0], a.model().at[1] - 5] }] } }) });
+    const low = modelBox(a.model())[1];
+    await resizeMade(a.replacing, 1, { diameter: 24 }, [0, 0, 0.5]);
+    near(modelBox(a.model())[1], low, 0.001);
+  });
+
+  it("keeps a cuboid on the stock's bottom of a bar, also one as high as the bar made lower", async () => {
+    const a = app(axis(30, "rectangular", 60));
+    await addMade({ kind: "cuboid", width: 40, height: 20, tall: 30 }, a.bringing);
+    expect(a.model().lift ?? 0).toBe(0);
+    await resizeMade(a.replacing, 1, { tall: 12 }, MIDDLE);
+    expect(a.model().lift ?? 0).toBe(0);
   });
 
   it("keeps the side up a shape was asked with where the 4th axis is switched off while its shapes are found", async () => {

@@ -153,7 +153,7 @@ export interface ReplaceAs {
   /** The scale the new part is read and placed at. */
   scale: number;
   /** Where the part goes, of the core's placing of it (`wanted`, which keeps the file's origin) and the part as it was. Fails in words to leave all as it is. */
-  place(wanted: PlacedModel, before: PlacedModel): PlacedModel;
+  place(wanted: PlacedModel, before: PlacedModel, project: Project): PlacedModel;
   /** The part's present shapes as they would be on the new part, which they are matched to those found by. */
   shapes(old: DesignRegion[], before: PlacedModel, wanted: PlacedModel, project: Project, found: readonly FoundShape[]): DesignRegion[];
   /** What is said where nothing was changed because something changed meanwhile: the part, or (`stale`) what its shapes are seen by. */
@@ -227,7 +227,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
     }
     if (body === undefined) delete wanted.body;
   }
-  if (as) wanted = as.place(wanted, before);
+  if (as) wanted = as.place(wanted, before, project);
   const found = await to.features(part, wanted);
   const facts = partWords(before, wanted);
   const old = allShapesOf(project.design, modelId);

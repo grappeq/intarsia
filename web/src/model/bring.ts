@@ -102,6 +102,8 @@ export interface BringAs {
   said(placed: PlacedModel): string;
   /** What is said where another project was opened meanwhile. */
   elsewhere: string;
+  /** What of the core's checks the notice leaves out. */
+  quiet: readonly ModelCheck["kind"][];
   /** A part of the project waiting for this file is not what was asked for: the new one is placed all the same. */
   again: true;
 }
@@ -181,7 +183,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   const bodies = bodyCount(part);
   if (bodies > 1) said.push(`The file has ${bodies} bodies, taken together: one of them can be chosen under Its file, with the part selected in Edit.`);
   try {
-    said.push(...(await to.checks(after)).filter((check) => check.model === placed.id).map((check) => check.text));
+    said.push(...(await to.checks(after)).filter((check) => check.model === placed.id && !as?.quiet.includes(check.kind)).map((check) => check.text));
   } catch (error) {
     // Said or not, the part is placed; but that nothing could be said is said.
     said.push(`How it sits in the stock could not be worked out: ${error instanceof Error ? error.message : String(error)}`);

@@ -240,7 +240,7 @@ export function sitOnBottom(design: Design, parts: readonly number[]): Design {
 }
 
 /** The lift that puts a part's middle at half the material's thickness. */
-const centreLift = (model: PlacedModel, thickness: number) => tidy(Math.min(MOST_AWAY, Math.max(0, (thickness - model.size[2]) / 2)));
+export const centreLift = (model: PlacedModel, thickness: number) => tidy(Math.min(MOST_AWAY, Math.max(0, (thickness - model.size[2]) / 2)));
 
 /** Each selected part with its middle at half the material's thickness, each by itself. */
 export function centreInHeight(design: Design, parts: readonly number[], thickness: number): Design {
