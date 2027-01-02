@@ -4,7 +4,7 @@ import { mirrorProject } from "../state/tabPlaces";
 import { greyedName, moveSelection, selectionBox } from "../state/arrangeParts";
 import { usePartTurns } from "./partTurns";
 import { dragHeld, editMode, setEditMode } from "../state/editMode";
-import { pressEscape, useModes } from "./modes";
+import { grouped, pressEscape, useModes } from "./modes";
 import { ModeButton } from "./modes/ModeButton";
 import { PlaceFields } from "./PlaceFields";
 import { ToolButton } from "./ToolButton";
@@ -198,9 +198,11 @@ export function ArrangeBar({ design }: { design: Design }) {
             </button>
           ))}
         </span>
-        {modes.all.map(({ mode, now }) => (
-          <span key={mode.name} className="tool-group" role="group" aria-label={mode.group}>
-            <ModeButton mode={mode} now={now} on={modes.on?.mode === mode} />
+        {grouped(modes.all, (one) => one.mode.group).map((group) => (
+          <span key={group[0].mode.name} className="tool-group" role="group" aria-label={group[0].mode.group}>
+            {group.map(({ mode, now }) => (
+              <ModeButton key={mode.name} mode={mode} now={now} on={modes.on?.mode === mode} />
+            ))}
           </span>
         ))}
         <span className="tool-group" aria-label="Mirror">

@@ -53,7 +53,7 @@ function ofMode<T>(name: string, ask: (now: ModeNow) => T): T {
 
 describe("the Move mode", () => {
   it("stands before Rotate, and alone drags what is selected", () => {
-    expect(MODES.map((m) => m.name).slice(0, 2)).toEqual(["move", "rotate"]);
+    expect(MODES.map((m) => m.name).slice(2, 4)).toEqual(["move", "rotate"]);
     app([1], []);
     expect(ofMode("move", (now) => [typeof now.drag, now.keepsFrame, now.why])).toEqual(["function", true, null]);
     for (const other of ["rotate", "scale"] as const) expect(ofMode(other, (now) => now.drag), other).toBeUndefined();

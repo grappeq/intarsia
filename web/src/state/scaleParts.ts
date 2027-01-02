@@ -47,7 +47,16 @@ interface Typed {
   value: number;
 }
 
-const line = oneByOne<Typed>(begin);
+// What waits in the line is what begins it: a percentage or a size of a part, and a size of a made shape (`scaleMade.ts`).
+const line = oneByOne<() => void>((run) => run());
+
+/** `run` in its turn, after the sizes typed before it. It takes the line while it works, and frees it when it is over. */
+export const queuePart = (run: () => void): void => line.ask(run);
+export const takePartLine = (): void => line.take();
+export function freePartLine(): void {
+  line.free();
+  line.next();
+}
 
 /** Whether a part is being scaled: no handle is taken hold of meanwhile. */
 export const scalingPart = (): boolean => line.busy();
@@ -124,7 +133,8 @@ function make(host: PartHost, then: Turned, to: number, field?: Field): void {
 export function typePart(host: PartHost, turned: Turned, field: Field, value: number): void {
   if (!Number.isFinite(value) || value <= 0 || !turned.part) return;
   askSize({ key: turned.key, field, scale: scaleAt(turned.part, field, value) });
-  line.ask({ host, target: turned.target, field, value });
+  const typed: Typed = { host, target: turned.target, field, value };
+  line.ask(() => begin(typed));
 }
 
 /** A handle let go of, with the part `to` times the size in its file. */

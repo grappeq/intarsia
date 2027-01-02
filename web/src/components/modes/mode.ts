@@ -55,15 +55,17 @@ export interface ModeNow {
 
 export interface Mode {
   name: ModeName;
-  /** The letter that turns it on and off, in lower case. */
-  key: string;
+  /** The letter that turns it on and off, in lower case; left out for a mode that has none. */
+  key?: string;
   /** Its name on its button and in the key list. */
   title: string;
-  /** What its button's group is called. */
+  /** What its button's group is called: modes of one group, listed one after another, stand in one. */
   group: string;
   icon: ToolIconName;
   /** Its rows of the key list, shown under `title` while it is on. */
   keys: KeyRow[];
+  /** Told when its button turns it on, before anything is drawn for it. */
+  chosen?(page: { putToolAway(): void; clearSelection(): void }): void;
   /** What Escape does before the mode ends: true where there was a step of the mode's own to take back. */
   escape?(): boolean;
   /** The drawing has gone over to the 3D view, or back from it. */

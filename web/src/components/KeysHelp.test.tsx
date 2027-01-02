@@ -73,7 +73,7 @@ describe("the mouse and keys of editing the drawing", () => {
     expect(keysFor("line", 1, "rotate")).toEqual(["Draw a line"]);
     // Every group is shown in some state.
     expect(keysFor(null, 1, "move")).toEqual(["Move", "View"]);
-    const reached = new Set([...cases.flatMap(([tool, selected]) => keysFor(tool, selected)), ...["move", "rotate", "scale"].flatMap((mode) => keysFor(null, 1, mode))]);
+    const reached = new Set([...cases.flatMap(([tool, selected]) => keysFor(tool, selected)), ...["cuboid", "cylinder", "move", "rotate", "scale"].flatMap((mode) => keysFor(null, 1, mode))]);
     expect([...reached].sort()).toEqual([...titles].sort());
     // Only the groups asked for are drawn, in the order asked for.
     const html = renderToStaticMarkup(<KeysHelp only={["View", "Draw a line"]} />);

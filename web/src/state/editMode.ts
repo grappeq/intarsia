@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { Spot } from "../model/turnAngles";
 import type { V3 } from "../model/turnRings";
 
-export type ModeName = "rotate" | "scale" | "move";
+export type ModeName = "rotate" | "scale" | "move" | "cuboid" | "cylinder";
 export type EditMode = ModeName | null;
 
 let mode: EditMode = null;

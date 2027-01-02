@@ -39,7 +39,7 @@ describe("model_make", () => {
   });
 
   it("is refused a size missing, one its kind has not, and one out of the limits", async () => {
-    expect((await run("model_make", { kind: "cuboid", width: 8, tall: 2 })).refused).toBe("The depth is not given.");
+    expect((await run("model_make", { kind: "cuboid", width: 8, tall: 2 })).refused).toBe("Height is not given.");
     expect((await run("model_make", { kind: "cylinder", diameter: 8, tall: 2, width: 3 })).refused).toContain("A cylinder has no width");
     expect((await run("model_make", { kind: "cylinder", diameter: 0.05, tall: 2 })).refused).toBeTruthy();
     expect((await run("model_make", { kind: "cylinder", diameter: 8, tall: 6000 })).refused).toBeTruthy();

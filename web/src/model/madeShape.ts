@@ -37,7 +37,8 @@ export function madeFault(shape: MadeShape): string | null {
   const values = madeValues(shape);
   for (const name of MADE_SIZES[shape.kind]) {
     const value = values[name];
-    const said = name === "tall" ? "The height" : name === "width" ? "The width" : name === "height" ? "The depth" : "The diameter";
+    // Named as its field and an agent's input are.
+    const said = name[0].toUpperCase() + name.slice(1);
     if (value === undefined || !Number.isFinite(value)) return `${said} is not given.`;
     if (r3(value) < LEAST_MADE) return `${said} must be at least ${LEAST_MADE} mm.`;
     if (r3(value) > MOST_MADE) return `${said} must be at most ${MOST_MADE} mm.`;

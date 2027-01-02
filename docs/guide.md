@@ -554,10 +554,37 @@ Escape ends it; that Escape leaves the selection alone.
   the size in its file, whatever it was when Scale was turned on, and it can be 10% to 1000%
   of it. One that stands on the material's bottom stands on it after. One that does not can only be
   made as large as fits above it: scale it from its bottom, or put it down first. One part at a time.
+- **A cuboid or a cylinder** made with **Add** (see *A cuboid or a cylinder by its size*) has
+  its own sizes in the row: W, H and Tall, or Diameter and Tall, each typed by itself, in mm, in
+  place of the percentage and the chain. The reference point stays, and a part on the bottom
+  stays on it; one that is not is refused a size that would reach it. A handle still scales
+  evenly, and the fields then show the sizes that come of it. Undo takes back one typed size.
 - **A part's shapes and steps.** The part shows its new size while its shapes are worked
   out, and a notice then says what became of them, as for a new version of its file. Steps
   keep its shapes. What is typed in a step, such as a depth, stays as it is, and a step whose
   tool no longer fits says so when it is made.
+
+### A cuboid or a cylinder by its size
+
+Beside the drawing tools, **Add: Cuboid** (a block) and **Add: Cylinder** (a can) add a 3D
+part of typed size, which is then a part like one from a STEP file: it has its shapes, and the
+same operations cut it (see *Cutting a part from its 3D model*).
+
+- **Sizes.** The row under the buttons takes **W**, **H** and **Tall**, or **Diameter** and
+  **Tall**, in mm, 0.1 to 5000. They start at 40 × 30, or a diameter of 30, as tall as the
+  stock is thick. **Add**, or Enter in a size, adds it; Escape or the button again leaves.
+- **Where it goes.** A dashed shape shows it, in the drawing and in 3D: on the stock's bottom,
+  in free room beside the parts and drawn shapes. With no room it comes in the middle, over what
+  is there, and the row says so, as it does of one taller than the stock. **Move** puts it
+  elsewhere.
+- **On the 4th axis** a cylinder lies along the bar: at first 40 mm long, and no thicker than
+  the bar or 30 mm. **Rotate** turns a cuboid or a cylinder.
+- **Names.** They are Cuboid 1, Cylinder 1 and so on in **Layers**, saved with the project;
+  Undo takes the last added out.
+- **Changing its size.** Select it and use **Scale**: its own sizes are typed one by one, and
+  a handle still scales it evenly.
+- **Shapes that share a space** stay separate parts, as any two parts do: they are warned
+  **Overlaps**, and cutting one can cut into the other. They are not joined.
 
 ### Drawing shapes
 
@@ -615,7 +642,8 @@ in its colour.
   *Cutting a part from its 3D model*. The foot of the list says the state of the stock once
   for all the parts, with the button that works it out, and holds **Ignore differences
   under** behind **More**.
-- **+** at the head adds a part from its STEP file.
+- **+** at the head adds a part from its STEP file. A cuboid or a cylinder is added while the
+  drawing is edited (see *A cuboid or a cylinder by its size*).
 - The eye hides a layer. A hidden layer's shapes cannot be picked, but the inlays and
   operations that use them cut them all the same, and say how many of their shapes are
   hidden.

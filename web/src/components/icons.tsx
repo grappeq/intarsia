@@ -200,6 +200,14 @@ const ARRANGE_ICONS = {
       <path d="M10.5 9.5L15 5M11.5 5H15v3.5" />
     </>
   ),
+  // A block and a can: a cuboid and a cylinder added by their sizes.
+  cuboid: <path d="M2.5 7.5h11v9h-11zM2.5 7.5l4-4h11l-4 4M17.5 3.5v9l-4 4" />,
+  cylinder: (
+    <>
+      <ellipse cx="10" cy="5" rx="6.5" ry="2.5" />
+      <path d="M3.5 5v10c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V5" />
+    </>
+  ),
   chain: <path d="M8.5 11.5a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.5 8.5a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1" />,
   chainOpen: <path d="M13 11.3l2.8-2.8a3 3 0 0 0-4.3-4.3L8.7 7M7 8.7l-2.8 2.8a3 3 0 0 0 4.3 4.3L11.3 13M5 3v2M3 5h2M15 17v-2M17 15h-2" />,
   mirrorX: (

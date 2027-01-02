@@ -60,7 +60,9 @@ export function ArrangePanel({ design }: { design: Design }) {
         <section>
           <h2>Editing the drawing</h2>
           <p className="status-line" role="status">
-            {drawTool === "line"
+            {mode === "cuboid" || mode === "cylinder"
+              ? `Type the ${mode}'s sizes above the drawing and press Add. The dashed shape shows where it will go.`
+              : drawTool === "line"
               ? "Drawing a line."
               : drawTool
               ? "Drag on the stock to draw the shape. It comes in selected, so that its size and place can be typed."

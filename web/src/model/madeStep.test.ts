@@ -23,7 +23,7 @@ describe("the sizes of a made shape", () => {
     expect(madeFault(cuboid(0.09, 1, 1))).toContain("at least 0.1 mm");
     expect(madeFault(cylinder(5001, 1))).toContain("at most 5000 mm");
     expect(madeFault(cylinder(1, NaN))).toContain("not given");
-    expect(madeFault(madeShape("cylinder", { tall: 3 }))).toContain("diameter");
+    expect(madeFault(madeShape("cylinder", { tall: 3 }))).toContain("Diameter");
     expect(() => stepOfMade(cuboid(0, 1, 1))).toThrow("at least");
   });
 

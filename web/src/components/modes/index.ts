@@ -1,4 +1,4 @@
-// The modes of the drawing's editing: Move, Rotate and Scale. One is on at a time (`state/editMode.ts`),
+// The modes of the drawing's editing: adding a cuboid or a cylinder, Move, Rotate and Scale. One is on at a time (`state/editMode.ts`),
 // and the toolbar, the flat drawing, the 3D view, the key list and Escape go over this list without naming any of them.
 //
 // To add a mode:
@@ -19,16 +19,30 @@ import { useEffect } from "react";
 import type { Design } from "../../core/types";
 import { editMode, modeForProject, setEditMode, useEditMode } from "../../state/editMode";
 import { useApp } from "../../state/store";
+import { cuboid, cylinder } from "../made/mode";
 import { move } from "../move/mode";
 import { rotate } from "../rotate/mode";
 import { scale } from "../scale/mode";
 import type { Mode } from "./mode";
 
 export const MODES: readonly Mode[] = [
+  cuboid,
+  cylinder,
   move,
   rotate,
   scale,
 ];
+
+/** `list` as the toolbar has it: those of one group that follow one another, together. */
+export function grouped<T>(list: readonly T[], groupOf: (one: T) => string): T[][] {
+  const out: T[][] = [];
+  for (const one of list) {
+    const last = out[out.length - 1];
+    if (last && groupOf(last[0]) === groupOf(one)) last.push(one);
+    else out.push([one]);
+  }
+  return out;
+}
 
 /** The mode that is on, or undefined. */
 export const modeOn = (): Mode | undefined => MODES.find((mode) => mode.name === editMode());

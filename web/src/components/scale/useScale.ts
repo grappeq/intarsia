@@ -1,16 +1,21 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { host as pageHost } from "../../agent/host";
 import type { Design } from "../../core/types";
-import { scalePartIn } from "../../model/live";
-import { scaleOf } from "../../model/scaledPart";
+import { replacingTo, scalePartIn } from "../../model/live";
+import { madeShown, type MadeShape, type MadeSize } from "../../model/madeShape";
+import { resizeMade } from "../../model/resizeMade";
+import { partName, scaleOf } from "../../model/scaledPart";
 import type { Pair } from "../../model/scaleSums";
+import { useParts } from "../../model/useOutlines";
+import { writing, writingKey } from "../../model/writing";
 import { ANCHORS } from "../../state/anchors";
 import { selectionBox, selectionTall } from "../../state/arrangeParts";
 import { useEditMode } from "../../state/editMode";
 import { stillHeld, type ScaleHost, type ScaleNow } from "../../state/scaleDrags";
 import { baseFor, forgetBase, previewNow, useScaleState } from "../../state/scaleMode";
 import { askedFactor, partNow, type PartHost } from "../../state/scaleParts";
+import { madeAsked, madeState, subscribeMadeSizes, typeMadeSize, type MadeHost } from "../../state/scaleMade";
 import { useApp, useDispatch } from "../../state/store";
 import { usePartTurns } from "../partTurns";
 
@@ -32,8 +37,18 @@ export function useScale(design: Design) {
   const preview = shown?.part && shown.part.id !== alone?.id ? null : shown;
   const turned = alone ? partNow({ ...project, design }, { project: project.id, shapes, parts, anchor, zRef }) : null;
   const factor = alone && turned ? askedFactor(turned.key, scaleOf(alone)) : null;
+  // A cuboid or a cylinder made here has its sizes typed one by one. While its new file is not read yet, as after a size typed, it
+  // is taken for what it was, so that its fields stay where they are.
+  const files = useParts(design.models);
+  const known = useRef<{ key: string; made: MadeShape } | null>(null);
+  const madeKey = alone ? `${project.id}|${alone.id}` : "";
+  const file = alone ? files.get(partName(alone)) : undefined;
+  if (file) known.current = file.made ? { key: madeKey, made: file.made } : null;
+  const madeFile = file ? file.made : known.current?.key === madeKey ? known.current.made : undefined;
+  const sizes = useSyncExternalStore(subscribeMadeSizes, madeState, madeState);
+  const resizing = !!turned && sizes.asked.some((one) => one.key === turned.key);
   // While a size typed or let go of is being made the shapes are being written: the fields then take what is typed next.
-  const busy = !!preview?.part || factor !== null;
+  const busy = !!preview?.part || factor !== null || resizing;
   const off = busy ? null : grey.size;
 
   let base: Pair = size;
@@ -68,6 +83,26 @@ export function useScale(design: Design) {
       }
     : undefined;
   const host: ScaleHost = { edit: (update) => dispatch({ type: "editDrawing", update }), parts: partHost };
+  const madeHost: MadeHost | undefined = app
+    ? {
+        project: () => app.state().project.id,
+        has: (part) => !!app.state().project.design?.models?.some((model) => model.id === part),
+        resize: (part, given, about) => writing.during(writingKey(app.state().project.id, part), () => resizeMade(replacingTo(app), part, given, about)),
+        say: (notice) => dispatch({ type: "notice", notice }),
+      }
+    : undefined;
+  // What the part measures, also while a handle is dragged.
+  const shownScale = factor ?? preview?.fx ?? 1;
+  const made =
+    alone && madeFile && (turned || off)
+      ? {
+          kind: madeFile.kind,
+          values: { ...madeShown(madeFile, scaleOf(alone) * shownScale), ...(turned ? madeAsked(turned.key, sizes) : {}) } as Partial<Record<MadeSize, number>>,
+          settled: sizes.settled,
+          off: !now.part,
+          type: (name: MadeSize, value: number) => turned && madeHost && typeMadeSize(madeHost, turned, name, value),
+        }
+      : null;
   latest.current = { now, host };
   return {
     ...state,
@@ -84,6 +119,7 @@ export function useScale(design: Design) {
     on,
     now,
     host,
+    made,
     /** How many times its size the part is shown while a typed size waits, or null. */
     factor,
     anchorIndex: anchor,

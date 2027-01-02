@@ -76,7 +76,7 @@ export const EDIT_KEYS: KeyGroup[] = [
     rows: [
       { keys: [["Delete"], ["Backspace"]], what: "Removes" },
       { keys: [["Ctrl", "D"]], what: "Copies beside" },
-      ...MODES.map((mode) => ({ keys: [[mode.key.toUpperCase()]], what: `${mode.title} mode` })),
+      ...MODES.flatMap((mode) => (mode.key ? [{ keys: [[mode.key.toUpperCase()]], what: `${mode.title} mode` }] : [])),
       { keys: [["Ctrl", "Z"]], what: "Undoes" },
       { keys: [["Ctrl", "Y"]], what: "Redoes" },
       { keys: [["Right click"]], what: "Layer, copy, delete" },

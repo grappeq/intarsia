@@ -1,0 +1,39 @@
+/* Adding a cuboid or a cylinder: its row in the toolbar (`modes/modes.css` has what every mode's row shares), and the dashed shape
+   in the flat drawing where it will go. */
+
+.made-row .primary {
+  padding-block: 2px;
+}
+/* What is said of the place hangs over the drawing's right side, under its view buttons: a line of the bar's own would move the
+   drawing as the numbers are typed. It takes no clicks. */
+.arrange-tools:has(.made-says) {
+  position: relative;
+}
+.made-says {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 46px);
+  right: 0;
+  max-width: min(340px, 100%);
+  padding: 4px 9px;
+  font-size: 12px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.made-ghost {
+  fill: color-mix(in srgb, var(--select) 16%, transparent);
+  stroke: var(--select);
+  stroke-width: 1.4px;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+/* Where the layers go under the view buttons (app.css), under them too. */
+@container (max-width: 520px) {
+  .made-says {
+    top: calc(100% + 80px);
+  }
+}

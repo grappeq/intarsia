@@ -5,7 +5,7 @@ vi.mock("../../core/client", () => ({ core: {} }));
 import { editMode, setEditMode } from "../../state/editMode";
 import { rotateState, setSitting } from "../../state/rotateMode";
 import { EDIT_KEYS, keysFor } from "../editKeys";
-import { modeOn, MODES, pressEscape } from "./index";
+import { grouped, modeOn, MODES, pressEscape } from "./index";
 
 /** A page that records what Escape did to it. */
 function page(drawTool = false) {
@@ -16,16 +16,24 @@ function page(drawTool = false) {
 beforeEach(() => setEditMode(null));
 
 describe("the list of modes", () => {
-  it("has a letter of its own for each, none taken by another key of the drawing, and rows in the key list", () => {
-    const letters = MODES.map((mode) => mode.key);
+  it("has a letter of its own where it has one, none taken by another key of the drawing, and rows in the key list", () => {
+    const letters = MODES.flatMap((mode) => mode.key ?? []);
     expect(new Set(letters).size).toBe(letters.length);
     for (const mode of MODES) {
       // Z, Y, A and D are the drawing's own (`editKeys.ts`).
-      expect(mode.key).toMatch(/^[bce-x]$/);
+      if (mode.key) expect(mode.key).toMatch(/^[bce-x]$/);
       expect(keysFor(null, 1, mode.name)).toEqual([mode.title, "View"]);
       expect(EDIT_KEYS.find((group) => group.title === mode.title)?.rows).toBe(mode.keys);
-      expect(EDIT_KEYS.find((group) => group.title === "Change")?.rows.map((row) => row.what)).toContain(`${mode.title} mode`);
+      const changes = EDIT_KEYS.find((group) => group.title === "Change")!.rows.map((row) => row.what);
+      expect(changes.includes(`${mode.title} mode`)).toBe(mode.key !== undefined);
     }
+  });
+});
+
+describe("the toolbar's groups", () => {
+  it("has adding a cuboid and a cylinder side by side in one group, first, and each other mode in its own", () => {
+    expect(grouped(MODES, (mode) => mode.group).map((group) => group.map((mode) => mode.name))).toEqual([["cuboid", "cylinder"], ["move"], ["rotate"], ["scale"]]);
+    expect(grouped([1, 1, 2, 1], String)).toEqual([[1, 1], [2], [1]]);
   });
 });
 

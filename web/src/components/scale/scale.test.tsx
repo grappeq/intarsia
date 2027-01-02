@@ -50,8 +50,8 @@ const handles = (scale: Scale) => renderToStaticMarkup(<svg>{<ScaleHandles2D sca
 
 describe("the Scale mode", () => {
   it("comes after Rotate, with S", () => {
-    expect(MODES.map((mode) => mode.name)).toEqual(["move", "rotate", "scale"]);
-    expect([MODES[2].key, MODES[2].title]).toEqual(["s", "Scale"]);
+    expect(MODES.map((mode) => mode.name)).toEqual(["cuboid", "cylinder", "move", "rotate", "scale"]);
+    expect([MODES[4].key, MODES[4].title]).toEqual(["s", "Scale"]);
     setEditMode(null);
   });
 
@@ -123,5 +123,27 @@ describe("the Scale mode", () => {
     expect(out).toContain("scale-start");
     expect(out).toContain("200%");
     expect(out.match(/role="button"/g)).toHaveLength(1);
+  });
+});
+
+describe("the Scale mode's row of a cuboid or a cylinder made here", () => {
+  const sizes = (kind: "cuboid" | "cylinder", values: Record<string, number>, off = false) =>
+    row(ofPart({ made: { kind, values, off, settled: { width: 0, height: 0, tall: 0, diameter: 0 }, type: () => undefined } }));
+  const labels = (html: string) => [...html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((m) => m[1]);
+
+  it("has its own sizes, each to be typed, and no chain or percentage", () => {
+    const html = sizes("cuboid", { width: 48, height: 24.5, tall: 6 });
+    expect(labels(html)).toEqual(["W", "H", "Tall"]);
+    expect(html).toContain('value="24.5"');
+    expect(html).not.toContain("readOnly");
+    expect(html).not.toContain("Keep the proportions");
+    // The two grids of the reference point stay.
+    expect(html.match(/<button/g)!.length).toBeGreaterThanOrEqual(9);
+    expect(labels(sizes("cylinder", { diameter: 20, tall: 30 }))).toEqual(["Diameter", "Tall"]);
+  });
+
+  it("is greyed while the part cannot be changed, and a part without it is as before", () => {
+    expect(sizes("cylinder", { diameter: 20, tall: 30 }, true).match(/<input[^>]*disabled=""/g)).toHaveLength(2);
+    expect(labels(row(ofPart()))).toEqual(["W", "H", "Tall", "Scale"]);
   });
 });
