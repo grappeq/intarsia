@@ -37,6 +37,7 @@ const whole: Required<ReadPart> = {
   kinds: { plane: 1, cylinder: 1 },
   faces: KINDS.map((kind, i) => face(kind, i * 2)),
   facesSetAside: true,
+  made: { kind: "cuboid", width: 80, height: 60, tall: 12 },
 };
 
 describe("a part of another size", () => {

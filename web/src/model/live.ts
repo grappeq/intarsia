@@ -29,6 +29,7 @@ import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
 import { createParts, MissingModel, type PartCache } from "./parts";
 import { ANGLE, createReader, DEFLECTION, type ReaderWorker } from "./reader";
+import { withMade } from "./madeRead";
 import { partName, readScaled, type PartOf } from "./scaledPart";
 import { scalePart, type PartScaled, type Scaling } from "./scalePart";
 import { turnPart, type About, type PartTurn, type Turning } from "./turnPart";
@@ -68,7 +69,7 @@ home.nameModelsBy((fingerprint) => host()?.state().project.design?.models?.find(
 
 /** The part of a model: see `createParts`. A model the browser does not have is fetched from the place in use. */
 export const partOf = createParts(
-  readScaled((bytes, deflection, watch) => reader.read(bytes, deflection, watch)),
+  withMade(readScaled((bytes, deflection, watch) => reader.read(bytes, deflection, watch))),
   async (fingerprint) => (await home.models.get(fingerprint))?.bytes,
   keptParts,
   home.modelsWhere,

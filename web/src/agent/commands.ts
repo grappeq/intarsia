@@ -169,7 +169,7 @@ import { AXIS_STOCK_FIELDS, touchesAxis } from "./axisStock";
 import { barReachCommand } from "./barReach";
 import { stockWithStartFace } from "./jawsStart";
 import { machineCommands } from "./machine";
-import { scaleCommand } from "./scaleModel";
+import { sizeCommands } from "./madeShapes";
 import { facesCommand, picksGiven, withPicks } from "./pickedFaces";
 import { withFinishing } from "./finish";
 import { isHeld } from "../components/givenOut";
@@ -4130,7 +4130,7 @@ export const COMMANDS: Command[] = withFinishing([
   },
   ...machineCommands((code, text) => new CommandError(code, text)),
   barReachCommand((code, text) => new CommandError(code, text)),
-  scaleCommand((code, text) => new CommandError(code, text), describeModel),
+  ...sizeCommands((code, text) => new CommandError(code, text), describeModel),
 ], (code, text) => new CommandError(code, text));
 
 /** Moves, turns, scales or mirrors shapes as one undo step, and answers where they lie now. */

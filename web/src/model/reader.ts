@@ -4,6 +4,7 @@
 // that is made up.
 
 import { Cancelled } from "../core/calls";
+import type { MadeShape } from "./madeShape";
 
 /** A part as the reader gives it. */
 export interface ReadPart {
@@ -32,6 +33,8 @@ export interface ReadPart {
   faces?: PartFace[];
   /** The faces were made and set aside, as not what a part's faces are: the part is used without them, its holes told from its triangles. */
   facesSetAside?: boolean;
+  /** For a file the app wrote itself (madeStep.ts): the shape and the sizes of the file, not of the part where it is scaled. */
+  made?: MadeShape;
 }
 
 /** What a face's surface is. "other" for any the core does not tell apart, such as a spline. */

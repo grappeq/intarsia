@@ -3,12 +3,12 @@
 // is given, so that it can be tested.
 
 import { Cancelled, isCancelled } from "../core/calls";
-import type { FoundShape, ModelCheck, PlacedModel, Project } from "../core/types";
+import type { Design, FoundShape, ModelCheck, PlacedModel, Project } from "../core/types";
 import { normaliseDesign } from "../state/model";
 import { modelsOf, MOST_MODEL_BYTES } from "../storage/modelFile";
 import { bodyCount } from "./bodies";
 import { movedFound, withFeatures } from "./features";
-import { placeNew } from "./place";
+import { placeNew, type NewModel } from "./place";
 import type { ReadPart, ReadProgress, ReadWatch } from "./reader";
 import type { ShapesWatch } from "./shapesRun";
 import type { PartOf } from "./scaledPart";
@@ -91,13 +91,26 @@ export type Brought =
 
 const mm = (size: readonly number[]) => size.map((n) => +n.toFixed(2)).join(" by ");
 
+/** What is another way for a part the app makes itself (addMade.ts) than for a file brought in. */
+export interface BringAs {
+  /**
+   * The drawing with the part placed in it, and the part. `project` is the open project as it is when asked, its drawing normalised.
+   * The part may be given another name than the file's.
+   */
+  place(model: NewModel, project: Project): { design: Design; placed: PlacedModel };
+  /** What the notice says first. */
+  said(placed: PlacedModel): string;
+  /** A part of the project waiting for this file is not what was asked for: the new one is placed all the same. */
+  again: true;
+}
+
 /**
  * Brings a STEP file into the open project: it is read, kept beside the projects under the fingerprint of its bytes, and its part
  * placed in the stock, stood on its thinnest side in the middle of the page. A project without a drawing gets its page from the
  * part. Fails for a file that cannot be read, and for a part that is no part to place. Called off by `watch.signal` before the
  * part is placed, it fails as `Cancelled` and the project is as it was.
  */
-export async function bringModel(file: { name: string; bytes: Uint8Array }, to: Bringing, watch?: BringWatch): Promise<Brought> {
+export async function bringModel(file: { name: string; bytes: Uint8Array }, to: Bringing, watch?: BringWatch, as?: BringAs): Promise<Brought> {
   const stopped = () => {
     if (watch?.signal?.aborted) throw new Cancelled();
   };
@@ -127,7 +140,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   const elsewhere: Brought = { how: "kept", text: `${file.name} was read, but another project was opened meanwhile: it is not placed. Bring it again to place it.` };
   const now = to.project();
   if (now.id !== into) return elsewhere;
-  if (!had && modelsOf(now).includes(fingerprint)) {
+  if (!as?.again && !had && modelsOf(now).includes(fingerprint)) {
     // The file of a part that is placed already and was not kept here: it is what was asked for, and is not placed again.
     return { how: "awaited", fingerprint, text: `${file.name} is the STEP file this project's part was waiting for. It is kept now.` };
   }
@@ -137,7 +150,8 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   // changed meanwhile and it goes elsewhere, they are carried there. When they cannot be worked out, it is placed without, and
   // that is said.
   const drawing = (project: Project) => project.design && normaliseDesign(project.design);
-  const asked = placeNew(model, drawing(now)).placed;
+  const place = (project: Project) => (as ? as.place(model, { ...project, design: drawing(project) }) : placeNew(model, drawing(project)));
+  const asked = place(now).placed;
   let found: FoundShape[] = [];
   let unfound: string | null = null;
   try {
@@ -152,14 +166,14 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   watch?.onPlacing?.();
   const after = await to.change((project) => {
     if (project.id !== into) return project;
-    const { design, placed } = placeNew(model, drawing(project));
+    const { design, placed } = place(project);
     return { ...project, design: withFeatures(design, placed.id, movedFound(found, asked, placed), project.steps) };
   });
   // The part just placed: the last of this model in the drawing.
   const placed = after.id === into ? (after.design?.models ?? []).filter((one) => one.fingerprint === fingerprint).at(-1) : undefined;
   if (!placed) return elsewhere;
 
-  const said = [`${file.name}: a part ${mm(placed.size)} mm, stood on its thinnest side.`];
+  const said = [as ? as.said(placed) : `${file.name}: a part ${mm(placed.size)} mm, stood on its thinnest side.`];
   if (unfound) said.push(`Its shapes were not written: ${unfound}`);
   // As many as can be chosen from: those the reader told apart.
   const bodies = bodyCount(part);

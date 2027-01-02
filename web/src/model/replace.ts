@@ -15,7 +15,7 @@ import { allShapesOf, carrying, isMatching, NEAR, sameStanding, withMatched, typ
 import type { Found } from "./notes";
 import { carriable, ownSize, turnedTo } from "./place";
 import type { ReadPart } from "./reader";
-import { scaleOf, type PartOf } from "./scaledPart";
+import { scaleOf, withScale, type PartOf } from "./scaledPart";
 import { stepsWithLevelsCarried } from "./levels";
 import { stockOf } from "./undersideThickness";
 
@@ -148,6 +148,18 @@ export function replacedWords(name: string, what: Rematched, part: readonly stri
 /** An error's words, without the full stop that the sentence round them gives. */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, "") + ".";
 
+/** What is another way for a part the app makes another size itself (resizeMade.ts) than for a new version of a file. */
+export interface ReplaceAs {
+  /** The scale the new part is read and placed at. */
+  scale: number;
+  /** Where the part goes, of the core's placing of it (`wanted`, which keeps the file's origin) and the part as it was. Fails in words to leave all as it is. */
+  place(wanted: PlacedModel, before: PlacedModel): PlacedModel;
+  /** The part's present shapes as they would be on the new part, which they are matched to those found by. */
+  shapes(old: DesignRegion[], before: PlacedModel, wanted: PlacedModel, project: Project): DesignRegion[];
+  /** What is said where nothing was changed because something changed meanwhile: the part, or (`stale`) what its shapes are seen by. */
+  dropped(stale: boolean): string;
+}
+
 /**
  * Brings a new version of the file of part `modelId`: the file is read and kept, and in one step of the drawing the part becomes of
  * it, placed so that the file's origin stays where it was in the stock, with side up, turn, lift, scale and body kept, where the new file
@@ -161,26 +173,27 @@ const words = (error: unknown) => (error instanceof Error ? error.message : Stri
  * where the stock or the turns its shapes are seen by changed (`seenBy`). Fails too for a part made so small that the new file is
  * read too coarsely for all of its bodies: those after one left out would be counted otherwise, and the part be of another.
  */
-export async function replaceModel(file: { name: string; bytes: Uint8Array }, modelId: number, to: Replacing): Promise<Replaced> {
+export async function replaceModel(file: { name: string; bytes: Uint8Array }, modelId: number, to: Replacing, as?: ReplaceAs): Promise<Replaced> {
   const tooLarge = bytesFault(file.bytes.length);
   if (tooLarge) throw new Error(`${file.name} cannot be brought in: ${tooLarge}.`);
   const project = to.project();
   const before = project.design?.models?.find((model) => model.id === modelId);
   if (!before || !project.design) throw new Error(`There is no part ${modelId}.`);
   const fingerprint = await to.fingerprintOf(file.bytes);
-  if (fingerprint === before.fingerprint) return { how: "same", text: `${file.name} is the file the part is of already: nothing changed.` };
+  const scale = as?.scale ?? scaleOf(before);
+  if (fingerprint === before.fingerprint && scale === scaleOf(before)) return { how: "same", text: `${file.name} is the file the part is of already: nothing changed.` };
   let part: ReadPart;
   let bodiesInFile: number;
   try {
-    part = await to.read({ fingerprint, scale: before.scale }, file.bytes);
+    part = await to.read(withScale<PartOf>({ fingerprint }, scale), file.bytes);
     // Only a part smaller than its file is read less finely than the file is.
-    bodiesInFile = scaleOf(before) < 1 ? bodyCount(await to.read({ fingerprint }, file.bytes)) : bodyCount(part);
+    bodiesInFile = scale < 1 ? bodyCount(await to.read({ fingerprint }, file.bytes)) : bodyCount(part);
   } catch (error) {
     const why = (error instanceof Error ? error.message : String(error)).replace(/^importStep:\s*/, "");
     throw new Error(`${file.name} could not be read as a STEP file: ${why}`);
   }
   if (bodiesInFile !== bodyCount(part))
-    throw new Error(`${file.name} cannot be brought in at ${fmt(Math.round(scaleOf(before) * 10000) / 100)}% of its size: read for so small a part, not every body of it is there. Make the part larger first.`);
+    throw new Error(`${file.name} cannot be brought in at ${fmt(Math.round(scale * 10000) / 100)}% of its size: read for so small a part, not every body of it is there. Make the part larger first.`);
   const fault = sizeFault(part.size);
   if (fault) throw new Error(`${file.name} cannot be placed: ${fault}.`);
   await to.keep({ fingerprint, name: file.name, bytes: file.bytes });
@@ -192,7 +205,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   const bodies = bodyCount(part);
   const body = before.body !== undefined && before.body < bodies && bodies > 1 ? before.body : undefined;
   if (before.body !== undefined && body === undefined) said.push(bodies > 1 ? `The new file has ${bodies} bodies, and no body ${before.body + 1}: the part is all of them.` : "The new file has one body: the part is all of it.");
-  const { body: _body, ...rest } = before;
+  const { body: _body, ...rest } = withScale(before, scale);
   const asked: PlacedModel = { ...rest, fingerprint, name: file.name, ...(body !== undefined ? { body } : {}), size: ownSize(part, body, before) };
   // Placed by the core so that the file's origin stays where it was. Only where the old file is not kept here, by the corner of its
   // box, which is said; any other failure stops it, in the core's words, with nothing changed.
@@ -208,21 +221,23 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
     said.push(`The old file, ${before.name}, is not here: the part is placed by the corner of its box.`);
   } else {
     try {
-      wanted = { ...(await to.refit(before, was, part, body)), fingerprint, name: file.name, ...(body !== undefined ? { body } : {}) };
+      wanted = withScale({ ...(await to.refit(before, was, part, body)), fingerprint, name: file.name, ...(body !== undefined ? { body } : {}) }, scale);
     } catch (error) {
       throw new Error(`${file.name} was not brought in: the core could not place it as the old file lay: ${words(error)}`);
     }
     if (body === undefined) delete wanted.body;
   }
+  if (as) wanted = as.place(wanted, before);
   const found = await to.features(part, wanted);
   const facts = partWords(before, wanted);
   const old = allShapesOf(project.design, modelId);
+  const likely = as ? as.shapes(old, before, wanted, project) : old;
   const matches = await to.match(
-    old.map(({ outer, holes, feature }) => ({ outer, holes, feature: feature! })),
+    likely.map(({ outer, holes, feature }) => ({ outer, holes, feature: feature! })),
     found.shapes,
   );
   if (!isMatching(matches, old.length, found.shapes.length)) throw new Error("The core's matching of the part's shapes is not one to its shapes: nothing was changed.");
-  const keys = await keysCarried(to, old, matches, found.shapes);
+  const keys = await keysCarried(to, likely, matches, found.shapes);
 
   // The project as it is now: the part as it was asked about, or moved, turned or lifted since, with its shapes as they were.
   const seen = seenBy(project);
@@ -251,7 +266,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   });
   const done = made as { placed: PlacedModel; what: Rematched } | null;
   if (!done || after.design?.models?.find((model) => model.id === modelId)?.fingerprint !== fingerprint)
-    return { how: "dropped", text: `${file.name} was read and kept, but ${stale ? "the stock or the turns were" : "the part was"} changed meanwhile: it was not replaced. Bring it again to replace it.` };
+    return { how: "dropped", text: as ? as.dropped(stale) : `${file.name} was read and kept, but ${stale ? "the stock or the turns were" : "the part was"} changed meanwhile: it was not replaced. Bring it again to replace it.` };
   return {
     how: "replaced",
     placed: done.placed,

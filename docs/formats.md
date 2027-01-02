@@ -929,6 +929,23 @@ by a cut through the stock, and an underside that is not cut. The box is that of
 turned by `turn`: a part that is not itself a box, turned off the square, lies inside it
 without filling it, and may be said to reach past an edge that only its box crosses.
 
+#### A STEP file the app writes itself
+
+A cuboid or a cylinder of typed size is a model like any other: the app writes its STEP file
+(`web/src/model/madeStep.ts`), AP214 in millimetres, one solid, and keeps it under its
+fingerprint. The project says nothing of it beyond the fields above, with a `name` such as
+`Cuboid 1`, which has no ending. The file's origin is in the middle of the base, which lies at
+z = 0: a cuboid's width is along x, its height along y; a cylinder's axis is z. Every size is
+from 0.1 to 5000 mm, to 0.001.
+
+The same sizes give the same bytes, and so the same fingerprint: no date of writing is in the
+header. The header's description names the shape and its sizes, as in
+`FILE_DESCRIPTION(('Intarsia cuboid 40 x 30 x 20 mm'),'2;1');` or
+`'Intarsia cylinder 20 x 30 mm'` (diameter, then height). A file is taken for one the app wrote
+only if writing those sizes again gives it to the byte; a file changed in any way is an
+ordinary STEP file. A part of such a file can have its sizes typed again, which writes a new
+file and drops the part's `scale`.
+
 #### A model's part
 
 What the reader of STEP files makes of a model, and what everything that works with the
