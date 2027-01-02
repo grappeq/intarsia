@@ -22,10 +22,16 @@ const SHARE: f64 = 0.1;
 /// By how much less than half the turn a cylinder may be away in one piece and still goes round its
 /// middle, radians: a strap's round end is just half of one, and does not.
 const LESS: f64 = 0.05;
+/// How near the axis the middle of any of them counts, mm. A part one cylinder of which lies within
+/// 0.05 mm of its outline for a tenth of the turn is turned, and that is so up to 1.02 mm off: there
+/// it is rather said for nothing than not.
+const TURNED: f64 = 1.1;
+/// Less than this along the bar is no place, mm.
+const SHORT: f64 = 0.01;
 
 /// How far off the axis the middle of the largest cylinder of the part lies that
 /// runs along the bar somewhere from `from` to `to`, mm. A hole is none, and neither
-/// is the rounding of a corner: its middle is not the part's. None where the part has
+/// is the rounding of a corner far off the axis: its middle is not the part's. None where the part has
 /// no such cylinder.
 pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64> {
     // A mesh whose triangles all look inwards is one turned inside out.
@@ -33,7 +39,8 @@ pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64
     let cell = |p: [f64; 2]| p.map(|v| (v / ONE).round() as i64);
     // Each once: a face of a cylinder is two triangles or more.
     let mut seen = HashSet::new();
-    let mut faces: Vec<[[f64; 2]; 2]> = triangles.iter().filter_map(|t| face(t, from, to)).collect();
+    let lying: Vec<Lying> = triangles.iter().filter_map(|t| face(t, from, to)).collect();
+    let mut faces: Vec<[[f64; 2]; 2]> = lying.iter().map(|one| one.line).collect();
     faces.iter_mut().filter(|_| inside_out).for_each(|line| line.reverse());
     faces.retain(|line| seen.insert(line.map(cell)));
     // Side by side: one ends where the next begins, the part to its left.
@@ -52,19 +59,40 @@ pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64
     }
     // The largest: of all with as much of the turn as counts that are the part's own.
     let mut most: Option<Circle> = None;
+    let mut not: Vec<Circle> = Vec::new();
     for (one, _) in &pairs {
         let (at, radius, _) = *one;
-        if most.is_some_and(|most| radius <= most.1 + NEAR) {
+        let asked = |(middle, r, _): &Circle| near(*middle, at, ONE) && (r - radius).abs() < ONE;
+        if most.is_some_and(|most| radius <= most.1 + NEAR) || not.iter().any(asked) {
             continue;
         }
         let same = || pairs.iter().filter(|((middle, r, _), _)| near(*middle, at, NEAR) && (r - radius).abs() < NEAR);
         let enough = same().map(|((.., turn), _)| turn).sum::<f64>() >= SHARE * TAU;
-        let holds_it = || faces.iter().flatten().all(|p| near(*p, at, radius + NEAR));
-        if enough && (goes_round(at, same().flat_map(|(_, corners)| corners)) || holds_it()) {
+        let own = || near(at, [0.0; 2], TURNED) || goes_round(at, same().flat_map(|(_, corners)| corners)) || alone(&lying, at, radius);
+        if enough && own() {
             most = Some(*one);
+        } else if enough {
+            not.push(*one);
         }
     }
     most.map(|([y, z], ..)| length(y, z))
+}
+
+/// Whether the cylinder is somewhere along the bar where no face of the part lies further out from
+/// its middle: there it is the part, however little of the turn there is of it.
+fn alone(lying: &[Lying], at: [f64; 2], radius: f64) -> bool {
+    let out = |one: &Lying| one.line.map(|p| length(p[0] - at[0], p[1] - at[1]) - radius);
+    let mut past: Vec<[f64; 2]> = lying.iter().filter(|one| out(one).iter().any(|far| *far > NEAR)).map(|one| one.span).collect();
+    past.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut covered: Vec<[f64; 2]> = Vec::new();
+    for [a, b] in past {
+        match covered.last_mut() {
+            Some(last) if a <= last[1] + SHORT => last[1] = last[1].max(b),
+            _ => covered.push([a, b]),
+        }
+    }
+    let its = lying.iter().filter(|one| out(one).iter().all(|far| far.abs() < NEAR)).map(|one| one.span);
+    its.filter(|[a, b]| b - a > SHORT).any(|[a, b]| !covered.iter().any(|[c, d]| *c <= a + SHORT && *d >= b - SHORT))
 }
 
 /// Whether what there is of a cylinder, by its corners, goes round its middle: less than half the
@@ -81,9 +109,16 @@ fn near(a: [f64; 2], b: [f64; 2], within: f64) -> bool {
     length(a[0] - b[0], a[1] - b[1]) < within
 }
 
-/// A triangle that lies along the bar as it is seen from the bar's end: a line,
-/// the part to its left. None for one that does not, or is not in the stretch.
-fn face(t: &Triangle, from: f64, to: f64) -> Option<[[f64; 2]; 2]> {
+/// A triangle that lies along the bar.
+struct Lying {
+    /// It as it is seen from the bar's end, the part to its left.
+    line: [[f64; 2]; 2],
+    /// From where to where along the bar it is, of the stretch.
+    span: [f64; 2],
+}
+
+/// The triangle as it lies along the bar. None for one that does not, or is not in the stretch.
+fn face(t: &Triangle, from: f64, to: f64) -> Option<Lying> {
     let xs = t.map(|p| p[0]);
     let (low, high) = (xs[0].min(xs[1]).min(xs[2]), xs[0].max(xs[1]).max(xs[2]));
     if !(low < to && high > from) {
@@ -106,7 +141,8 @@ fn face(t: &Triangle, from: f64, to: f64) -> Option<[[f64; 2]; 2]> {
     let out = [u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     // The way out is to the right of a line with the part to its left.
     let right = out[0] * along[1] - out[1] * along[0];
-    Some(if right > 0.0 { [seen[i], seen[j]] } else { [seen[j], seen[i]] })
+    let line = if right > 0.0 { [seen[i], seen[j]] } else { [seen[j], seen[i]] };
+    Some(Lying { line, span: [low.max(from), high.min(to)] })
 }
 
 /// Six times what a triangle adds to the part's volume, less than 0 where it

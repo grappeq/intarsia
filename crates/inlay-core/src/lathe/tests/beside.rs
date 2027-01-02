@@ -1,7 +1,7 @@
 //! How far off the axis a part's cylinder lies, of parts by chance set beside it.
 
 use super::super::beside_the_axis;
-use super::shapes::{about_the_axis, turned, Chance};
+use super::shapes::{about_the_axis, skin, turned, Chance, Ring};
 use crate::model::Triangle;
 
 fn moved(triangles: &[Triangle], [y, z]: [f64; 2]) -> Vec<Triangle> {
@@ -43,8 +43,13 @@ fn the_largest_is_said_and_a_part_without_one_has_none() {
 
 /// The part whose outline across the bar is this, its corners in order round it.
 fn along(ring: &[[f64; 2]]) -> Vec<Triangle> {
+    between(ring, [0.0, 10.0])
+}
+
+/// The same from one place along the bar to another.
+fn between(ring: &[[f64; 2]], [from, to]: [f64; 2]) -> Vec<Triangle> {
     let at = |x: f64, k: usize| [x, ring[k % ring.len()][0], ring[k % ring.len()][1]];
-    (0..ring.len()).flat_map(|k| [[at(0.0, k), at(10.0, k), at(10.0, k + 1)], [at(0.0, k), at(10.0, k + 1), at(0.0, k + 1)]]).collect()
+    (0..ring.len()).flat_map(|k| [[at(from, k), at(to, k), at(to, k + 1)], [at(from, k), at(to, k + 1), at(from, k + 1)]]).collect()
 }
 
 /// So much of a circle about `at`, from one angle to another in degrees, in so many faces.
@@ -63,9 +68,13 @@ fn a_corner_beside_a_flat_is_no_cylinder() {
                 let out = (flat / a.cos().abs().max(a.sin().abs())).min(2.97);
                 [out * a.cos(), out * a.sin()]
             }).collect();
+            // Corners on the round with both beside them on it too, each of which is a side of the turn.
+            let on = |k: usize| (ring[k % ring.len()][0].hypot(ring[k % ring.len()][1]) - 2.97).abs() < 1e-9;
+            let left = (0..ring.len()).filter(|k| on(k + ring.len() - 1) && on(*k) && on(k + 1)).count() as f64 / ring.len() as f64;
             for off in [[0.0; 2], [3.0, -4.0]] {
                 let (got, want) = (beside_the_axis(&moved(&along(&ring), off), 0.0, 10.0), off[0].hypot(off[1]));
                 assert!(got.is_none_or(|got| (got - want).abs() < 0.01), "{round} {flat}: {got:?} for {want}");
+                assert!(got.is_some() || left < 0.101, "{round} {flat}: nothing for {want}");
             }
         }
     }
@@ -75,7 +84,7 @@ fn a_corner_beside_a_flat_is_no_cylinder() {
 #[test]
 fn a_rounded_edge_is_no_cylinder_of_the_part() {
     for faces in [3, 4, 8, 30] {
-        for r in [0.5, 1.0, 3.0, 4.5] {
+        for r in [0.5, 1.0, 3.0, 4.0] {
             let to = 5.0 - r;
             let corners = [[to, to], [-to, to], [-to, -to], [to, -to]];
             let ring: Vec<[f64; 2]> = corners.into_iter().zip([0.0, 90.0, 180.0, 270.0]).flat_map(|(at, a)| arc(at, r, [a, a + 90.0], faces)).collect();
@@ -107,5 +116,38 @@ fn a_cylinder_that_is_not_whole_is_found() {
                 assert!(got.is_some_and(|got| (got - off[0].hypot(off[1])).abs() < 0.01), "{i}: {got:?} for {off:?}");
             }
         }
+    }
+}
+
+/// Half a cylinder with something wider on it at another place along the bar is the part's own
+/// there: a square head, and a boss halfway.
+#[test]
+fn half_a_cylinder_beside_a_wider_head_is_found() {
+    let half = arc([0.0; 2], 5.0, [0.0, 180.0], 30);
+    let head = [[8.0, -8.0], [8.0, 8.0], [-8.0, 8.0], [-8.0, -8.0]];
+    for off in [[0.1, 0.0], [0.6, 0.8], [3.0, -4.0]] {
+        for wider in [[10.0, 14.0], [4.0, 7.0]] {
+            let round = [between(&half, [0.0, wider[0]]), between(&head, wider), between(&half, [wider[1], 20.0])].concat();
+            is(beside_the_axis(&moved(&round, off), 0.0, 20.0), off[0].hypot(off[1]));
+        }
+        // One face of it goes on beside the boss, in one piece.
+        let round = [between(&half, [0.0, 20.0]), between(&head, [4.0, 7.0])].concat();
+        is(beside_the_axis(&moved(&round, off), 0.0, 20.0), off[0].hypot(off[1]));
+    }
+    // On the axis it is the part's, and not a thinner pin beside the axis.
+    let pin = arc([2.0, 1.0], 1.0, [0.0, 354.0], 59);
+    let part = [between(&half, [0.0, 10.0]), between(&head, [0.0, 10.0]), between(&pin, [10.0, 20.0])].concat();
+    is(beside_the_axis(&part, 0.0, 20.0), 0.0);
+}
+
+/// A part that is turned although it is off the axis has its cylinder found, with whatever stands
+/// out beside it all along: nothing else says that it comes out thicker.
+#[test]
+fn what_is_turned_off_the_axis_is_found_beside_a_rib() {
+    // Less than half round, and a rib that reaches as far out on the other side.
+    let of = |x: f64| -> Ring { (x, Box::new(|a: f64| if a.cos() > 0.2 { 5.0 } else if a.cos() < -0.98 { 5.5 } else { 2.0 })) };
+    let part = skin(&[of(0.0), of(10.0)], 120);
+    for off in [0.06, 0.3, 0.7, 1.0] {
+        is(beside_the_axis(&moved(&part, [off, 0.0]), 0.0, 10.0), off);
     }
 }
