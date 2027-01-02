@@ -3,7 +3,7 @@
 use super::turning_tasks::{lathe, scene, to, Far, Scene, BAR, LOW, NOTHING};
 use super::*;
 use crate::axis::BarShape;
-use crate::lathe::tests::shapes::{about_the_axis, ring, skin, test_part, turned};
+use crate::lathe::tests::shapes::{about_the_axis, ring, skin, test_part, turned, Ring};
 use crate::model::Triangle;
 
 /// The part turned to `profile` in 36, `low` along a round bar on the tailstock.
@@ -168,6 +168,11 @@ fn a_part_a_little_off_the_axis_is_turned_and_said() {
     assert_eq!(of(&part, LOW, [0.24, -0.32]).why("x"), [says("0.4")]);
     assert_eq!(of(&about_the_axis(&part, 23.7), LOW, [0.0, 0.1]).why("x"), [says("0.1")]);
     assert_eq!(of(&part, LOW, [0.03, 0.03]).why("x"), NOTHING);
+    // Less than half round, with a square head at its far end.
+    let half = |x: f64| -> Ring { (x, Box::new(|a: f64| if a.cos() > 0.2 { 5.0 } else { 2.0 })) };
+    let head = |x: f64| -> Ring { (x, Box::new(|a: f64| 4.0 / a.cos().abs().max(a.sin().abs()))) };
+    let part = skin(&[half(0.0), half(20.0), head(20.0), head(30.0)], 120);
+    assert!(of(&part, LOW, [0.3, 0.0]).why("x").contains(&says("0.3")), "{:?}", of(&part, LOW, [0.3, 0.0]).why("x"));
 }
 
 /// Where the bar's clearances say a part fits ([`crate::axis::clearances`]) its
