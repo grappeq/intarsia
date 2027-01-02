@@ -155,7 +155,7 @@ export interface ReplaceAs {
   /** Where the part goes, of the core's placing of it (`wanted`, which keeps the file's origin) and the part as it was. Fails in words to leave all as it is. */
   place(wanted: PlacedModel, before: PlacedModel): PlacedModel;
   /** The part's present shapes as they would be on the new part, which they are matched to those found by. */
-  shapes(old: DesignRegion[], before: PlacedModel, wanted: PlacedModel, project: Project): DesignRegion[];
+  shapes(old: DesignRegion[], before: PlacedModel, wanted: PlacedModel, project: Project, found: readonly FoundShape[]): DesignRegion[];
   /** What is said where nothing was changed because something changed meanwhile: the part, or (`stale`) what its shapes are seen by. */
   dropped(stale: boolean): string;
 }
@@ -231,7 +231,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
   const found = await to.features(part, wanted);
   const facts = partWords(before, wanted);
   const old = allShapesOf(project.design, modelId);
-  const likely = as ? as.shapes(old, before, wanted, project) : old;
+  const likely = as ? as.shapes(old, before, wanted, project, found.shapes) : old;
   const matches = await to.match(
     likely.map(({ outer, holes, feature }) => ({ outer, holes, feature: feature! })),
     found.shapes,

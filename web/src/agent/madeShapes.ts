@@ -8,6 +8,7 @@ import { bringingTo, replacingTo } from "../model/live";
 import { LEAST_MADE, MADE_SIZES, madeFault, madeShape, MOST_MADE, type MadeShape, type MadeSize } from "../model/madeShape";
 import { MOST_AWAY } from "../model/place";
 import { resizeMade, type Fractions } from "../model/resizeMade";
+import { writing, writingKey } from "../model/writing";
 import { loadMade } from "../state/loadMade";
 import type { Command } from "./commands";
 import { foundOf } from "./partSaid";
@@ -97,7 +98,7 @@ export function sizeCommands(refuse: (code: "invalid_input" | "not_found" | "fai
         const at = (["x", "y", "z"] as const).map((axis) => (WORDS[axis] as readonly string[]).indexOf(about[axis] ?? "middle") / 2) as Fractions;
         let got;
         try {
-          got = await resizeMade(replacingTo(host), id, given, at);
+          got = await writing.during(writingKey(host.state().project.id, id), () => resizeMade(replacingTo(host), id, given, at));
         } catch (e) {
           throw refuse("failed", `Nothing was changed: ${words(e)}`);
         }

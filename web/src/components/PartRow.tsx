@@ -21,6 +21,7 @@ import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines, useParts } from "../model/useOutlines";
 import { writing, writingKey } from "../model/writing";
 import { partName } from "../model/scaledPart";
+import { sizeShown } from "../model/madeShape";
 import { useFileActions } from "../state/files";
 import { fmt } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
@@ -85,6 +86,7 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
   const addPart = useAddPart();
   const grooves = useGrooveLines(model);
   const unreached = useUnreached(project, model, timeline);
+  const size = sizeShown(model, useParts([model]).get(partName(model))?.made);
   const { card, marks, sits, unread, writing: busy } = said;
   const groups = cardGroups({
     card,
@@ -96,7 +98,7 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
     unreached: unreachedTotal(unreached, hasSlantTurn(project)) !== null ? "missed" : reachedAll(unreached) !== null ? "reached" : null,
     where: partWhereRows(model),
     heights: {
-      high: `${fmt(mm(model.size[2]))} mm`,
+      high: `${fmt(mm(size[2]))} mm`,
       lift: (model.lift ?? 0) > 0 ? `${fmt(mm(model.lift!))} mm` : undefined,
       stock: `${fmt(mm(project.base.thickness))} mm`,
       fitsLowered: fitsLowered(model, project.base.thickness),
@@ -108,7 +110,7 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
   return (
     <div id={`part-detail-${model.id}`} className="part-detail" role="group" aria-label={`About ${model.name}`}>
       <p className="part-size muted">
-        {fmt(mm(model.size[0]))} × {fmt(mm(model.size[1]))} × {fmt(mm(model.size[2]))} mm
+        {fmt(mm(size[0]))} × {fmt(mm(size[1]))} × {fmt(mm(size[2]))} mm
       </p>
       {groups.quiet.length > 0 && <ul className="card-rows">{rows(groups.quiet)}</ul>}
       {(

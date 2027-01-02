@@ -4,15 +4,18 @@
 // are made so before they are matched to those found, so that a step keeps them however much the part changed. Free of the window,
 // the reader, the store and the core, which it is given.
 
-import type { DesignRegion, Face, Feature, PlacedModel, Project, Ring } from "../core/types";
+import type { DesignRegion, Face, Feature, FoundShape, PlacedModel, Project, Ring } from "../core/types";
 import { modelBox } from "../state/arrange";
 import { PAGE_LIE, pointFirst, pointLying } from "./lie";
-import { MADE_SIZES, madeFault, madeShape, madeShown, madeValues, type MadeShape, type MadeSize } from "./madeShape";
+import { sizeOfStock } from "./lyingAt";
+import { MADE_SIZES, madeBox, madeFault, madeShape, madeShown, madeValues, type MadeShape, type MadeSize } from "./madeShape";
 import { stepOfMade } from "./madeStep";
 import { replaceModel, type Replaced, type ReplaceAs, type Replacing } from "./replace";
 import { SLACK } from "./roomBelow";
 import { scaleOf } from "./scaledPart";
-import { faceOfShape } from "./shapeFaces";
+import { angleOfKey, faceOfShape } from "./shapeFaces";
+import { pointAtAngle, pointFromAngle, sizeAtAngle } from "./slantLying";
+import { standingPoint } from "./stance";
 import { stockOf } from "./undersideThickness";
 
 /** What is left under a part at the least when a size takes it down, mm: as for a scale (roomBelow.ts). */
@@ -26,20 +29,26 @@ export type Fractions = [number, number, number];
 /** A point of the stock's frame as the material first lay: X, Y and the height above the bottom. */
 type Map3 = (p: [number, number, number]) => [number, number, number];
 
-/** Where every point of the part as `before` has it is on the part of `after`'s size and place: larger or smaller along its own axes. */
-function grown(before: PlacedModel, after: PlacedModel): Map3 {
+/**
+ * Where every point of the part as `before` has it is on the part of `after`'s place, its file's X, Y and Z made `times` as large:
+ * along the file's own axes, so also where the part is tilted.
+ */
+function grown(before: PlacedModel, after: PlacedModel, times: [number, number, number]): Map3 {
   const middle = (model: PlacedModel) => {
     const [x0, y0, x1, y1] = modelBox(model);
-    return [(x0 + x1) / 2, (y0 + y1) / 2];
+    return [(x0 + x1) / 2, (y0 + y1) / 2, (model.lift ?? 0) + model.size[2] / 2];
   };
   const [from, to] = [middle(before), middle(after)];
   const turn = ((before.turn ?? 0) * Math.PI) / 180;
   const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
-  const [sx, sy, sz] = [0, 1, 2].map((i) => after.size[i] / before.size[i]);
+  // Where the file's X, Y and Z point as the part stands, before it is turned about the upright axis.
+  const axes = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as [number, number, number][]).map(standingPoint(before));
   return ([x, y, z]) => {
     const [dx, dy] = [x - from[0], y - from[1]];
-    const [u, v] = [(dx * cos + dy * sin) * sx, (-dx * sin + dy * cos) * sy];
-    return [to[0] + u * cos - v * sin, to[1] + u * sin + v * cos, (after.lift ?? 0) + (z - (before.lift ?? 0)) * sz];
+    const stood = [dx * cos + dy * sin, -dx * sin + dy * cos, z - from[2]];
+    const own = axes.map((axis, i) => times[i] * (axis[0] * stood[0] + axis[1] * stood[1] + axis[2] * stood[2]));
+    const [u, v, w] = [0, 1, 2].map((k) => own[0] * axes[0][k] + own[1] * axes[1][k] + own[2] * axes[2][k]);
+    return [to[0] + u * cos - v * sin, to[1] + u * sin + v * cos, to[2] + w];
   };
 }
 
@@ -63,15 +72,42 @@ function mapped(region: DesignRegion, point: (x: number, y: number, h: number) =
   return { ...region, outer: ring(region.outer, feature.floor), holes: region.holes.map((one) => ring(one, feature.floor)), feature: out };
 }
 
+/** What a part has one of seen from one side: its outline, and the shape of its slopes and curves. */
+const ONE_A_SIDE: readonly string[] = ["outline", "surface"];
+
+/** The side a shape is seen from, as its key says it, and its kind. */
+const sideAndKind = (feature: Feature) => `${feature.key.includes(":") ? feature.key.slice(0, feature.key.indexOf(":")) : ""}|${feature.kind}`;
+
+/** The one shape of a side and kind in `list`; undefined where there is none or more. */
+function only<T extends { feature?: Feature }>(list: readonly T[], side: string): T | undefined {
+  const same = list.filter((shape) => shape.feature && sideAndKind(shape.feature) === side);
+  return same.length === 1 ? same[0] : undefined;
+}
+
 /**
- * The present shapes of a part as they would be once it is of `after`'s size and place. A shape of a slant angle of a bar is left as
- * it is: its page is not one the part's sizes are told on.
+ * The present shapes of a part as they would be once it is of `after`'s place, its file's axes made `times` as large. Where a side
+ * has one outline or one shape of slopes, that one of those `found` of the new file is where it goes: such a shape is what is seen
+ * of the part from there, its rings at no one height, so that its points alone cannot be carried.
  */
-export function shapesGrown(old: DesignRegion[], before: PlacedModel, after: PlacedModel, project: Project): DesignRegion[] {
-  const move = grown(before, after);
+export function shapesGrown(
+  old: DesignRegion[],
+  before: PlacedModel,
+  after: PlacedModel,
+  project: Project,
+  times: [number, number, number],
+  found: readonly FoundShape[] = [],
+): DesignRegion[] {
+  const move = grown(before, after, times);
   const size = stockOf(project);
-  return old.map((region) => {
+  const carried = (region: DesignRegion): DesignRegion => {
     if (!region.feature) return region;
+    const angle = angleOfKey(region.feature.key);
+    if (angle !== null) {
+      // Into the frame as the material first lay, grown there, and back onto the bar turned.
+      const first = sizeOfStock({ width: size[0], height: size[1], scale: 1 }, size[2]);
+      const seen = sizeAtAngle(angle, first, project.base.bar === "round");
+      return mapped(region, (x, y, h) => pointAtAngle(angle, first, seen, move(pointFromAngle(angle, first, seen, [x, y, h]))));
+    }
     const face: Face | null = faceOfShape(region.feature);
     if (face === null) return region;
     if (face === "top") return mapped(region, (x, y, h) => move([x, y, h]));
@@ -82,6 +118,16 @@ export function shapesGrown(old: DesignRegion[], before: PlacedModel, after: Pla
         return [a, b, size[2] - z];
       });
     return mapped(region, (x, y, h) => pointLying(PAGE_LIE[face], size, move(pointFirst(PAGE_LIE[face], size, [x, y, h]))));
+  };
+  const kept = old.filter((region) => !region.feature?.lost);
+  return old.map((region) => {
+    const likely = carried(region);
+    const feature = likely.feature;
+    if (!feature || feature.lost || !ONE_A_SIDE.includes(feature.kind)) return likely;
+    const there = only(found, sideAndKind(feature));
+    if (!there || !only(kept, sideAndKind(feature))) return likely;
+    const { floor, top } = there.feature;
+    return { ...likely, outer: there.outer, holes: there.holes, feature: { ...feature, floor, ...(top !== undefined ? { top } : {}) } };
   });
 }
 
@@ -107,6 +153,9 @@ export async function resizeMade(to: Replacing, modelId: number, sizes: Partial<
   const fault = madeFault(shape);
   if (fault) throw new Error(fault);
   if (scaleOf(before) === 1 && JSON.stringify(shape) === JSON.stringify(made)) return { how: "same", text: `${before.name} is that size already: nothing changed.` };
+  // How many times as large each axis of the file is, of the part as it is.
+  const was = madeBox(made);
+  const times = madeBox(shape).map((mm, i) => mm / (was[i] * scaleOf(before))) as [number, number, number];
   const as: ReplaceAs = {
     scale: 1,
     place: (wanted, was) => {
@@ -122,7 +171,7 @@ export async function resizeMade(to: Replacing, modelId: number, sizes: Partial<
       const at: [number, number] = [tidy(held[0] - about[0] * (a1 - a0) - a0), tidy(held[1] - about[1] * (b1 - b0) - b0)];
       return { ...rest, at, ...(up > SLACK ? { lift: tidy(up) } : {}) };
     },
-    shapes: shapesGrown,
+    shapes: (old, before, wanted, project, found) => shapesGrown(old, before, wanted, project, times, found),
     dropped: (stale) => `${stale ? "The stock or the turns were" : "The part was"} changed meanwhile: "${before.name}" was not resized. Try again.`,
   };
   return replaceModel({ name: before.name, bytes: stepOfMade(shape) }, modelId, to, as);

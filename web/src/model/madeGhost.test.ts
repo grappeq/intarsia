@@ -35,8 +35,10 @@ describe("where a shape would go", () => {
     expect([standing.lying, standing.placed.size]).toEqual([false, [25, 25, 40]]);
   });
 
-  it("says that there is no room", () => {
-    const ghost = ghostOf({ kind: "cuboid", width: 200, height: 30, tall: 10 }, project())!;
-    expect(ghostSays(ghost, 20)).toEqual(["No room beside the others: it comes in the middle, over what is there."]);
+  it("says that there is no room beside others, and nothing of others on an empty stock", () => {
+    const wide = { kind: "cuboid", width: 200, height: 30, tall: 10 } as const;
+    expect(ghostSays(ghostOf(wide, project()), 20)).toEqual([]);
+    const taken = { ...design, regions: [{ id: 0, outer: [[0, 0], [10, 0], [10, 10]] as [number, number][], holes: [] }] };
+    expect(ghostSays(ghostOf(wide, { ...project(), design: taken }), 20)).toEqual(["No room beside the others: it comes in the middle, over what is there."]);
   });
 });

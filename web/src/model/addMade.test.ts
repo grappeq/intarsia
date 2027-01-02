@@ -46,9 +46,13 @@ describe("a made part's place", () => {
   it("is the middle of the page where there is no room, which is said", () => {
     const crowded = project({ regions: [drawn(0, square(0, 0, 100)), drawn(1, [[100, 0], [200, 0], [200, 100], [100, 100]])] });
     expect(placeMade(cuboid(40, 20), crowded)).toMatchObject({ room: false, placed: { at: [80, 40] } });
-    expect(placeMade(cuboid(300, 20), project())).toMatchObject({ room: false, placed: { at: [-50, 40] } });
-    expect(placeMade(cuboid(192, 20), project())).toMatchObject({ room: false });
+    expect(placeMade(cuboid(300, 20), crowded)).toMatchObject({ room: false, placed: { at: [-50, 40] } });
     expect(placeMade(cuboid(190, 90), project())).toMatchObject({ room: true, placed: { at: [5, 5] } });
+  });
+
+  it("is the middle of an empty page with no room to spare round it, and nothing is said of others", () => {
+    expect(placeMade(cuboid(300, 20), project())).toMatchObject({ room: true, placed: { at: [-50, 40] } });
+    expect(placeMade(cuboid(192, 20), project())).toMatchObject({ room: true, placed: { at: [4, 40] } });
   });
 
   it("is found among hundreds of shapes", () => {

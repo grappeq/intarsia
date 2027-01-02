@@ -21,13 +21,15 @@ vi.mock("../core/client", () => ({
 
 import { runCommand } from "../agent/commands";
 import type { Host } from "../agent/host";
-import type { PlacedModel, Project, Ring } from "../core/types";
+import type { DesignRegion, Face, FoundShape, PlacedModel, Project, Ring } from "../core/types";
 import { modelBox } from "../state/arrange";
 import { DEFAULT_MACHINE, DEFAULT_SETUP, newProject } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { addMade } from "./addMade";
 import { bodyRange, rangeOf } from "./bodies";
+import { withAngleWritten, withAnglesFound, anglesAsked } from "./angleShapes";
 import type { Bringing } from "./bring";
+import { facesAsked } from "./facesUp";
 import { withFeatures } from "./features";
 import { withMade } from "./madeRead";
 import type { MadeShape, MadeSize } from "./madeShape";
@@ -37,9 +39,11 @@ import { createParts } from "./parts";
 import { ANGLE } from "./reader";
 import { readStep } from "./readStep";
 import type { Replacing } from "./replace";
+import { angleOfKey, faceOfKey } from "./shapeFaces";
 import { resizeMade, type Fractions } from "./resizeMade";
 import { TOOLS } from "./scaledKit";
 import { readScaled, type PartOf } from "./scaledPart";
+import { withFacesFound } from "./undersides";
 
 type Files = { readFileSync(path: URL): Uint8Array; existsSync(path: URL): boolean };
 const { existsSync, readFileSync }: Files = await import("node:" + "fs");
@@ -75,6 +79,19 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
     return JSON.parse(wasm.modelFeaturesOfFace(part.triangles, JSON.stringify(model), JSON.stringify(part.faces ?? null), JSON.stringify(newProject("x")), "top"));
   };
   const fingerprintOf = async (bytes: Uint8Array) => wasm.modelFingerprint(bytes);
+  const ofFace = async (model: PlacedModel, project: Project, face: Face): Promise<Found> => {
+    const part = await parts(model);
+    return JSON.parse(wasm.modelFeaturesOfFace(part.triangles, JSON.stringify(model), JSON.stringify(part.faces ?? null), JSON.stringify(project), face));
+  };
+  const ofAngle = async (model: PlacedModel, project: Project, angle: number): Promise<Found> => {
+    const part = await parts(model);
+    return JSON.parse(wasm.modelFeaturesOfAngle(part.triangles, JSON.stringify(model), JSON.stringify(part.faces ?? null), JSON.stringify(project), angle));
+  };
+  /** The shapes the page finds of a new file (live.ts): of the top, and of each face and angle the project asks for. */
+  const findAll = async (model: PlacedModel, project: Project): Promise<Found> => {
+    const faces = await withFacesFound(await find(model), facesAsked(project).map((face) => [face, () => ofFace(model, project, face)] as const), project.base.held === "axis");
+    return withAnglesFound(faces, anglesAsked(project).map((angle) => [angle, () => ofAngle(model, project, angle)] as const));
+  };
 
   function app(first: Partial<Project> = {}) {
     let state: AppState = { ...initial, ready: true, tools: LONG, machine: DEFAULT_MACHINE, defaults: DEFAULT_SETUP, project: { ...newProject("Made"), base: { thickness: 150, material: "hardwood" }, design: { sourceName: "", width: 260, height: 260, scale: 1, mirror: false, regions: [] }, ...first } as Project };
@@ -99,7 +116,7 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
       lookAgain: () => {},
       partOf: (of) => parts(of),
       refit: async (placed, before, after, body) => JSON.parse(wasm.modelRefitted(JSON.stringify(placed), rangeOf(before.triangles, bodyRange(before, placed.body)), rangeOf(after.triangles, bodyRange(after, body)))),
-      features: async (_part, placed) => find(placed),
+      features: async (_part, placed) => findAll(placed, state.project),
       match: async (old, found) => JSON.parse(wasm.matchFeatures(JSON.stringify(old), JSON.stringify(found))),
       carryLevels: async (picked, old, found) => JSON.parse(wasm.carriedLevels(JSON.stringify(picked), JSON.stringify(old), JSON.stringify(found))),
       project: () => state.project,
@@ -263,5 +280,213 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
     const a = app({ design: null });
     await addMade(CUBOID, a.bringing);
     expect([a.state().project.design!.width, a.state().project.design!.height, a.model().at]).toEqual([90, 70, [5, 5]]);
+  });
+
+  /** A part of `shape` standing as `stance` says in the middle of the stock, its middle at half its thickness. */
+  async function inTheMiddle(shape: MadeShape, stance: Partial<PlacedModel>, first: Partial<Project>) {
+    const a = app(first);
+    await addMade(shape, a.bringing);
+    const design = a.state().project.design!;
+    const thickness = a.state().project.base.thickness;
+    let placed: PlacedModel = JSON.parse(wasm.modelRefitted(JSON.stringify({ ...a.model(), ...stance }), await triangles(a.model()), await triangles(a.model())));
+    const [x0, y0, x1, y1] = modelBox(placed);
+    placed = { ...placed, at: [placed.at[0] + design.width / 2 - (x0 + x1) / 2, placed.at[1] + design.height / 2 - (y0 + y1) / 2], lift: thickness / 2 - placed.size[2] / 2 };
+    a.send({ type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, models: [placed], regions: [], layers: undefined } }) });
+    return a;
+  }
+
+  /** A step on every shape of the drawing that is the part's, as one that holds it. */
+  const holdAll = (a: ReturnType<typeof app>) =>
+    a.send({
+      type: "editDrawing",
+      update: (p) => ({ ...p, steps: p.design!.regions.map((region) => ({ id: `s${region.id}`, name: "Held", regionIds: [region.id], task: { type: "contour" } })) as unknown as Project["steps"] }),
+    });
+
+  /** Where a shape lies on its page: its middle, its extents, and its heights. */
+  const lies = ({ outer, feature }: DesignRegion) => {
+    const [xs, ys] = [outer.map((p) => p[0]), outer.map((p) => p[1])];
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    return { middle: [(x0 + x1) / 2, (y0 + y1) / 2], size: [x1 - x0, y1 - y0], floor: feature!.floor, top: feature!.top };
+  };
+  const near = (got: number, want: number, within = 0.05) => expect(Math.abs(got - want), `${got} for ${want}`).toBeLessThan(within);
+
+  /** That a level face's shape lies `half` over or under `middle`: its outline at the part's far side with its floor up at the near one, a rim at the near one. */
+  const level = ({ feature }: DesignRegion, middle: number, half: number) => {
+    if (feature!.kind !== "outline") return near(feature!.top ?? feature!.floor, middle + half);
+    near(feature!.floor, middle - half);
+    for (const area of feature!.areas ?? []) near(area.floor, middle + half);
+  };
+
+  /** Resizes and asks that every shape a step holds is found again, each still the one seen from its side and of its kind. */
+  async function resized(a: ReturnType<typeof app>, sizes: Partial<Record<MadeSize, number>>) {
+    const held = () => a.state().project.steps.map((step) => a.regions().find((r) => r.id === step.regionIds[0])!);
+    const sort = () => held().map((r) => [r.id, r.feature!.key.split("@")[0], r.feature!.kind, r.feature!.edge?.side, !!r.feature!.lost]);
+    const was = sort();
+    const got = await resizeMade(a.replacing, 1, sizes, MIDDLE);
+    if (got.how !== "replaced") throw new Error(got.text);
+    expect([got.what.lost, got.what.gone]).toEqual([[], []]);
+    expect(sort()).toEqual(was);
+    return held();
+  }
+
+  /** The part's shapes seen with the bar turned to `angle`, written in the drawing and held. */
+  async function heldAtAngle(a: ReturnType<typeof app>, angle: number) {
+    const found = (await ofAngle(a.model(), a.state().project, angle)).shapes;
+    const steps = found.map((_, i) => ({ regionIds: [i] }));
+    a.send({ type: "editDrawing", update: (p) => ({ ...p, design: withAngleWritten(p.design!, 1, ((angle % 360) + 360) % 360, found, steps) }) });
+    holdAll(a);
+    expect(a.regions().every((r) => angleOfKey(r.feature!.key) !== null)).toBe(true);
+    return found;
+  }
+
+  const axis = (thickness: number, bar: "round" | "rectangular", height = thickness): Partial<Project> => ({
+    base: { thickness, material: "hardwood", held: "axis", bar },
+    design: { sourceName: "", width: 260, height, scale: 1, mirror: false, regions: [] },
+  });
+
+  /** How high and wide a bar `across` by `thickness` is seen at an angle, and what a box `deep` by `tall` on its axis reaches to. */
+  const seenAt = (angle: number, across: number, thickness: number, deep: number, tall: number) => {
+    const [s, c] = [Math.abs(Math.sin((angle * Math.PI) / 180)), Math.abs(Math.cos((angle * Math.PI) / 180))];
+    return { wide: across * c + thickness * s, high: across * s + thickness * c, half: [(deep * c + tall * s) / 2, (deep * s + tall * c) / 2], flank: Math.abs(deep * s - tall * c) / 2 };
+  };
+
+  describe.each([30, -45, 120])("on a bar turned to %d degrees", (angle) => {
+    it("keeps a cuboid's outline and slopes, made another size", async () => {
+      const a = await inTheMiddle({ kind: "cuboid", width: 60, height: 30, tall: 30 }, {}, axis(60, "rectangular"));
+      await heldAtAngle(a, angle);
+      expect(a.regions().map((r) => r.feature!.kind).sort()).toEqual(["outline", "surface"]);
+      const shapes = await resized(a, { width: 100, height: 20, tall: 24 });
+      const { wide, high, half, flank } = seenAt(angle, 60, 60, 20, 24);
+      for (const region of shapes) {
+        const got = lies(region);
+        near(got.size[0], 100);
+        near(got.size[1], 2 * half[0]);
+        near(got.middle[0], 130);
+        near(got.middle[1], wide / 2);
+        if (region.feature!.kind === "outline") near(got.floor, high / 2 - half[1]);
+        else {
+          near(got.floor, high / 2 - flank);
+          near(got.top!, high / 2 + half[1]);
+        }
+      }
+    });
+
+    it.each([
+      ["wider", { diameter: 40 }, 40, 90],
+      ["longer", { tall: 180 }, 20, 180],
+    ] as const)("keeps a lying cylinder's shapes, made %s", async (_how, sizes, diameter, long) => {
+      const a = await inTheMiddle({ kind: "cylinder", diameter: 20, tall: 90 }, { up: "+x" }, axis(60, "round"));
+      await heldAtAngle(a, angle);
+      expect(a.regions().map((r) => r.feature!.kind).sort()).toEqual(["outline", "surface"]);
+      for (const region of await resized(a, sizes)) {
+        const got = lies(region);
+        near(got.size[0], long);
+        near(got.size[1], diameter, 0.1);
+        near(got.middle[0], 130);
+        near(got.middle[1], 30, 0.1);
+        // The side is made of flats: its lowest line up is a hair off the axis.
+        near(got.floor, region.feature!.kind === "outline" ? 30 - diameter / 2 : 30, 0.5);
+        if (region.feature!.kind === "surface") near(got.top!, 30 + diameter / 2);
+      }
+    });
+  });
+
+  // Tilted by 60 degrees, a side of the part is level where the bar is turned to 30, and its underside where it is turned to 120.
+  it.each([
+    [30, "tall", "height"],
+    [120, "height", "tall"],
+  ] as const)("keeps the floor, the rim and the outline of the face level at %d degrees, each on that face", async (angle, across, away) => {
+    const first: Record<"width" | "height" | "tall", number> = { width: 60, height: 40, tall: 20 };
+    const a = await inTheMiddle({ kind: "cuboid", ...first }, { tilt: [60, 0] }, axis(200, "round"));
+    await heldAtAngle(a, angle);
+    const kinds = a.regions().map((r) => r.feature!.kind);
+    expect(kinds).toContain("edge");
+    expect(a.regions().find((r) => r.feature!.kind === "outline")!.feature!.areas?.length).toBe(1);
+    const sizes = { width: 90, height: 24, tall: 34 };
+    for (const region of await resized(a, sizes)) {
+      const got = lies(region);
+      near(got.size[0], sizes.width);
+      near(got.size[1], sizes[across]);
+      near(got.middle[0], 130);
+      near(got.middle[1], 100);
+      level(region, 100, sizes[away] / 2);
+    }
+  });
+
+  it("keeps a tilted cylinder's end on its axis' end, made another size", async () => {
+    const a = await inTheMiddle({ kind: "cylinder", diameter: 30, tall: 40 }, { up: "+z", tilt: [-30, 0] }, axis(200, "round"));
+    await heldAtAngle(a, 30);
+    expect(a.regions().map((r) => r.feature!.kind)).toContain("edge");
+    for (const region of await resized(a, { diameter: 50, tall: 24 })) {
+      const got = lies(region);
+      near(got.size[0], 50, 0.1);
+      near(got.size[1], 50, 0.1);
+      near(got.middle[1], 100, 0.1);
+      level(region, 100, 12);
+    }
+  });
+
+  it("keeps the shapes of the underside and of an edge, each on its own face", async () => {
+    const a = await inTheMiddle(CUBOID, {}, {});
+    const project = a.state().project;
+    const shapes: FoundShape[] = [...(await ofFace(a.model(), project, "bottom")).shapes, ...(await ofFace(a.model(), project, "front")).shapes];
+    a.send({ type: "editDrawing", update: (p) => ({ ...p, design: withFeatures(p.design!, 1, shapes, []) }) });
+    holdAll(a);
+    const faces = () => a.state().project.steps.map((step) => faceOfKey(a.regions().find((r) => r.id === step.regionIds[0])!.feature!.key));
+    expect([...new Set(faces())].sort()).toEqual(["bottom", "front"]);
+    const was = faces();
+    const [width, height, tall] = [110, 44, 32];
+    const held = await resized(a, { width, height, tall });
+    expect(faces()).toEqual(was);
+    // The part's middle stays at (130, 130), 75 mm up in the stock of 150 mm.
+    held.forEach((region, i) => {
+      const got = lies(region);
+      near(got.size[0], width);
+      near(got.size[1], was[i] === "bottom" ? height : tall);
+      near(got.middle[0], 130);
+      // Heights are from the far side of the material as it lies with that face up.
+      if (was[i] === "bottom") level(region, 150 - 75, tall / 2);
+      else level(region, 260 - 130, height / 2);
+    });
+  });
+
+  it("keeps the shapes of a part tilted to an odd angle, made another size", async () => {
+    const a = await inTheMiddle(CUBOID, { tilt: [37, 0] }, {});
+    const found = (await find(a.model())).shapes;
+    a.send({ type: "editDrawing", update: (p) => ({ ...p, design: withFeatures(p.design!, 1, found, []) }) });
+    holdAll(a);
+    const [width, height, tall] = [50, 90, 12];
+    const [s, c] = [Math.sin((37 * Math.PI) / 180), Math.cos((37 * Math.PI) / 180)];
+    for (const region of await resized(a, { width, height, tall })) {
+      const got = lies(region);
+      near(got.size[0], width);
+      near(got.size[1], height * c + tall * s);
+      near(got.middle[1], 130);
+      near(region.feature!.top ?? got.floor + (height * s + tall * c), 75 + (height * s + tall * c) / 2);
+    }
+  });
+
+  it("keeps the side up a shape was asked with where the 4th axis is switched off while its shapes are found", async () => {
+    const a = app(axis(60, "round", 60));
+    const features = a.bringing.features;
+    a.bringing.features = async (part, placed, watch) => {
+      const found = await features(part, placed, watch);
+      a.send({ type: "editDrawing", update: (p) => ({ ...p, base: { ...p.base, held: undefined } }) });
+      return found;
+    };
+    await addMade({ kind: "cylinder", diameter: 20, tall: 90 }, a.bringing);
+    expect(a.model().up).toBe("+x");
+    [90, 20].forEach((v, i) => near(lies(a.regions().find((r) => r.feature!.kind === "outline")!).size[i], v, 0.1));
+  });
+
+  it("says in its own words that it was not added where another project was opened meanwhile", async () => {
+    const a = app();
+    const features = a.bringing.features;
+    a.bringing.features = async (part, placed, watch) => {
+      const found = await features(part, placed, watch);
+      a.send({ type: "editDrawing", update: (p) => ({ ...p, id: "another" }) });
+      return found;
+    };
+    expect(await addMade(CUBOID, a.bringing)).toEqual({ how: "kept", text: "Cuboid 1 was not added: another project was opened meanwhile." });
   });
 });

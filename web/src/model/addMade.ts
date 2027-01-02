@@ -84,11 +84,11 @@ export interface At {
 }
 
 /**
- * The part of `model` placed in the drawing of `project`, which is normalised or not at all: on the stock's bottom, where there is
- * room, else in the middle of the page (`room` false). A project without a drawing gets its page from the part.
+ * The part of `model`, standing with `up` up, placed in the drawing of `project`, which is normalised or not at all: on the stock's
+ * bottom, where there is room, else in the middle of the page (`room` false where others are on it). A project without a drawing
+ * gets its page from the part.
  */
-function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design" | "base">, at: At = {}): { design: Design; placed: PlacedModel; room: boolean } {
-  const up = madeUp(kind, project);
+function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design">, up: Up, at: At = {}): { design: Design; placed: PlacedModel; room: boolean } {
   const size = stoodSize(model.size, up);
   const name = madeName(kind, project.design?.models ?? []);
   const design: Design = project.design ?? { sourceName: name, width: size[0] + 2 * PAGE_MARGIN, height: size[1] + 2 * PAGE_MARGIN, scale: 1, mirror: false, regions: [] };
@@ -107,7 +107,7 @@ function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design
     at: [tidy(at.x ?? spot[0]), tidy(at.y ?? spot[1])],
     size,
   };
-  return { design: { ...design, models: [...models, placed] }, placed, room: found !== null };
+  return { design: { ...design, models: [...models, placed] }, placed, room: found !== null || boxes.length === 0 };
 }
 
 /**
@@ -116,19 +116,23 @@ function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design
  * against.
  */
 export function placeMade(shape: MadeShape, project: Pick<Project, "design" | "base">): { placed: PlacedModel; room: boolean } {
-  const { placed, room } = placeAt({ fingerprint: "", name: "", size: madeBox(shape) }, shape.kind, project);
+  const { placed, room } = placeAt({ fingerprint: "", name: "", size: madeBox(shape) }, shape.kind, project, madeUp(shape.kind, project));
   return { placed, room };
 }
 
 /** The shape as `addMade` brings it in: its file, and how that differs from a file of the user's. Fails for sizes that are none. */
-export function madeAs(given: MadeShape, project: Pick<Project, "design">, at?: At): { file: { name: string; bytes: Uint8Array }; as: BringAs } {
+export function madeAs(given: MadeShape, project: Pick<Project, "design" | "base">, at?: At): { file: { name: string; bytes: Uint8Array }; as: BringAs } {
   const shape = madeShape(given.kind, madeValues(given));
   const fault = madeFault(shape);
   if (fault) throw new Error(fault);
+  // Kept as it was asked for: the part's shapes are found for this side up, which must not change before it is placed.
+  const up = madeUp(shape.kind, project);
+  const name = madeName(shape.kind, project.design?.models ?? []);
   return {
-    file: { name: madeName(shape.kind, project.design?.models ?? []), bytes: stepOfMade(shape) },
+    file: { name, bytes: stepOfMade(shape) },
     as: {
-      place: (model, now) => placeAt(model, shape.kind, { base: now.base, design: now.design && normaliseDesign(now.design) }, at),
+      place: (model, now) => placeAt(model, shape.kind, { design: now.design && normaliseDesign(now.design) }, up, at),
+      elsewhere: `${name} was not added: another project was opened meanwhile.`,
       said: (placed) => `${placed.name}: ${madeWords(shape)}.`,
       again: true,
     },

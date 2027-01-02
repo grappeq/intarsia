@@ -3,7 +3,7 @@
 import { OcctKernel } from "occt-wasm";
 import { describe, expect, it } from "vitest";
 import { withMade } from "./madeRead";
-import { LEAST_MADE, madeBox, madeFault, madeShape, madeShown, madeWords, MOST_MADE, type MadeShape } from "./madeShape";
+import { LEAST_MADE, madeBox, madeFault, madeShape, madeShown, madeWords, MOST_MADE, sizeShown, type MadeShape } from "./madeShape";
 import { madeOfStep, stepOfMade } from "./madeStep";
 import { usablePart } from "./parts";
 import { ANGLE, DEFLECTION, type ReadPart } from "./reader";
@@ -27,6 +27,14 @@ describe("the sizes of a made shape", () => {
     expect(() => stepOfMade(cuboid(0, 1, 1))).toThrow("at least");
   });
 
+  it("are what a made part is said to measure, as it stands, not the box round its triangles", () => {
+    const part = { size: [30, 29.991, 18] as [number, number, number], up: "+z" as const };
+    expect(sizeShown(part, cylinder(30, 18))).toEqual([30, 30, 18]);
+    expect(sizeShown({ ...part, up: "+x", scale: 2 }, cylinder(30, 18))).toEqual([36, 60, 60]);
+    expect(sizeShown({ ...part, tilt: [30, 0] }, cylinder(30, 18))).toEqual(part.size);
+    expect(sizeShown(part, undefined)).toEqual(part.size);
+  });
+
   it("have a box, and are shown at a part's scale", () => {
     expect(madeBox(cylinder(20, 30))).toEqual([20, 20, 30]);
     expect(madeShown(cuboid(40, 30, 20), 1.5)).toEqual(cuboid(60, 45, 30));
@@ -46,6 +54,14 @@ describe("a made shape's STEP file", () => {
     }
     expect(text(stepOfMade(cuboid(40, 30, 20)))).toContain("FILE_DESCRIPTION(('Intarsia cuboid 40 x 30 x 20 mm'),'2;1');");
     expect(text(stepOfMade(cylinder(20, 30)))).toContain("'Intarsia cylinder 20 x 30 mm'");
+  });
+
+  // A made shape is known again by its file's bytes alone (madeOfStep writes it anew and compares): a change of one byte in what is
+  // written stops every shape made before from being resized. If this fails, keep reading the old form as well as the new.
+  it("is written as it was before, to the byte", async () => {
+    const { createHash } = await import("node:" + "crypto");
+    const hash = (shape: MadeShape) => createHash("sha256").update(stepOfMade(shape)).digest("hex");
+    expect([hash(cuboid(40, 30, 20)), hash(cylinder(20, 30))]).toEqual(["258b42cade47136d4d244cf55d1bbf19b4856832a90b238bbf90752633c92b3a", "64376f2d16b6c62e12d815e00863a86f235b6a49c1f17e71b47082a9e9b1df0f"]);
   });
 
   it("is not taken for ours once anyone has changed it", () => {

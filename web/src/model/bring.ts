@@ -100,6 +100,8 @@ export interface BringAs {
   place(model: NewModel, project: Project): { design: Design; placed: PlacedModel };
   /** What the notice says first. */
   said(placed: PlacedModel): string;
+  /** What is said where another project was opened meanwhile. */
+  elsewhere: string;
   /** A part of the project waiting for this file is not what was asked for: the new one is placed all the same. */
   again: true;
 }
@@ -137,7 +139,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   await to.keep({ fingerprint, name: file.name, bytes: file.bytes });
 
   // Reading takes a while: the project is looked at as it is now.
-  const elsewhere: Brought = { how: "kept", text: `${file.name} was read, but another project was opened meanwhile: it is not placed. Bring it again to place it.` };
+  const elsewhere: Brought = { how: "kept", text: as ? as.elsewhere : `${file.name} was read, but another project was opened meanwhile: it is not placed. Bring it again to place it.` };
   const now = to.project();
   if (now.id !== into) return elsewhere;
   if (!as?.again && !had && modelsOf(now).includes(fingerprint)) {

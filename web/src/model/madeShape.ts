@@ -1,6 +1,9 @@
 // A part of typed size, a cuboid or a cylinder, which the app writes a STEP file for itself (madeStep.ts): its sizes in mm, what
 // they may be, and what they come to. Free of the window, the reader and the core.
 
+import type { PlacedModel } from "../core/types";
+import { stoodSize } from "./place";
+
 /** The sizes of a shape made here, mm, along the axes of its file: width along X, height along Y, tall along Z, and a cylinder's axis along Z. */
 export type MadeShape = { kind: "cuboid"; width: number; height: number; tall: number } | { kind: "cylinder"; diameter: number; tall: number };
 
@@ -53,6 +56,13 @@ export const madeBox = (shape: MadeShape): [number, number, number] =>
 /** The sizes of a part of `scale` times the shape its file is of: what the part measures. */
 export const madeShown = (shape: MadeShape, scale = 1): MadeShape =>
   madeShape(shape.kind, Object.fromEntries(Object.entries(madeValues(shape)).map(([name, value]) => [name, value * scale])));
+
+/**
+ * The size a part is said to be, mm, along X, Y and its height as it stands before its turn: of a made shape its typed sizes at the
+ * part's scale, not the box round its triangles, which is a hair inside a round side; of any other part, and of a tilted one, that box.
+ */
+export const sizeShown = (model: Pick<PlacedModel, "size" | "up" | "tilt" | "scale">, made: MadeShape | undefined): [number, number, number] =>
+  made && !model.tilt ? stoodSize(madeBox(madeShown(made, model.scale ?? 1)), model.up) : model.size;
 
 /** The sizes in a few words: "40 × 30 × 20 mm", or "⌀20 × 30 mm". */
 export const madeWords = (shape: MadeShape): string =>

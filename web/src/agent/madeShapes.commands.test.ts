@@ -10,6 +10,7 @@ vi.mock("../state/loadMade", () => ({ loadMade }));
 vi.mock("../model/resizeMade", () => ({ resizeMade }));
 
 import type { Design, PlacedModel, Project } from "../core/types";
+import { writing, writingKey } from "../model/writing";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -57,6 +58,18 @@ describe("model_resize", () => {
     expect(resizeMade).toHaveBeenLastCalledWith("replacing", 1, { width: 40 }, [0.5, 0.5, 0.5]);
     await run("model_resize", { id: 1, tall: 5, about: { x: "left", y: "top", z: "bottom" } });
     expect(resizeMade).toHaveBeenLastCalledWith("replacing", 1, { tall: 5 }, [0, 1, 0]);
+  });
+
+  it("says the part is being written for as long as the resize runs, as the page and model_scale do", async () => {
+    const host = app();
+    const key = writingKey(host.state().project.id, 1);
+    let during = false;
+    resizeMade.mockImplementation(async () => {
+      during = writing.has(key);
+      return { how: "same", text: "" };
+    });
+    await runCommand("model_resize", { id: 1, width: 40 }, host);
+    expect([during, writing.has(key)]).toEqual([true, false]);
   });
 
   it("says where nothing changed, and why where it could not", async () => {
