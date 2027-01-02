@@ -92,6 +92,16 @@ fn a_part_beside_the_axis_is_refused_with_how_far_off_it_lies() {
     // A box has no such cylinder.
     let square = about_the_axis(&turned(&[[0.0, 6.0], [40.0, 6.0]], 4), 17.0);
     assert_eq!(of(&square, LOW, [0.0; 2]).why("x"), ["Nothing of the stretch is round about the bar's axis: there is nothing to turn."]);
+    // Nor has one on the axis whose edges are rounded, each about a middle of its own.
+    let edge = |k: usize| (k as f64 * 90.0 + 45.0).to_radians();
+    let rounded: Vec<[f64; 2]> = (0..36).map(|i| (edge(i / 9), (i / 9 * 90 + i % 9 * 90 / 8) as f64)).map(|(m, a)| {
+        let (out, a) = (32f64.sqrt(), a.to_radians());
+        [out * m.cos() + a.cos(), out * m.sin() + a.sin()]
+    }).collect();
+    let at = |x: f64, k: usize| [x, rounded[k % 36][0], rounded[k % 36][1]];
+    let mut part: Vec<Triangle> = (0..36).flat_map(|k| [[at(0.0, k), at(40.0, k), at(40.0, k + 1)], [at(0.0, k), at(40.0, k + 1), at(0.0, k + 1)]]).collect();
+    part.extend((0..36).flat_map(|k| [[[0.0; 3], at(0.0, k + 1), at(0.0, k)], [[40.0, 0.0, 0.0], at(40.0, k), at(40.0, k + 1)]]));
+    assert_eq!(of(&part, LOW, [0.0; 2]).why("x"), ["Nothing of the stretch is round about the bar's axis: there is nothing to turn."]);
 }
 
 /// Out of a round bar and out of a square one, and only where the stretch is.
