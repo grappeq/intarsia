@@ -2,6 +2,7 @@
 
 What landed that no plan's list holds, the newest first.
 
+- [x] W257 A cuboid or a cylinder of typed size is added in Edit, and each of its sizes is changed later in Scale · 2027-01-02 · a8bbe76d
 - [x] W243 A Lathe profile cuts no neck, and Part off cuts at either end of a part, at the far end down to 1 mm past the axis · 2026-12-31 · adab290b
 - [x] W239 The 3D view of the stock has one row of switches that fits the screen, and a key of its colours on the picture · 2026-12-31 · 31774062
 - [x] W238 A STEP part with too many triangles for a step is read coarser, and its row says so · 2026-12-29 · 949586ac
