@@ -35,10 +35,13 @@ describe("where a shape would go", () => {
     expect([standing.lying, standing.placed.size]).toEqual([false, [25, 25, 40]]);
   });
 
-  it("says that there is no room beside others, and nothing of others on an empty stock", () => {
+  it("says that it comes over others, and nothing of others it is clear of or on an empty stock", () => {
     const wide = { kind: "cuboid", width: 200, height: 30, tall: 10 } as const;
     expect(ghostSays(ghostOf(wide, project()), 20)).toEqual([]);
-    const taken = { ...design, regions: [{ id: 0, outer: [[0, 0], [10, 0], [10, 10]] as [number, number][], holes: [] }] };
+    const with10 = (high: number) => ({ ...design, regions: [{ id: 0, outer: [[0, 0], [10, 0], [10, high]] as [number, number][], holes: [] }] });
+    // The wide one comes at Y 15 to 45.
+    expect(ghostSays(ghostOf(wide, { ...project(), design: with10(10) }), 20)).toEqual([]);
+    const taken = with10(20);
     expect(ghostSays(ghostOf(wide, { ...project(), design: taken }), 20)).toEqual(["No room beside the others: it comes in the middle, over what is there."]);
   });
 });

@@ -487,12 +487,12 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
     expect(got.text).toBe("Cylinder 1: ⌀30 × 90 mm. It is past the edge.");
   });
 
-  it("says that a part came over what is there, where there was no room beside it, and not of a place asked for", async () => {
+  it("says that a part came over what is there, and not of one that did not", async () => {
     const a = app(axis(30, "round", 30));
     const rod: MadeShape = { kind: "cylinder", diameter: 20, tall: 200 };
     expect((await addMade(rod, a.bringing)).text).toBe("Cylinder 1: ⌀20 × 200 mm.");
-    expect((await addMade(rod, a.bringing)).text).toBe("Cylinder 2: ⌀20 × 200 mm. There was no room beside the others: it lies over what is there.");
-    expect((await addMade(rod, a.bringing, undefined, { x: 10 })).text).toBe("Cylinder 3: ⌀20 × 200 mm.");
+    expect((await addMade(rod, a.bringing)).text).toBe("Cylinder 2: ⌀20 × 200 mm. It lies over what is there.");
+    expect((await addMade(rod, a.bringing, undefined, { x: 250 })).text).toBe("Cylinder 3: ⌀20 × 200 mm.");
   });
 
   it("has a lathe step cut a cylinder as it was added, and again once it is another size", async () => {
@@ -549,6 +549,7 @@ describe.skipIf(!existsSync(wasmFile))("a made shape in a project", async () => 
     expect(a.model().up).toBe("+x");
     // On the bed nothing holds it up: it lies on the bottom.
     expect(a.model().lift).toBeUndefined();
+    near(lies(a.regions().find((r) => r.feature!.kind === "outline")!).floor, 0);
     [90, 20].forEach((v, i) => near(lies(a.regions().find((r) => r.feature!.kind === "outline")!).size[i], v, 0.1));
   });
 

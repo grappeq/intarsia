@@ -97,6 +97,19 @@ describe("a made part's place", () => {
     expect(there.placed).toMatchObject({ at: [40, 5], lift: 5 });
   });
 
+  it("has no room only where it lies over another, wherever it was asked to be", () => {
+    // No place 5 mm inside and 6 mm clear, yet 3 mm beside the drawn one in the middle.
+    const strip = project({ width: 50, height: 100, regions: [drawn(0, [[0, 0], [4, 0], [4, 100], [0, 100]])] });
+    expect(placeMade(cuboid(36, 20), strip)).toMatchObject({ room: true, placed: { at: [7, 40] } });
+    const full = project({ models: [part(1, [5, 5], [190, 90, 10])] });
+    expect(placeMade(cuboid(40, 20), full).room).toBe(false);
+    for (const [at, over] of [[{ y: 30 }, true], [{ x: 30 }, true], [{ x: 30, y: 30 }, true], [{ x: 300 }, false]] as const) {
+      const { as } = madeAs(cuboid(40, 20), full, at);
+      const { placed } = as.place({ fingerprint: "f", name: "", size: [40, 20, 10] }, full);
+      expect(as.said(placed).endsWith("It lies over what is there."), JSON.stringify(at)).toBe(over);
+    }
+  });
+
   it("is named by the next free number of its kind", () => {
     const names = [{ name: "Cuboid 1" }, { name: "Cuboid 3" }, { name: "Cylinder 2" }, { name: "plate.step" }];
     expect(madeName("cuboid", names)).toBe("Cuboid 2");

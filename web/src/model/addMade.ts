@@ -88,10 +88,9 @@ export interface At {
 
 /**
  * The part of `model`, standing with `up` up, placed in the drawing of `project`, which is normalised or not at all: on the stock's
- * bottom, where there is room, else in the middle of the page (`room` false where others are on it). One lying along a bar (`up`
- * +x) has its middle on the bar's axis, so that a lathe step can cut it as it comes; where `at` has it beside the axis it lies on
- * the bottom. A project without a drawing gets its page from
- * the part.
+ * bottom, where there is room, else in the middle of the page. One lying along a bar (`up` +x) has its middle on the bar's axis, so
+ * that a lathe step can cut it as it comes; where `at` has it beside the axis it lies on the bottom. `room` is false where its box
+ * lies over another's, a part's or a drawn shape's. A project without a drawing gets its page from the part.
  */
 function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design" | "base">, up: Up, at: At = {}): { design: Design; placed: PlacedModel; room: boolean } {
   const size = stoodSize(model.size, up);
@@ -115,7 +114,9 @@ function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design
   };
   const centred = onAxis ? putOnAxis(laid, page[1], project.base.thickness) : laid;
   const placed = Math.abs(centred.at[1] - laid.at[1]) <= NEAR_AXIS ? centred : laid;
-  return { design: { ...design, models: [...models, placed] }, placed, room: found !== null };
+  const [x0, y0, x1, y1] = modelBox(placed);
+  const over = boxes.some((box) => box[0] < x1 - HAIR && box[2] > x0 + HAIR && box[1] < y1 - HAIR && box[3] > y0 + HAIR);
+  return { design: { ...design, models: [...models, placed] }, placed, room: !over };
 }
 
 /**
@@ -136,18 +137,18 @@ export function madeAs(given: MadeShape, project: Pick<Project, "design" | "base
   // Kept as it was asked for: the part's shapes are found for this side up, which must not change before it is placed.
   const up = madeUp(shape.kind, project);
   const name = madeName(shape.kind, project.design?.models ?? []);
-  // Whether it came over what is there, as it was placed; not said of a place that was asked for.
+  // Whether it lies over what is there, as it was placed.
   let over = false;
   return {
     file: { name, bytes: stepOfMade(shape) },
     as: {
       place: (model, now) => {
         const got = placeAt(model, shape.kind, { base: now.base, design: now.design && normaliseDesign(now.design) }, up, at);
-        over = !got.room && at?.x === undefined && at?.y === undefined;
+        over = !got.room;
         return got;
       },
       elsewhere: `${name} was not added: another project was opened meanwhile.`,
-      said: (placed) => `${placed.name}: ${madeWords(shape)}.${over ? " There was no room beside the others: it lies over what is there." : ""}`,
+      said: (placed) => `${placed.name}: ${madeWords(shape)}.${over ? " It lies over what is there." : ""}`,
       // It lies on the bar's axis by its making: that it is off the bottom is no news.
       quiet: up === "+x" ? ["lifted"] : [],
       again: true,
