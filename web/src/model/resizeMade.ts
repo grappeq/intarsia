@@ -162,8 +162,9 @@ export async function resizeMade(to: Replacing, modelId: number, sizes: Partial<
     place: (wanted, was, project) => {
       const [x0, y0, x1, y1] = modelBox(was);
       const lift = was.lift ?? 0;
-      // One on a bar's axis stays on it, whatever point is held: only along the bar does the point count. Of a part as high as the
-      // bar, which is on its bottom as well, that is so of a cylinder lying along it alone.
+      // One on a bar's axis stays on it, whatever point is held: only along the bar does the point count. A part as high as
+      // the bar or higher is on its bottom: of those only a cylinder lying along the bar counts as on the axis, and is so again
+      // once it is thinner.
       const along = made.kind === "cylinder" && (was.up === "+x" || was.up === "-x") && !was.tilt && (was.turn ?? 0) % 180 === 0;
       if ((along || lift > SLACK) && isOnAxis(was, project)) {
         const [a0, , a1] = modelBox({ ...wanted, at: [0, 0] });

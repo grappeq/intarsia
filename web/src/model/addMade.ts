@@ -8,7 +8,7 @@ import { normaliseDesign } from "../state/model";
 import { bringModel, type BringAs, type Brought, type Bringing, type BringWatch } from "./bring";
 import { MADE_NAMES, madeBox, madeFault, madeShape, madeValues, madeWords, type MadeKind, type MadeShape } from "./madeShape";
 import { stepOfMade } from "./madeStep";
-import { putOnAxis } from "./onAxis";
+import { NEAR_AXIS, putOnAxis } from "./onAxis";
 import { PAGE_MARGIN, stoodSize, type NewModel } from "./place";
 
 /** The least left between a new part and another part or a drawn shape, and between it and the stock's edge, mm. */
@@ -89,18 +89,20 @@ export interface At {
 /**
  * The part of `model`, standing with `up` up, placed in the drawing of `project`, which is normalised or not at all: on the stock's
  * bottom, where there is room, else in the middle of the page (`room` false where others are on it). One lying along a bar (`up`
- * +x) has its middle on the bar's axis, so that a lathe step can cut it as it comes. A project without a drawing gets its page from
+ * +x) has its middle on the bar's axis, so that a lathe step can cut it as it comes; where `at` has it beside the axis it lies on
+ * the bottom. A project without a drawing gets its page from
  * the part.
  */
 function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design" | "base">, up: Up, at: At = {}): { design: Design; placed: PlacedModel; room: boolean } {
   const size = stoodSize(model.size, up);
-  const lying = up === "+x";
+  // As the material is held now: the 4th axis may have been switched off since the part was asked for.
+  const onAxis = up === "+x" && project.base.held === "axis";
   const name = madeName(kind, project.design?.models ?? []);
   const design: Design = project.design ?? { sourceName: name, width: size[0] + 2 * PAGE_MARGIN, height: size[1] + 2 * PAGE_MARGIN, scale: 1, mirror: false, regions: [] };
   const page: [number, number] = [design.width * design.scale, design.height * design.scale];
   const middle: [number, number] = [(page[0] - size[0]) / 2, (page[1] - size[1]) / 2];
   const boxes = taken(design);
-  const found = boxes.length === 0 ? middle : freePlace(size[0], size[1], page, boxes, lying);
+  const found = boxes.length === 0 ? middle : freePlace(size[0], size[1], page, boxes, onAxis);
   const spot = found ?? middle;
   const models = design.models ?? [];
   const laid: PlacedModel = {
@@ -111,9 +113,8 @@ function placeAt(model: NewModel, kind: MadeKind, project: Pick<Project, "design
     at: [tidy(at.x ?? spot[0]), tidy(at.y ?? spot[1])],
     size,
   };
-  const centred = lying ? putOnAxis(laid, page[1], project.base.thickness) : laid;
-  // A place across the bar that was asked for is kept.
-  const placed = at.y === undefined ? centred : { ...centred, at: laid.at };
+  const centred = onAxis ? putOnAxis(laid, page[1], project.base.thickness) : laid;
+  const placed = Math.abs(centred.at[1] - laid.at[1]) <= NEAR_AXIS ? centred : laid;
   return { design: { ...design, models: [...models, placed] }, placed, room: found !== null };
 }
 
@@ -135,12 +136,18 @@ export function madeAs(given: MadeShape, project: Pick<Project, "design" | "base
   // Kept as it was asked for: the part's shapes are found for this side up, which must not change before it is placed.
   const up = madeUp(shape.kind, project);
   const name = madeName(shape.kind, project.design?.models ?? []);
+  // Whether it came over what is there, as it was placed; not said of a place that was asked for.
+  let over = false;
   return {
     file: { name, bytes: stepOfMade(shape) },
     as: {
-      place: (model, now) => placeAt(model, shape.kind, { base: now.base, design: now.design && normaliseDesign(now.design) }, up, at),
+      place: (model, now) => {
+        const got = placeAt(model, shape.kind, { base: now.base, design: now.design && normaliseDesign(now.design) }, up, at);
+        over = !got.room && at?.x === undefined && at?.y === undefined;
+        return got;
+      },
       elsewhere: `${name} was not added: another project was opened meanwhile.`,
-      said: (placed) => `${placed.name}: ${madeWords(shape)}.`,
+      said: (placed) => `${placed.name}: ${madeWords(shape)}.${over ? " There was no room beside the others: it lies over what is there." : ""}`,
       // It lies on the bar's axis by its making: that it is off the bottom is no news.
       quiet: up === "+x" ? ["lifted"] : [],
       again: true,

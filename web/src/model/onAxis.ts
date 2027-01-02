@@ -6,7 +6,7 @@ import { modelBox } from "../state/arrange";
 import { centreLift } from "../state/arrangeParts";
 
 /** How near the axis a part's middle is taken to be on it, mm: a round part's box is a hair smaller one way than the other. */
-const NEAR_AXIS = 0.01;
+export const NEAR_AXIS = 0.01;
 
 type Bar = Pick<Project, "base"> & { design: { height: number; scale: number } | null };
 

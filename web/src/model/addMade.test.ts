@@ -90,7 +90,11 @@ describe("a made part's place", () => {
     expect([thick.at[1], thick.lift ?? 0]).toEqual([-5, 0]);
     expect(placeMade(rod(20), project({ width: 100, height: 30 }, { thickness: 30 })).placed.lift).toBeUndefined();
     const asked = madeAs(rod(20), bar, { y: 2 }).as.place({ fingerprint: "f", name: "", size: [20, 20, 20] }, bar as Project);
-    expect(asked.placed).toMatchObject({ at: [40, 2], lift: 5 });
+    // Beside the axis it is on the bottom, not at the axis' height with nothing under it; asked for on the axis it is on it.
+    expect(asked.placed.at).toEqual([40, 2]);
+    expect(asked.placed.lift).toBeUndefined();
+    const there = madeAs(rod(20), bar, { y: 5 }).as.place({ fingerprint: "f", name: "", size: [20, 20, 20] }, bar as Project);
+    expect(there.placed).toMatchObject({ at: [40, 5], lift: 5 });
   });
 
   it("is named by the next free number of its kind", () => {

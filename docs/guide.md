@@ -582,7 +582,7 @@ same operations cut it (see *Cutting a part from its 3D model*).
   A cuboid stands on the stock's bottom there too; **Centre Y across the material** and **Centre
   Z across the material** in **Move** put it on the axis. **Rotate** turns either. One on the
   axis stays on it when a size is typed in **Scale**: the reference point then counts along the
-  bar alone.
+  bar alone. A cuboid as high as the bar counts as standing on the bottom, and stays there.
 - **Names.** They are Cuboid 1, Cylinder 1 and so on in **Layers**, saved with the project;
   Undo takes the last added out.
 - **Changing its size.** Select it and use **Scale**: its own sizes are typed one by one, and
