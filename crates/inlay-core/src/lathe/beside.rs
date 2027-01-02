@@ -2,7 +2,7 @@
 //! that is not on the axis is told by.
 
 use std::collections::{HashMap, HashSet};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use crate::geom::length;
 use crate::model::Triangle;
@@ -19,10 +19,14 @@ const BEND: [f64; 2] = [0.005, 0.65];
 const NEAR: f64 = 0.05;
 /// How much of the turn has to be of the cylinder.
 const SHARE: f64 = 0.1;
+/// By how much less than half the turn a cylinder may be away in one piece and still goes round its
+/// middle, radians: a strap's round end is just half of one, and does not.
+const LESS: f64 = 0.05;
 
 /// How far off the axis the middle of the largest cylinder of the part lies that
-/// runs along the bar somewhere from `from` to `to`, mm. A hole is none. None
-/// where the part has no such cylinder.
+/// runs along the bar somewhere from `from` to `to`, mm. A hole is none, and neither
+/// is the rounding of a corner: its middle is not the part's. None where the part has
+/// no such cylinder.
 pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64> {
     // A mesh whose triangles all look inwards is one turned inside out.
     let inside_out = triangles.iter().map(volume).sum::<f64>() < 0.0;
@@ -37,19 +41,40 @@ pub fn beside_the_axis(triangles: &[Triangle], from: f64, to: f64) -> Option<f64
     for (i, face) in faces.iter().enumerate() {
         begins.entry(cell(face[0])).or_default().push(i);
     }
-    // Of each pair the middle, and how much of the turn it is.
-    let mut pairs: Vec<([f64; 2], f64, f64)> = Vec::new();
+    // Of each pair its circle and its corners.
+    let mut pairs: Vec<(Circle, [[f64; 2]; 3])> = Vec::new();
     for a in &faces {
         let [cy, cz] = cell(a[1]);
         let next = (-1..=1).flat_map(|i| (-1..=1).map(move |j| [cy + i, cz + j])).filter_map(|c| begins.get(&c)).flatten();
         for b in next.map(|i| &faces[*i]).filter(|b| near(a[1], b[0], ONE)) {
-            pairs.extend(middle(a[0], a[1], b[1]));
+            pairs.extend(middle(a[0], a[1], b[1]).map(|circle| (circle, [a[0], a[1], b[1]])));
         }
     }
-    // The largest: of all with as much of the turn as counts.
-    let of = |at: [f64; 2]| pairs.iter().filter(move |(middle, ..)| near(*middle, at, NEAR));
-    let whole = pairs.iter().filter(|(at, radius, _)| of(*at).filter(|(_, r, _)| (r - radius).abs() < NEAR).map(|(.., turn)| turn).sum::<f64>() >= SHARE * TAU);
-    whole.reduce(|most, one| if one.1 > most.1 + NEAR { one } else { most }).map(|([y, z], ..)| length(*y, *z))
+    // The largest: of all with as much of the turn as counts that are the part's own.
+    let mut most: Option<Circle> = None;
+    for (one, _) in &pairs {
+        let (at, radius, _) = *one;
+        if most.is_some_and(|most| radius <= most.1 + NEAR) {
+            continue;
+        }
+        let same = || pairs.iter().filter(|((middle, r, _), _)| near(*middle, at, NEAR) && (r - radius).abs() < NEAR);
+        let enough = same().map(|((.., turn), _)| turn).sum::<f64>() >= SHARE * TAU;
+        let holds_it = || faces.iter().flatten().all(|p| near(*p, at, radius + NEAR));
+        if enough && (goes_round(at, same().flat_map(|(_, corners)| corners)) || holds_it()) {
+            most = Some(*one);
+        }
+    }
+    most.map(|([y, z], ..)| length(y, z))
+}
+
+/// Whether what there is of a cylinder, by its corners, goes round its middle: less than half the
+/// turn is away in one piece. Of a bar with flats on it that is so, of a rounded corner it is not.
+fn goes_round<'a>(at: [f64; 2], corners: impl Iterator<Item = &'a [f64; 2]>) -> bool {
+    let mut angles: Vec<f64> = corners.map(|p| (p[1] - at[1]).atan2(p[0] - at[0])).collect();
+    angles.sort_by(f64::total_cmp);
+    let (Some(first), Some(last)) = (angles.first(), angles.last()) else { return false };
+    let away = angles.windows(2).map(|w| w[1] - w[0]).fold(first + TAU - last, f64::max);
+    away < PI - LESS
 }
 
 fn near(a: [f64; 2], b: [f64; 2], within: f64) -> bool {
@@ -90,10 +115,13 @@ fn volume([a, b, c]: &Triangle) -> f64 {
     a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
 }
 
+/// The middle of a circle, its radius, and how much of the turn is of it.
+type Circle = ([f64; 2], f64, f64);
+
 /// The middle of the circle through three points in order round it, its radius,
 /// and how much of the turn the two lines between them are. None where they are
 /// of no cylinder, or of a hole, round which the part lies on the outside.
-fn middle(p: [f64; 2], s: [f64; 2], q: [f64; 2]) -> Option<([f64; 2], f64, f64)> {
+fn middle(p: [f64; 2], s: [f64; 2], q: [f64; 2]) -> Option<Circle> {
     let (a, b) = ([s[0] - p[0], s[1] - p[1]], [q[0] - s[0], q[1] - s[1]]);
     let cross = a[0] * b[1] - a[1] * b[0];
     let bend = cross.atan2(a[0] * b[0] + a[1] * b[1]);

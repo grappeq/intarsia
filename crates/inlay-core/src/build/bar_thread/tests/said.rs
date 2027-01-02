@@ -83,7 +83,7 @@ fn a_stretch_that_is_not_of_one_thickness() {
     assert!(file_of(&in_a(Far::Tailstock, 5.94, &[[0.0, 2.97], [10.0, 2.962]], thread(0.0, 10.0, |_| ()))).is_ok());
 }
 
-/// A square with round corners, a thread drawn there, and a part off the axis.
+/// Squares with round corners, of which the second has less than a tenth of the turn round, a thread drawn there, and a part off the axis.
 #[test]
 fn a_stretch_that_is_not_round() {
     let shaped = |of: &dyn Fn(f64, f64) -> f64, long: usize| {
@@ -102,9 +102,9 @@ fn a_stretch_that_is_not_round() {
         }
         part
     };
-    let square = |_: f64, a: f64| (2.4 / a.cos().abs().max(a.sin().abs())).min(2.97);
+    let square = |flat: f64| move |_: f64, a: f64| (flat / a.cos().abs().max(a.sin().abs())).min(2.97);
     let threaded = |x: f64, a: f64| Is { flanks: 5.35, root: 4.773, ..measured::M6 }.at(x, a / std::f64::consts::TAU).min(2.97);
-    for part in [shaped(&square, 1), shaped(&threaded, 300)] {
+    for part in [shaped(&square(2.4), 1), shaped(&square(2.299), 1), shaped(&threaded, 300)] {
         assert_eq!(file_of(&of_the(part, Far::Tailstock, 5.94, thread(0.0, 10.0, |_| ()))).unwrap_err(), [not_round(0.0, 10.0)]);
     }
     let part = turned(&[[0.0, 2.97], [10.0, 2.97]], 120);
