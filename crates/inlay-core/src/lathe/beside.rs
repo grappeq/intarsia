@@ -23,8 +23,10 @@ const SHARE: f64 = 0.1;
 /// middle, radians: a strap's round end is just half of one, and does not.
 const LESS: f64 = 0.05;
 /// How near the axis the middle of any of them counts, mm. A part one cylinder of which lies within
-/// 0.05 mm of its outline for a tenth of the turn is turned, and that is so up to 1.02 mm off: there
-/// it is rather said for nothing than not.
+/// 0.05 mm of its outline for a tenth of the turn is turned, and that is so up to 1.02 mm off. There
+/// the rounding of a corner is not told from half a cylinder with something beside it, and it is
+/// rather said for nothing than not: a box on the axis so rounded that it is nearly round is said to
+/// lie off it.
 const TURNED: f64 = 1.1;
 /// Less than this along the bar is no place, mm.
 const SHORT: f64 = 0.01;

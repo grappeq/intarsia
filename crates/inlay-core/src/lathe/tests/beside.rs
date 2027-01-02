@@ -80,15 +80,19 @@ fn a_corner_beside_a_flat_is_no_cylinder() {
     }
 }
 
+/// A box 10 wide with its edges rounded to `r`, on the axis.
+fn rounded(r: f64, faces: usize) -> Vec<Triangle> {
+    let to = 5.0 - r;
+    let corners = [[to, to], [-to, to], [-to, -to], [to, -to]];
+    along(&corners.into_iter().zip([0.0, 90.0, 180.0, 270.0]).flat_map(|(at, a)| arc(at, r, [a, a + 90.0], faces)).collect::<Vec<_>>())
+}
+
 /// A box with rounded edges and a strap with round ends, both on the axis.
 #[test]
 fn a_rounded_edge_is_no_cylinder_of_the_part() {
     for faces in [3, 4, 8, 30] {
         for r in [0.5, 1.0, 3.0, 4.0] {
-            let to = 5.0 - r;
-            let corners = [[to, to], [-to, to], [-to, -to], [to, -to]];
-            let ring: Vec<[f64; 2]> = corners.into_iter().zip([0.0, 90.0, 180.0, 270.0]).flat_map(|(at, a)| arc(at, r, [a, a + 90.0], faces)).collect();
-            assert_eq!(beside_the_axis(&along(&ring), 0.0, 10.0), None, "{faces} {r}");
+            assert_eq!(beside_the_axis(&rounded(r, faces), 0.0, 10.0), None, "{faces} {r}");
         }
         for turned in [0.0, 31.0] {
             let strap = [arc([0.0, 4.0], 2.0, [0.0, 180.0], 3 * faces), arc([0.0, -4.0], 2.0, [180.0, 360.0], 3 * faces)].concat();
@@ -150,4 +154,24 @@ fn what_is_turned_off_the_axis_is_found_beside_a_rib() {
     for off in [0.06, 0.3, 0.7, 1.0] {
         is(beside_the_axis(&moved(&part, [off, 0.0]), 0.0, 10.0), off);
     }
+}
+
+/// So near the axis a rounding counts all the same, which is false of a box on it: the price of
+/// never leaving out that a part comes out thicker.
+#[test]
+fn the_edges_of_a_box_that_is_nearly_round_count() {
+    is(beside_the_axis(&rounded(4.5, 30), 0.0, 10.0), 0.5_f64.hypot(0.5));
+}
+
+/// Only what lies in the stretch stands beside half a cylinder there: a stretch that ends in the
+/// middle of a head, one that is of the head alone, and one that ends where the head begins.
+#[test]
+fn a_stretch_that_ends_in_a_head_has_what_is_before_it() {
+    let half = arc([0.0; 2], 5.0, [0.0, 180.0], 30);
+    let part = [between(&half, [0.0, 10.0]), between(&[[8.0, -8.0], [8.0, 8.0], [-8.0, 8.0], [-8.0, -8.0]], [10.0, 14.0])].concat();
+    let part = moved(&part, [3.0, -4.0]);
+    is(beside_the_axis(&part, 0.0, 12.0), 5.0);
+    is(beside_the_axis(&part, 9.0, 12.0), 5.0);
+    is(beside_the_axis(&part, 2.0, 10.0), 5.0);
+    assert_eq!(beside_the_axis(&part, 11.0, 14.0), None);
 }
